@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Matrix-game 2.0: An open-source, real-time, and streaming interactive world model · 第 14 篇 · Jocehi 的论文精读</title>
+<link rel="stylesheet" href="../assets/space-papers.css?v=aa0a2f4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<div class="wrap">
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html" class="active">论文精读</a><a href="../rl.html">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+
+<header class="space-header"><p class="eyebrow">每日精读 · INTERACTIVE WORLD MODELS</p><nav class="day-pills"><a href="world-models.html">Day 1 · World Models</a><a href="planet.html">Day 2 · PlaNet</a><a href="dreamer.html">Day 3 · Dreamer</a><a href="muzero.html">Day 4 · MuZero</a><a href="dreamerv2.html">Day 5 · DreamerV2</a><a href="iris.html">Day 6 · IRIS</a><a href="dreamerv3.html">Day 7 · DreamerV3</a><a href="tdmpc2.html">Day 8 · TD-MPC2</a><a href="gaia-1.html">Day 9 · GAIA-1</a><a href="genie.html">Day 10 · Genie</a><a href="diamond.html">Day 11 · DIAMOND</a><a href="gamengen.html">Day 12 · GameNGen</a><a href="multigen.html">Day 13 · MultiGen</a><a href="matrix-game-2.html" class="active">Day 14 · Matrix-Game 2.0</a></nav></header>
+<div class="layout"><article class="article">
+<h1>Matrix-game 2.0: An open-source, real-time, and streaming interactive world model</h1>
+<p class="meta">Interactive World Model 论文精读 · 第 14 篇 · 2026 年 11 月 29 日<br>原论文：Xianglong He, Chunli Peng, Zexiang Liu, Boyang Wang, Yifan Zhang, Qi Cui, Fei Kang, Biao Jiang, Mengyin An, Yangyang Ren, Baixin Xu, Hao-Xiang Guo, Kaixiong Gong, Size Wu, Wei Li, Xuchen Song, Yang Liu, Yangguang Li, Yahui Zhou，2025 年 · arXiv:<a href="https://arxiv.org/abs/2508.13009">2508.13009</a> · 阅读约 28 分钟</p>
+<div class="actions"><button class="btn-done" type="button">标记读完</button><button class="btn-bookmark" type="button">☆ 收藏</button><a href="https://arxiv.org/abs/2508.13009">arXiv 原文</a><a href="https://arxiv.org/pdf/2508.13009">PDF</a></div>
+
+<div class="thesis"><span class="thesis-label">核心论点</span>交互世界模型要真正可用，必须同时解决实时性与长时一致性：Matrix-Game 2.0 用因果少步自回归扩散把双向扩散基础模型蒸馏成流式生成器，并以约 1200 小时帧级动作标注数据与动作注入模块为支撑，在单张 H100 上实现 25 FPS 的分钟级交互视频生成，同时开源权重与代码。</div>
+<details class="abstract"><summary>原论文摘要 · English Abstract</summary><p>Recent advances in interactive video generations have demonstrated diffusion model's potential as world models by capturing complex physical dynamics and interactive behaviors. However, existing interactive world models depend on bidirectional attention and lengthy inference steps, severely limiting real-time performance. Consequently, they are hard to simulate real-world dynamics, where outcomes must update instantaneously based on historical context and current actions. To address this, we present Matrix-Game 2.0, an interactive world model generates long videos on-the-fly via few-step auto-regressive diffusion. Our framework consists of three key components: (1) A scalable data production pipeline for Unreal Engine and GTA5 environments to effectively produce massive amounts (about 1200 hours) of video data with diverse interaction annotations; (2) An action injection module that enables frame-level mouse and keyboard inputs as interactive conditions; (3) A few-step distillation based on the casual architecture for real-time and streaming video generation. Matrix Game 2.0 can generate high-quality minute-level videos across diverse scenes at an ultra-fast speed of 25 FPS. We open-source our model weights and codebase to advance research in interactive world modeling.</p></details>
+<div class="flow5"><div class="fstep"><span class="n">1</span><h5>数据先行：双线管线生产帧级动作标注</h5><p>Unreal 引擎线用导航网格寻路加 PPO 智能体模拟导航与视角变化，GTA5 线用插件加录制保证画面与操作帧级同步；管线产量约 1200 小时，动作与画面逐帧对齐</p></div><div class="fstep"><span class="n">2</span><h5>动作注入模块：两类信号走不同通路</h5><p>连续的鼠标视角动作拼接到输入隐变量、经 MLP 再过时间自注意力；离散的键盘移动动作由融合特征经交叉注意力查询；键盘位置编码改用 RoPE，对长视频外推更友好</p></div><div class="fstep"><span class="n">3</span><h5>去语义化：砍掉文本分支</h5><p>模型不接受任何语言输入，只从图像与动作中学习空间结构与动态规律；代价是失去文本提示的灵活性，换来动作与画面之间更干净的因果关系</p></div><div class="fstep"><span class="n">4</span><h5>因果少步蒸馏：双向扩散改造成流式生成器</h5><p>基础模型源自 Wan 2.1 I2V 设计、SkyReels-V2-I2V-1.3B 初始化；因果化只看过去、再用 Self-Forcing 加 DMD 把去噪蒸馏到 3 步，训练时以自己生成的帧为条件、抑制误差累积</p></div><div class="fstep"><span class="n">5</span><h5>推理三件套压到 25 FPS</h5><p>滚动 KV 缓存加 VAE 缓存，配 3 步去噪，单张 H100 上实现 25 FPS 的分钟级交互视频生成；动作模块只部署在前一半 DiT 块，速度提升且精度几乎无损</p></div></div>
+<figure><img src="../assets/matrixgame2-fig1.png" alt="论文原图 · 图 1：实时交互生成效果总览。给定一张输入图，模型以 25 FPS 自回归地流式生成分钟级交互视频，覆盖多种场景与风格；重点看不同场景下画面质量的稳定性，这是后文“长视频不崩坏”主张的直" loading="lazy"><figcaption>论文原图 · 图 1：实时交互生成效果总览。给定一张输入图，模型以 25 FPS 自回归地流式生成分钟级交互视频，覆盖多种场景与风格；重点看不同场景下画面质量的稳定性，这是后文“长视频不崩坏”主张的直观证据。</figcaption></figure>
+<h2 class="sec-num">问题与动机</h2>
+<p>交互视频生成已经证明扩散模型能学会复杂的物理动态与交互行为，但现有模型几乎都建立在双向注意力之上：生成一帧要处理整段视频，计算与显存随帧长二次增长，去噪还要走几十步。这样的模型本质上是个“离线渲染器”——用户的新动作必须等整段视频重算后才能生效，无法模拟真实世界那种“结果随历史与当前动作瞬时更新”的动态。</p>
+<p>论文把这一困境拆成三个具体挑战。第一是数据：缺乏大规模、高质量、带精确动作与相机标注的交互视频，游戏画面与输入信号之间往往对不齐，模型学到的动作-画面对应关系是模糊的。第二是延迟：双向扩散的单帧成本太高，长视频生成在经济上也不划算。第三是误差累积：已有的自回归视频扩散模型虽然能逐帧生成，但用真值帧训练、用自生成帧推理，训练与推理的分布 mismatch 会让误差越滚越大，视频越到后面越糊。</p>
+<p>Matrix-Game 2.0 的目标因此定得很具体：分钟级长度、25 FPS 的实时速度、帧级动作可控、跨场景泛化，并且开源权重与代码。它不是要提出一种新的生成范式，而是要把交互世界模型从“能生成几秒钟演示”推进到“能实时玩起来”。</p>
+<ul><li>双向注意力一次处理整段视频，无法流式响应连续用户输入</li><li>去噪步数多、算存随帧长二次增长，长视频生成昂贵</li><li>自回归模型的训练-推理分布差距导致误差累积、越生成越差</li><li>缺大规模帧级动作标注数据，动作与画面对不齐</li></ul>
+<h2 class="sec-num">核心思想</h2>
+<p>全篇的方法可以概括为三件套：可扩展的数据生产管线、动作注入模块、因果少步蒸馏。数据管线解决“拿什么学”，动作注入解决“怎么听用户的”，少步蒸馏解决“怎么算得够快”。三者分别对应引言里的三个挑战，结构非常干净。</p>
+<p>其中最值得玩味的设计决策是“去语义化”：模型彻底砍掉文本分支，不接受任何语言输入，只从图像与动作中学习空间结构与动态规律。作者的理由是，文本引导会引入语义先验，把生成拉向语言推理而非物理规律；而空间智能应该来自对视觉与物理法则的直观理解。这个选择是有代价的——模型失去了文本提示的灵活性，但换来的是动作与画面之间更干净的因果关系。</p>
+<p>另一个关键洞见是把“实时”拆成三处来解决：架构上因果化（只看过去，不等未来），采样上少步化（蒸馏到 3 步去噪），工程上缓存化（KV 缓存加 VAE 缓存）。任何一处单做都到不了 25 FPS，论文表 3 的消融恰好逐项验证了这一点。</p>
+<ul><li>三件套：数据管线 + 动作注入 + 因果少步蒸馏</li><li>去语义化：砍掉文本分支，只从图像与动作学物理规律</li><li>实时 = 因果化 + 少步化 + 缓存化，三处缺一不可</li><li>用 Self-Forcing 解决自回归的误差累积，而非简单加长上下文</li></ul>
+<h2 class="sec-num">模型结构与关键机制</h2>
+<p>基础模型源自 Wan 2.1 的 I2V 设计，具体初始化自 SkyReels-V2-I2V-1.3B 检查点，并去掉了其中的文本注入模块。输入是一张参考图与一串用户动作，输出是一段物理上 plausible 的视频。压缩由 3D 因果 VAE 完成，空间压缩 $8\times8$ 倍、时间压缩 $4$ 倍；参考图同时经 3D VAE 编码器与 CLIP 图像编码器编码作为条件；扩散 Transformer（DiT）生成视觉 token 序列，再由 3D VAE 解码器还原成视频。先微调 5k 步稳定训练，再把动作模块加进每个 DiT 块，总参数量达到 1.8B。</p>
+<p>动作注入是交互可控性的核心。两类动作信号走不同的通路：连续的鼠标视角动作直接拼接到输入隐变量上，经过一个 MLP 层再通过时间自注意力层；离散的键盘移动动作则由融合后的特征通过交叉注意力层来查询，从而实现精确的交互控制。与 Matrix-Game 1.0 相比，一个看似微小却关键的改动是：键盘输入的位置编码从 sin-cos 改为旋转位置编码（RoPE），因为 RoPE 对长视频的外推更友好。</p>
+<p>值得注意的是，动作模块并非在所有 DiT 块里都保留——为了速度，最终版本只在前一半 DiT 块中部署动作模块（见第 4 节的加速消融）。这是一个典型的“精度换速度但几乎不掉精度”的工程取舍：表 3 显示动作模块减半后键盘准确率反而从 0.91 微升到 0.92，鼠标准确率保持 0.95 不变。</p>
+<ul><li>基础模型：Wan 2.1 I2V 架构，SkyReels-V2-I2V-1.3B 初始化，去文本分支</li><li>3D 因果 VAE：空间 $8\times8$、时间 $4$ 倍压缩，CLIP 图像编码器作条件</li><li>鼠标连续信号：拼接到隐变量 → MLP → 时间自注意力</li><li>键盘离散动作：交叉注意力查询，位置编码改用 RoPE 以利长视频</li><li>动作模块只部署在前一半 DiT 块，速度提升且精度几乎无损</li></ul>
+<figure><img src="../assets/matrixgame2-fig2.png" alt="论文原图 · 图 7：Matrix-Game 2.0 架构总览。(a) 基础模型源自 Wan I2V 设计，去掉文本分支、加入动作模块，只根据视觉内容与动作预测下一帧；(b) 动作注入细节：鼠标连续信" loading="lazy"><figcaption>论文原图 · 图 7：Matrix-Game 2.0 架构总览。(a) 基础模型源自 Wan I2V 设计，去掉文本分支、加入动作模块，只根据视觉内容与动作预测下一帧；(b) 动作注入细节：鼠标连续信号拼接到隐变量后经 MLP 与时间自注意力，键盘离散动作经交叉注意力查询。重点看 (b) 中两类动作信号走的不同通路。</figcaption></figure>
+<h2 class="sec-num">训练与推理流程</h2>
+<p>数据管线分两条线。Unreal 引擎线以导航网格（NavMesh）与 3D 场景为输入，用自动移动与相机控制模块模拟智能体导航与视角变化，最后经 MP4 编码器与 CSV 生成器导出画面与动作标注。NavMesh 路径规划把平均查询延迟压到 2 毫秒以内，并引入受控随机性让轨迹多样化；同时用 PPO 训练的强化学习智能体搭配碰撞规则，让采集到的行为更真实。智能体的奖励是三项的加权和：</p>
+<p>$$R_{t}=\alpha\cdot R_{collision}+\beta\cdot R_{exploration}+\gamma\cdot R_{diversity}$$</p>
+<p>其中 $R_{t}$ 是第 $t$ 步的总奖励，$R_{collision}$ 惩罚碰撞事件，$R_{exploration}$ 奖励探索新区域，$R_{diversity}$ 鼓励多样的移动模式，而 $\alpha$、$\beta$、$\gamma$ 是三项的权重系数。碰撞规则在训练中充当安全约束，保证智能体在学到多样行为的同时不违反物理合理性。输入同步的精度由逐帧记录保证：</p>
+<p>$$\text{Input}_{\text{frame}_{i}}=(\{k_{1},k_{2},...,k_{n}\},\text{timestamp}_{i})$$</p>
+<p>其中 $\text{frame}_{i}$ 是第 $i$ 帧，$k_{j}$ 是与该帧对齐的某个按键按下或释放事件，$\text{timestamp}_{i}$ 是该帧的时间戳；毫秒级精度的 Enhanced Input 系统与同步缓冲保证了输入与画面的帧级对齐。相机旋转的系统性误差则用四元数双精度运算消除，论文报告此前 0.2% 的旋转计算错误率被降到可忽略的水平。数据清洗用基于速度的有效性判断：</p>
+<p>$$\text{validity}=\begin{cases}1&amp;\text{if }||\vec{v}||&gt;\epsilon\\ 0&amp;\text{otherwise}\end{cases}$$</p>
+<p>其中 $\vec{v}$ 是智能体的速度向量，$\epsilon$ 是一个小的正阈值，用于容纳浮点精度误差；速度为零或为负的样本被判定为静止或物理上不合理的运动而剔除。整条管线支持多线程、单张 RTX 3090 上双路并行生产。</p>
+<p>GTA5 游戏线则用 Script Hook V 插件在游戏内同步采集画面与鼠标键盘操作，行为数据以 JSON 导出、OBS Studio 录制 MP4、数据采集器生成 CSV，三者经同步机制对齐。车辆密度可在 $[0.1,2.0]$ 范围内调节，NPC 密度在 $[0.2,1.5]$ 范围内调节；车辆行驶时的相机跟随由下式保证：</p>
+<p>$$\text{Camera}_{position}=\text{Vehicle}_{position}+\text{offset}\times\text{rotation}$$</p>
+<p>其中 $\text{Camera}_{position}$ 是相机位置，$\text{Vehicle}_{position}$ 是车辆位置，$\text{offset}$ 是相对偏移量，$\text{rotation}$ 是旋转量；系统每 tick 更新一次位置以维持最优视角。最终管线产出 120 万以上的视频片段，整体准确率超过 99%，相机旋转精度提升 50 倍。</p>
+<p>训练分两个阶段。基础模型用约 800 小时动作标注视频（153 小时 Minecraft 加 615 小时 Unreal，每片段 57 帧）训练 120k 步，学习率 $2\times10^{-5}$、批量 256；另加 85 小时经帧重采样对齐的 Sekai 真实场景数据，以及 574 小时游戏驾驶与 560 小时 Temple Run 数据做微调，全部统一为 352×640 分辨率。蒸馏阶段先收集 40k 条 ODE 轨迹对，把学生生成器 $G_{\phi}$ 用基础模型权重初始化，在 3 步子集上采样时间步 $t$、施加块级因果掩码，以回归损失训练：</p>
+<p>$$\mathcal{L}_{\text{student}}=\mathbb{E}_{x,t^{i}}\left\|G_{\phi}\left(\left\{x_{t^{i}}^{i}\right\}_{i=1}^{L},\left\{c^{i}\right\}_{i=1}^{L},\left\{t^{i}\right\}_{i=1}^{L}\right)-\left\{x_{0}^{i}\right\}_{i=1}^{L}\right\|^{2}$$</p>
+<p>其中 $G_{\phi}$ 是参数为 $\phi$ 的学生生成器，$x_{t^{i}}^{i}$ 是第 $i$ 个块在噪声水平 $t^{i}$ 下的带噪输入，$c^{i}$ 是该块的动作条件，$t^{i}$ 是该块的独立时间步，$x_{0}^{i}$ 是干净目标，$L$ 是块数；损失衡量去噪输出与干净输出之间的平方误差，训练 6k 步。随后进入 DMD 加 Self-Forcing 阶段（再训 4k 步，学习率 $6\times10^{-6}$）：学生分布 $p_{\theta,t}(x_{t}^{1:N})$ 向教师分布 $p_{real,t}(x_{t}^{1:N})$ 对齐，关键是生成器以前一帧自己的输出而非真值作为条件，从而消除 exposure bias。推理时滚动 KV 缓存保留固定长度的近期潜变量与动作嵌入、自动淘汰最旧 token，支持无限长生成；同时有意限制 KV 窗口、让首帧在训练中对后续帧不可见，逼模型依靠学到的先验与动作输入生成。最终配置为 3 步去噪、局部尺寸 6、动作模块减半，单张 H100 上达到 25 FPS。</p>
+<ul><li>Unreal 线：NavMesh 寻路（查询 &lt; 2 ms）+ PPO 智能体 + 碰撞规则</li><li>奖励三项加权：碰撞惩罚、探索奖励、多样性奖励</li><li>四元数双精度运算消除 0.2% 相机旋转误差；速度过滤剔除无效样本</li><li>GTA5 线：Script Hook V 插件 + OBS 录制，画面与操作帧级同步</li><li>基础模型 120k 步、1.8B 参数；蒸馏 40k ODE 轨迹对 + 6k 步初始化 + 4k 步 DMD Self-Forcing</li><li>推理：滚动 KV 缓存 + 3 步去噪，单张 H100 上 25 FPS</li></ul>
+<figure><img src="../assets/matrixgame2-fig3.png" alt="论文原图 · 图 9：基于 Self-Forcing 的因果扩散蒸馏训练总览。学生生成器  用自己生成的历史帧作为条件，分布  向教师分布  对齐，从而缩小训练与推理之间的分布差距、抑制误差累积。重点" loading="lazy"><figcaption>论文原图 · 图 9：基于 Self-Forcing 的因果扩散蒸馏训练总览。学生生成器 $G_{\phi}$ 用自己生成的历史帧作为条件，分布 $p_{\theta,t}$ 向教师分布 $p_{real,t}$ 对齐，从而缩小训练与推理之间的分布差距、抑制误差累积。重点看“自生成帧作为条件”这一回路，它是 Self-Forcing 与教师强制（Teacher Forcing）的根本区别。</figcaption></figure>
+<h2 class="sec-num">实验与结果</h2>
+<p>评测采用 Matrix-Game 1.0 提出的 GameWorld Score，从视觉质量、时间质量、动作可控性、物理理解四个维度打分；评测用 597 帧的复合动作序列，覆盖 32 个 Minecraft 场景与 16 张野外图。Minecraft 场景对 Oasis 的结果是全文最亮眼的数字：图像质量 0.61 对 0.27、美学 0.50 对 0.27、键盘准确率 0.91 对 0.73、鼠标准确率 0.95 对 0.56、物体一致性 0.64 对 0.18。论文强调 Oasis 在几十帧后画质显著退化，而本模型在整个长序列上保持稳定——这正是 Self-Forcing 抑制误差累积的实证。</p>
+<p>野外场景对 YUME 的对比则要克制得多：图像质量 0.67 对 0.65、美学 0.51 对 0.48、时间一致性 0.86 对 0.85，基本打平；但 YUME 在几百帧后出现伪影与色彩过饱和，且生成速度慢、难以直接用于交互。值得注意的是，本篇在物体一致性（0.71 对 0.77）与场景一致性（0.76 对 0.80）上反而低于 YUME，论文的解释与 Minecraft 一节一致：崩坏后的基线倾向于输出静态帧，而静态帧在一致性指标上天然占便宜。</p>
+<p>消融实验回答了两个工程问题。第一，KV 缓存局部尺寸 6 优于 9：更大的缓存理论上提供更丰富的历史上下文，但实测更早出现伪影，因为模型过度依赖缓存、把早期瑕疵当作可信场景元素固化下来；适中的缓存尺寸在上下文保留与误差纠正之间取得平衡。第二，加速组合的代价几乎为零：VAE 缓存 15.49 FPS、动作模块减半 21.03 FPS、去噪从 4 步减到 3 步 25.15 FPS，全程图像质量、键盘与鼠标准确率几乎不动，是一组干净的“速度换得来、质量没丢掉”的证据。此外，Temple Run 与交互驾驶场景的定性结果展示了模型向训练分布外游戏类型的迁移能力。</p>
+<ul><li>Minecraft 对 Oasis：图像质量 0.61 vs 0.27，鼠标准确率 0.95 vs 0.56</li><li>野外对 YUME：画质基本打平，但 YUME 几百帧后出现伪影与过饱和</li><li>KV 缓存局部尺寸 6 优于 9：大缓存会固化早期伪影</li><li>加速三连：15.49 → 21.03 → 25.15 FPS，质量指标几乎不动</li><li>评测序列长达 597 帧，覆盖 32 个 Minecraft 场景与 16 张野外图</li></ul>
+<h2 class="sec-num">实验结果 · 数据</h2>
+<h3>Minecraft 场景 GameWorld Score：Matrix-Game 2.0 vs Oasis（597 帧复合动作序列）</h3>
+<table class="data"><thead><tr><th>项目</th><th>图像质量</th><th>美学</th><th>时间一致性</th><th>运动平滑</th><th>键盘准确率</th><th>鼠标准确率</th><th>物体一致性</th><th>场景一致性</th></tr></thead><tbody>
+<tr><td>Oasis</td><td>0.27</td><td>0.27</td><td>0.82</td><td>0.99</td><td>0.73</td><td>0.56</td><td>0.18</td><td>0.84</td></tr>
+<tr><td>Matrix-Game 2.0</td><td>0.61</td><td>0.5</td><td>0.94</td><td>0.98</td><td>0.91</td><td>0.95</td><td>0.64</td><td>0.8</td></tr>
+</tbody></table>
+<h3>Oasis</h3>
+<div class="bar-row"><span class="lbl">图像质量</span><span class="bar" style="width:27.3%"></span><span class="val">0.27</span></div>
+<div class="bar-row"><span class="lbl">美学</span><span class="bar" style="width:27.3%"></span><span class="val">0.27</span></div>
+<div class="bar-row"><span class="lbl">时间一致性</span><span class="bar" style="width:82.8%"></span><span class="val">0.82</span></div>
+<div class="bar-row"><span class="lbl">运动平滑</span><span class="bar" style="width:100.0%"></span><span class="val">0.99</span></div>
+<div class="bar-row"><span class="lbl">键盘准确率</span><span class="bar" style="width:73.7%"></span><span class="val">0.73</span></div>
+<div class="bar-row"><span class="lbl">鼠标准确率</span><span class="bar" style="width:56.6%"></span><span class="val">0.56</span></div>
+<div class="bar-row"><span class="lbl">物体一致性</span><span class="bar" style="width:18.2%"></span><span class="val">0.18</span></div>
+<div class="bar-row"><span class="lbl">场景一致性</span><span class="bar" style="width:84.8%"></span><span class="val">0.84</span></div>
+<h3>Matrix-Game 2.0</h3>
+<div class="bar-row"><span class="lbl">图像质量</span><span class="bar" style="width:62.2%"></span><span class="val">0.61</span></div>
+<div class="bar-row"><span class="lbl">美学</span><span class="bar" style="width:51.0%"></span><span class="val">0.5</span></div>
+<div class="bar-row"><span class="lbl">时间一致性</span><span class="bar" style="width:95.9%"></span><span class="val">0.94</span></div>
+<div class="bar-row"><span class="lbl">运动平滑</span><span class="bar" style="width:100.0%"></span><span class="val">0.98</span></div>
+<div class="bar-row"><span class="lbl">键盘准确率</span><span class="bar" style="width:92.9%"></span><span class="val">0.91</span></div>
+<div class="bar-row"><span class="lbl">鼠标准确率</span><span class="bar" style="width:96.9%"></span><span class="val">0.95</span></div>
+<div class="bar-row"><span class="lbl">物体一致性</span><span class="bar" style="width:65.3%"></span><span class="val">0.64</span></div>
+<div class="bar-row"><span class="lbl">场景一致性</span><span class="bar" style="width:81.6%"></span><span class="val">0.8</span></div>
+<h3>加速组合的生成速度（单张 H100）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>VAE 缓存</td><td>15.49 FPS</td></tr>
+<tr><td>+ 动作模块减半</td><td>21.03 FPS</td></tr>
+<tr><td>+ 去噪 4→3 步</td><td>25.15 FPS</td></tr>
+</tbody></table>
+<div class="bar-row"><span class="lbl">VAE 缓存</span><span class="bar" style="width:61.6%"></span><span class="val">15.49 FPS</span></div>
+<div class="bar-row"><span class="lbl">+ 动作模块减半</span><span class="bar" style="width:83.6%"></span><span class="val">21.03 FPS</span></div>
+<div class="bar-row"><span class="lbl">+ 去噪 4→3 步</span><span class="bar" style="width:100.0%"></span><span class="val">25.15 FPS</span></div>
+<p>注：实时线 25 FPS = 25。</p>
+<p>表 1 的 Minecraft 对比是全文最有说服力的一组数字：图像质量 0.61 对 0.27、键盘准确率 0.91 对 0.73、鼠标准确率 0.95 对 0.56、物体一致性 0.64 对 0.18，Matrix-Game 2.0 在画质与动作可控性上对 Oasis 是碾压级的。关键不在于单点分数，而在于评测用的是 597 帧的复合动作序列——Oasis 在几十帧后就开始崩坏，后期帧的分数被长尾拖垮，而本篇的因果少步蒸馏让质量在整个序列上保持稳定，这正是 Self-Forcing 抑制误差累积的直接证据。</p>
+<p>但有两个“输掉”的指标值得细读：运动平滑 0.98 对 0.99、场景一致性 0.80 对 0.84，本篇略低于 Oasis；野外对比中物体一致性 0.71 对 0.77、场景一致性 0.76 对 0.80，同样低于 YUME。论文自己的解释是基线崩坏后倾向于输出静态帧，而静态帧天然在平滑性与一致性指标上占便宜——这个解释是可信的，但它同时暴露了 GameWorld Score 在长视频退化区间内的区分度问题：当一个模型“崩而不动”、另一个模型“动而有瑕”时，现有指标会奖励前者。读实验结论时要把这两项打折扣看，真正的分水岭在图像质量与动作准确率。</p>
+<p>表 3 的加速消融则说明了 25 FPS 是如何“买”来的：VAE 缓存把速度带到 15.49 FPS，动作模块减半推到 21.03 FPS，去噪步数从 4 减到 3 最终达到 25.15 FPS，而图像质量、键盘与鼠标准确率在整个过程中几乎纹丝不动（0.61、0.91、0.95）。这组数字的含金量在于它证明了加速没有以质量换速度——至少在 GameWorld Score 的 8 个维度上没有。但也要看到水分：评测只用了 32 个 Minecraft 场景与 16 张野外图，样本量偏小；且所有加速都是在 352×640 这一较低分辨率下测得的，换到高清分辨率后这套加速组合是否还能守住 25 FPS，论文没有给出答案。</p>
+<figure><img src="../assets/matrixgame2-fig4.png" alt="论文原图 · 图 10：Minecraft 场景与 Oasis 的定性对比。Oasis 在几十帧后画质明显退化，而 Matrix-Game 2.0 在长序列上保持稳定；重点对比同一动作序列下后期帧的纹" loading="lazy"><figcaption>论文原图 · 图 10：Minecraft 场景与 Oasis 的定性对比。Oasis 在几十帧后画质明显退化，而 Matrix-Game 2.0 在长序列上保持稳定；重点对比同一动作序列下后期帧的纹理与结构完整度。</figcaption></figure>
+<h2 class="sec-num">局限与争议</h2>
+<p>论文自己列出的局限有三条，都很实在。第一，域外泛化仍弱：在域外场景里长时间上移相机或持续前进，会出现过饱和或退化的结果（图 15 的坏案例）；第二，分辨率只有 352×640，低于当前一线视频生成模型的清晰度；第三，自回归扩散虽然能生成长视频，但缺乏显式记忆机制，长时内容一致性与历史保持依然困难。作者把前两条归因于训练数据规模与模型尺寸，把第三条指向“兼容的记忆检索机制”作为未来工作。</p>
+<p>值得补充的争议点在评测方法上。场景一致性与运动平滑这两项，本篇对两个基线都略输，论文用“基线崩坏后输出静态帧刷分”来解释。这个解释合理，但它反过来说明 GameWorld Score 在长视频退化区间内的区分度是有限的——一个“动而有瑕”的模型会在一致性上输给一个“崩而不动”的模型。此外评测样本偏小（32 个 Minecraft 场景加 16 张野外图），且未报告多次运行的方差，分数的稳健性无从判断。</p>
+<p>还有两处需要如实记录的细节。其一，摘要宣称的“约 1200 小时”是整条数据生产管线的产量，而实际用于基础模型训练的动作标注视频约为 800 小时，另加 85 小时 Sekai 数据与两批微调数据，两个数字不要混淆。其二，摘要里的“casual architecture”应为“causal architecture”之笔误，arXiv v5 全文多处仍保留该写法；以及 GTA5 数据的版权与可分发性问题，论文没有展开讨论，开源发布时这部分数据的处理方式值得留意。</p>
+<ul><li>域外场景长时间移动相机会过饱和或退化</li><li>分辨率仅 352×640，低于一线视频生成模型</li><li>无显式记忆机制，长时历史保持仍是短板</li><li>一致性指标可能奖励“崩坏后静止”的基线，评测区分度有限</li><li>评测样本小（32 + 16），未报告方差</li><li>“约 1200 小时”是管线产量，实际训练用约 800 小时动作标注数据</li></ul>
+<h2 class="sec-num">为什么今天还重要</h2>
+<p>这篇论文的重要性首先在于它把一条及格线划了出来：25 FPS。交互世界模型的终点不是“生成一段好看的视频”，而是“让人能实时玩”；低于实时帧率，再好的画质也只是录像。Matrix-Game 2.0 第一次在开源模型上同时拿到了分钟级长度、帧级动作可控与 25 FPS 的实时速度，并且把权重与代码都公开了——这让“实时交互世界模型”从各家实验室的演示变成了一个可复现、可接力的公共起点。</p>
+<p>其次，它留下了一套可迁移的工程配方：把双向扩散基础模型因果化、再用 Self-Forcing 蒸馏成少步自回归模型、最后用 KV 缓存与 VAE 缓存把推理成本压下来。这套“大模型改造成流式小模型”的思路并不绑定 Wan 或 Matrix-Game，任何视频扩散模型都可以照此改造。同时，Unreal 加 GTA5 的双线数据管线证明了一件事：高质量的动作标注数据不一定要靠人工采集，合成环境加游戏录制可以规模化生产，这对整个交互世界模型领域的数据瓶颈都有借鉴意义。</p>
+<p>最后，它的未竟之处恰好指明了下一站：把 MultiGen 的外置持久记忆接进这个因果少步框架，让长时一致性由记忆负责、短时流畅由缓存负责；再把分辨率从 352×640 提上去。当“记得住”的记忆与“算得快”的流式生成合流，交互世界模型才真正接近可用的游戏引擎与机器人仿真器。</p>
+<ul><li>25 FPS 是交互的及格线：实时可玩比画质更重要</li><li>开源权重与代码，让实时路线成为可复现的公共起点</li><li>因果化 + 少步蒸馏 + 缓存是一套可迁移到任何视频扩散模型的配方</li><li>合成数据 + 游戏录制证明动作标注可以规模化生产</li><li>下一步：外置记忆（MultiGen 路线）与实时流式（本篇路线）的合流</li></ul>
+<h2>关键术语</h2>
+<dl class="kv"><dt>自回归扩散</dt><dd>逐帧按顺序生成、每帧只依赖已生成的历史帧的扩散范式，是流式实时生成的前提，与一次处理整段视频的双向扩散相对。</dd><dt>Self-Forcing</dt><dd>训练时让模型以自己生成的帧而非真值帧为条件，缩小训练与推理的分布差距、抑制长视频误差累积的蒸馏方法。</dd><dt>DMD（分布匹配蒸馏）</dt><dd>把学生模型的生成分布向教师模型的分布对齐的蒸馏目标，本篇与 Self-Forcing 联合使用。</dd><dt>动作注入模块</dt><dd>把帧级鼠标连续信号与键盘离散信号嵌进扩散 Transformer 各块的条件模块，是交互可控性的实现载体。</dd><dt>KV 缓存</dt><dd>推理时缓存近期潜变量与动作嵌入的键值、滚动淘汰最旧 token 的机制，支撑无限长流式生成。</dd><dt>导航网格（NavMesh）</dt><dd>Unreal 引擎中标记可行走区域的网格结构，本篇用它做碰撞感知的路径规划，以生产多样且物理合理的采集轨迹。</dd></dl>
+<h2>思考题</h2>
+<p class="qa-q">思考题 1：为什么双向扩散模型在原理上难以做到实时流式交互，而因果自回归结构能？如果只把双向模型改成因果掩码而不做蒸馏，速度瓶颈还剩什么？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断：双向结构在原理上就不适合流式交互，而因果化只是必要条件、不是充分条件。双向注意力生成一帧要看到整段视频的全部帧，帧长增加时算存按二次方增长，且用户的新动作要等整段重算后才能生效，所以延迟是结构性的；因果自回归一次只生成当前帧、只依赖历史，动作可以逐帧注入、逐帧响应。论文的证据是：仅做因果化并不能达到实时——蒸馏前的基础模型仍是多步双向扩散，必须再经过 Self-Forcing 蒸馏把去噪压到 3 步，并叠加 KV 缓存、VAE 缓存与动作模块减半，才从 15.49 FPS 爬到 25.15 FPS（表 3）。所以真正的瓶颈链是：因果掩码解决“能不能流式”，少步蒸馏解决“每帧够不够快”，缓存解决“长视频算存会不会爆炸”，三者缺一不可。</p></div></details>
+<p class="qa-q">思考题 2：KV 缓存局部尺寸从 9 降到 6 反而提升了长视频质量，这说明了什么？缓存越大是否总意味着上下文越丰富？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断：这说明缓存的价值不是单调的，存在一个“上下文丰富度”与“纠错能力”的权衡点，6 帧是本篇实测的甜点。更大的局部尺寸（9 帧）理论上给模型更多历史信息，但实验（图 14 与 5.3 节）显示它反而更早出现伪影：模型过度依赖缓存里存的旧帧，把早期已产生的瑕疵当作可信的场景元素记下来并不断复现，误差被缓存“固化”而不是被纠正；6 帧缓存保留了足够的近期上下文，同时迫使模型更多依靠自身学到的先验与当前动作输入来生成，反而有机会把累积误差“洗掉”。这与论文限制 KV 窗口、训练时让首帧对后续帧不可见的设计是一致的思路：有意制造一点“遗忘”，换取对误差的鲁棒性。</p></div></details>
+<p class="qa-q">思考题 3：Matrix-Game 2.0 没有显式记忆机制，而 MultiGen 引入了外置持久记忆；如果要把两者结合，记忆应该以什么形式接入这个因果少步扩散框架，才不破坏 25 FPS 的实时性？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断：最可行的结合方式是把记忆做成一个与扩散主干解耦的、按需查询的外置模块，而不是塞进每一帧的自回归上下文里，否则会直接吃掉 25 FPS 的预算。具体而言，可以沿用 MultiGen 的 Memory–Observation–Dynamics 分解：记忆只存场景的结构化状态（如已探索区域的布局、物体位置、玩家改动），由轻量检索在每隔若干帧或场景变化时查询一次，查询结果以低维条件向量注入 DiT，而不是把全部历史帧都放进 KV 缓存；同时保持本篇的滚动 KV 缓存只负责短时连续性。这样长时一致性由记忆负责、短时流畅由缓存负责、实时性由低频查询保障。论文第 6.1 节自己也承认“缺乏显式记忆机制”是三大局限之一，并把“兼容的记忆检索机制”列为未来工作，说明作者认为这条结合路线是成立的，只是要先解决检索频率与延迟的工程权衡。</p></div></details>
+<h2>谱系与位置</h2>
+<p>在交互世界模型的脉络里，这篇是“视频即世界模型”路线从演示走向可用的关键一步：Ha 与 Schmidhuber 的 World Models 与 Dreamer、MuZero 一系确立了“在潜空间里学动力学、再用它做规划”的范式，Genie、Oasis 与 Matrix-Game 1.0 把这套思想搬到视频扩散模型上，让世界模型第一次“看得见、玩得动”。上一篇 MultiGen（Po et al., 2026）沿着可控性与持久性发力——以外置持久记忆实现可编辑的关卡结构与多人共享世界，回答的是“世界如何被记住、被改写”。Matrix-Game 2.0 则沿着另一条正交的轴发力：实时性与流式生成，回答的是“世界如何被足够快地算出来”。两者是互补而非竞争关系：MultiGen 的外置记忆恰好对应本篇第 6.1 节承认的三大局限之一——缺乏显式记忆机制。可以说，MultiGen 补的是世界模型的“记忆”，Matrix-Game 2.0 补的是世界模型的“心跳”；下一代交互世界模型很可能需要把两者合起来：外置记忆管长时一致，少步因果扩散管实时流式生成。</p>
+<section class="notes"><h2>我的笔记</h2><textarea id="paper-notes" placeholder="写下你的想法、疑问或灵感……"></textarea><div><button id="save-notes" type="button">保存笔记</button><span class="saved" id="notes-saved"></span></div></section>
+
+<div class="pager"><a href="multigen.html">← 上一篇：MultiGen</a><a href="../papers.html">全部精读</a><span></span></div>
+<footer>Jocehi 的论文精读 · Interactive World Model 系列</footer>
+</article>
+<aside class="sidebar"><h3>全部精读</h3><ol><li><a href="matrix-game-2.html" class="active"><span class="daynum">Day 14</span>Matrix-game 2.0: An open-source, real-time, and streaming interactive world model <span class="badge">最新</span></a></li><li><a href="multigen.html"><span class="daynum">Day 13</span>MultiGen: Level-Design for Editable Multiplayer Worlds in Diffusion Game Engines</a></li><li><a href="gamengen.html"><span class="daynum">Day 12</span>Diffusion Models Are Real-Time Game Engines</a></li><li><a href="diamond.html"><span class="daynum">Day 11</span>Diffusion for World Modeling: Visual Details Matter in Atari</a></li><li><a href="genie.html"><span class="daynum">Day 10</span>Genie: Generative Interactive Environments</a></li><li><a href="gaia-1.html"><span class="daynum">Day 9</span>GAIA-1: A Generative World Model for Autonomous Driving</a></li><li><a href="tdmpc2.html"><span class="daynum">Day 8</span>TD-MPC2: Scalable, Robust World Models for Continuous Control</a></li><li><a href="dreamerv3.html"><span class="daynum">Day 7</span>Mastering Diverse Domains through World Models</a></li><li><a href="iris.html"><span class="daynum">Day 6</span>Transformers are Sample-Efficient World Models</a></li><li><a href="dreamerv2.html"><span class="daynum">Day 5</span>Mastering Atari with Discrete World Models</a></li><li><a href="muzero.html"><span class="daynum">Day 4</span>Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model</a></li><li><a href="dreamer.html"><span class="daynum">Day 3</span>Dream to Control: Learning Behaviors by Latent Imagination</a></li><li><a href="planet.html"><span class="daynum">Day 2</span>Learning Latent Dynamics for Planning from Pixels</a></li><li><a href="world-models.html"><span class="daynum">Day 1</span>World Models</a></li></ol></aside>
+</div>
+</div>
+<script>(function(){var K='jocehi-paper-notes-14';var D='jocehi-paper-done-14';var B='jocehi-paper-bookmark-14';var ta=document.getElementById('paper-notes');try{ta.value=localStorage.getItem(K)||''}catch(e){}document.getElementById('save-notes').addEventListener('click',function(){try{localStorage.setItem(K,ta.value);document.getElementById('notes-saved').textContent='已保存 ✓'}catch(e){}});var done=document.querySelector('.btn-done'),bm=document.querySelector('.btn-bookmark');function paint(){var d=false,b=false;try{d=localStorage.getItem(D)==='1';b=localStorage.getItem(B)==='1'}catch(e){}done.textContent=d?'✓ 已读完':'标记读完';done.classList.toggle('done',d);bm.textContent=b?'★ 已收藏':'☆ 收藏';bm.classList.toggle('on',b)}done.addEventListener('click',function(){try{localStorage.setItem(D,localStorage.getItem(D)==='1'?'0':'1')}catch(e){}paint()});bm.addEventListener('click',function(){try{localStorage.setItem(B,localStorage.getItem(B)==='1'?'0':'1')}catch(e){}paint()});paint();})();</script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=cb4ef9e"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
