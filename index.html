@@ -44,10 +44,11 @@
     <div class="card-body">
     <p class="eyebrow">Daily Briefing · 11 Items</p>
     <h2>📰 World Model 每日简报</h2>
-    <p class="meta">2026 年 11 月 29 日（周日）· 正式发布 0 条 · 论文 11 条</p>
-    <p><b>AG-WAM：显式注意力引导让世界动作模型三项基准同时登顶</b>：CAPA、GPVA、SCTA 三个即插即用模块，LIBERO-X 成功率 50.2%、推理快 1.45 倍。另有 10 篇新论文。</p>
-    <p><a href="briefing/2026-11-29.html">阅读完整简报 →</a></p>
+    <p class="meta">2026 年 11 月 30 日（周一）· 正式发布 0 条 · 论文 11 条</p>
+    <p><b>JiL：给世界动作模型装上校准过的“自我评估”</b>：轻量判断 token 只读 WAM 内部特征、输出校准过的成功概率，System 2 只在必要时接管，RoboTwin 2.0 成功率 39.8%→74.5%。另有 10 篇新论文。</p>
+    <p><a href="briefing/2026-11-30.html">阅读完整简报 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-11-30</span><a href="briefing/2026-11-30.html">世界模型日报</a></li>
       <li><span class="date">2026-11-29</span><a href="briefing/2026-11-29.html">世界模型日报</a></li>
       <li><span class="date">2026-11-28</span><a href="briefing/2026-11-28.html">世界模型日报</a></li>
       <li><span class="date">2026-11-27</span><a href="briefing/2026-11-27.html">世界模型日报</a></li>
@@ -71,12 +72,13 @@
   <section class="card latest reveal split" id="papers" style="--d:.08s">
     <div class="card-img" style="--imgw:318px"><img src="assets/card-papers.jpg" alt="Interactive World Model 论文精读"></div>
     <div class="card-body">
-    <p class="eyebrow">Paper Deep Read · Day 14</p>
+    <p class="eyebrow">Paper Deep Read · Day 15</p>
     <h2>📄 Interactive World Model 论文精读</h2>
-    <p class="meta">第 14 篇 · 2026 年 11 月 29 日 · Matrix-Game 2.0</p>
-    <p><b>Matrix-Game 2.0：开源实时流式交互世界模型</b> — 因果少步自回归扩散加 Self-Forcing 蒸馏，单张 H100 上 25 FPS 生成分钟级交互视频；Minecraft 对 Oasis 图像质量 0.61 对 0.27、鼠标准确率 0.95 对 0.56。</p>
-    <p><a href="papers/matrix-game-2.html">阅读完整精读 →</a></p>
+    <p class="meta">第 15 篇 · 2026 年 11 月 30 日 · Gamma-World</p>
+    <p><b>Gamma-World：多智能体世界模型的关键在身份表示</b> — 正单纯形旋转编码让每个智能体既可独立控制、又彼此完全等价，稀疏枢纽注意力把跨智能体代价从二次方降为线性；五项评估协议 FVD 全面最优，零样本从双玩家泛化到四玩家。</p>
+    <p><a href="papers/gamma-world.html">阅读完整精读 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-11-30</span><a href="papers/gamma-world.html">第 15 篇 · Gamma-World：Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players</a><span class="note"> — Liu et al., 2026</span></li>
       <li><span class="date">2026-11-29</span><a href="papers/matrix-game-2.html">第 14 篇 · Matrix-Game 2.0：Matrix-game 2.0: An open-source, real-time, and streaming interactive world model</a><span class="note"> — He et al., 2025</span></li>
       <li><span class="date">2026-11-28</span><a href="papers/multigen.html">第 13 篇 · MultiGen：MultiGen: Level-Design for Editable Multiplayer Worlds in Diffusion Game Engines</a><span class="note"> — Po et al., 2026</span></li>
       <li><span class="date">2026-11-27</span><a href="papers/gamengen.html">第 12 篇 · GameNGen：Diffusion Models Are Real-Time Game Engines</a><span class="note"> — Valevski et al., 2024</span></li>
@@ -99,12 +101,13 @@
   <section class="card latest reveal split" id="rl" style="--d:.16s">
     <div class="card-img" style="--imgw:318px"><img src="assets/card-rl.jpg" alt="RL 算法每日精讲"></div>
     <div class="card-body">
-    <p class="eyebrow">RL Lesson · Lesson 14</p>
+    <p class="eyebrow">RL Lesson · Lesson 15</p>
     <h2>🤖 RL 算法每日精讲</h2>
-    <p class="meta">第 14 课 · 2026 年 11 月 28 日 · TRPO 信赖域策略优化 · 约 35 分钟</p>
-    <p><b>TRPO 信赖域策略优化</b> — 用 KL 散度信赖域约束更新步长，共轭梯度加线搜索保证稳定提升；含 8 步流程图、4 张公式卡、LaTeX 推导、可运行的 CartPole TRPO Python 代码、3 道练习题附参考答案。</p>
-    <p><a href="rl/lesson-14.html">开始学习 →</a></p>
+    <p class="meta">第 15 课 · 2026 年 11 月 29 日 · PPO 近端策略优化 · 约 35 分钟</p>
+    <p><b>PPO 近端策略优化</b> — 用裁剪目标限制策略单步变化，同一批轨迹复用 4 个回合；含 7 步流程图、4 张公式卡、LaTeX 推导、可运行的 CartPole PPO Python 代码、3 道练习题附参考答案。</p>
+    <p><a href="rl/lesson-15.html">开始学习 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-11-29</span><a href="rl/lesson-15.html">第 15 课 · PPO 近端策略优化</a></li>
       <li><span class="date">2026-11-28</span><a href="rl/lesson-14.html">第 14 课 · TRPO 信赖域策略优化</a></li>
       <li><span class="date">2026-11-27</span><a href="rl/lesson-13.html">第 13 课 · A2C 与 A3C</a></li>
       <li><span class="date">2026-11-26</span><a href="rl/lesson-12.html">第 12 课 · Actor-Critic 基础</a></li>
@@ -164,7 +167,7 @@
 <script src="assets/effects.js?v=b3736fd"></script>
 <script src="assets/dissolve.js?v=b3736fd"></script>
 <script src="assets/player.js?v=b3736fd"></script>
-<script src="assets/search-index.js?v=cb4ef9e"></script>
+<script src="assets/search-index.js?v=7ec3ef4"></script>
 <script src="assets/sub-effects.js?v=c053103"></script>
 
 <!-- 音乐播放器：加歌只改 assets/player.js?v=b3736fd 顶部的 PLAYLIST，并把音频传到 assets/music/ -->
