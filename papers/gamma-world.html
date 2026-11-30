@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players · 第 15 篇 · Jocehi 的论文精读</title>
+<link rel="stylesheet" href="../assets/space-papers.css?v=aa0a2f4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<div class="wrap">
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html" class="active">论文精读</a><a href="../rl.html">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+
+<header class="space-header"><p class="eyebrow">每日精读 · INTERACTIVE WORLD MODELS</p><nav class="day-pills"><a href="world-models.html">Day 1 · World Models</a><a href="planet.html">Day 2 · PlaNet</a><a href="dreamer.html">Day 3 · Dreamer</a><a href="muzero.html">Day 4 · MuZero</a><a href="dreamerv2.html">Day 5 · DreamerV2</a><a href="iris.html">Day 6 · IRIS</a><a href="dreamerv3.html">Day 7 · DreamerV3</a><a href="tdmpc2.html">Day 8 · TD-MPC2</a><a href="gaia-1.html">Day 9 · GAIA-1</a><a href="genie.html">Day 10 · Genie</a><a href="diamond.html">Day 11 · DIAMOND</a><a href="gamengen.html">Day 12 · GameNGen</a><a href="multigen.html">Day 13 · MultiGen</a><a href="matrix-game-2.html">Day 14 · Matrix-Game 2.0</a><a href="gamma-world.html" class="active">Day 15 · Gamma-World</a></nav></header>
+<div class="layout"><article class="article">
+<h1>Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players</h1>
+<p class="meta">Interactive World Model 论文精读 · 第 15 篇 · 2026 年 11 月 30 日<br>原论文：Fangfu Liu, Kai He, Tianchang Shen, Tianshi Cao, Sanja Fidler, Yueqi Duan, Jun Gao, Igor Gilitschenski, Zian Wang, Xuanchi Ren，2026 年 · arXiv:<a href="https://arxiv.org/abs/2605.28816">2605.28816</a> · 阅读约 30 分钟</p>
+<div class="actions"><button class="btn-done" type="button">标记读完</button><button class="btn-bookmark" type="button">☆ 收藏</button><a href="https://arxiv.org/abs/2605.28816">arXiv 原文</a><a href="https://arxiv.org/pdf/2605.28816">PDF</a></div>
+
+<div class="thesis"><span class="thesis-label">核心论点</span>多智能体世界模型的关键不在把多个视角拼在一起，而在于用无参数的正单纯形旋转编码让每个智能体既可被独立控制、又彼此完全等价，再用少量枢纽 token 以线性代价共享世界状态，从而把单智能体实时交互世界模型扩展到两个以上玩家。</div>
+<details class="abstract"><summary>原论文摘要 · English Abstract</summary><p>World models for interactive video generation have largely focused on single-agent settings, where future observations are generated from a single control signal. However, many generated environments require multi-agent interaction: multiple players, robots, or embodied agents act simultaneously within a shared space. Scaling world models to such settings requires a principled multi-agent design: agents should remain independently controllable, permutation-symmetric, and support efficient inference while maintaining consistency across time and perspectives. In this paper, we present our generative multi-agent world model for interactive simulation. It introduces Simplex Rotary Agent Encoding, a parameter-free extension of 3D RoPE that represents agents as vertices of a regular simplex in rotary angle space. This gives each agent a distinct phase while making all agents permutation-equivalent, enabling scalable agent identity without learned per-slot identities or a fixed agent ordering. To avoid dense all-to-all attention across agents, we further propose Sparse Hub Attention, where learnable hub tokens mediate token interaction across agents, reducing cross-agent attention cost from quadratic to linear in the number of agents. For real-time rollout, we distill a full-context diffusion teacher into a causal student that generates temporal blocks sequentially with KV caching, enabling action-responsive generation at 24 FPS. Experiments in multiplayer virtual environments show that our model improves video fidelity, action controllability, and inter-agent consistency over slot-based and dense-attention baselines, while generalizing from two to four players without additional training.</p></details>
+<div class="flow5"><div class="fstep"><span class="n">1</span><h5>三条原则先定规矩：独立可控、置换对称、可扩展</h5><p>每个智能体独立可控、智能体之间置换对称、推理高效且可扩展到两个以上玩家；固定身份最容易实现可控却破坏对称，稠密两两注意力代价随智能体数二次方增长、玩家一多就无法实时生成</p></div><div class="fstep"><span class="n">2</span><h5>单纯形编码：身份由等距几何承载</h5><p>把智能体放成正单纯形的顶点：三个构成等边三角形，四个构成正四面体，任意两个顶点之间的距离严格相等；3D RoPE 再切出一个智能体带，坐标从 (t, h, w) 扩展为 (t, p, h, w)，编码本身不引入任何可学习参数</p></div><div class="fstep"><span class="n">3</span><h5>稀疏枢纽注意力：只经枢纽中转</h5><p>每帧引入少量可学习枢纽 token，智能体 token 只注意自己流内的 token 与枢纽 token，枢纽汇总所有智能体再广播回去；跨智能体代价从二次方降为线性</p></div><div class="fstep"><span class="n">4</span><h5>动作注入：共享编码器加逐层偏置，与身份解耦</h5><p>每个智能体的动作序列先经共享动作编码器映射为动作特征，再由层专属投影得到偏置、广播加到该智能体该帧的全部空间 token 上；编码器与投影在智能体间共享，动作语义与身份解耦</p></div><div class="fstep"><span class="n">5</span><h5>三阶段训练：双向教师、块因果学生、条件自强制蒸馏</h5><p>双向扩散教师一次前向处理全部多智能体序列；块因果学生用 Diffusion Forcing 设定分块生成；条件自强制蒸馏把学生压成每块 4 步的少步生成器，推理逐块生成、KV 缓存分流维护，以 24 FPS 流式输出</p></div></div>
+<figure><img src="../assets/gammaworld-fig1.png" alt="论文原图 · 图 1：总览图，展示 -World 从虚拟游戏到真实世界环境的生成式多智能体世界模型定位。重点看左右两幅画面所代表的两个应用域：多人虚拟游戏与双臂机器人协调，理解本文要同时覆盖的场景范围" loading="lazy"><figcaption>论文原图 · 图 1：总览图，展示 $\gamma$-World 从虚拟游戏到真实世界环境的生成式多智能体世界模型定位。重点看左右两幅画面所代表的两个应用域：多人虚拟游戏与双臂机器人协调，理解本文要同时覆盖的场景范围。</figcaption></figure>
+<h2 class="sec-num">问题与动机</h2>
+<p>此前的交互世界模型大多是单人模拟器：给定一条动作流，生成未来观测。GameNGen、Matrix-Game 2.0 这类工作把视频生成变成了可玩的游戏世界，但一次只能服务一个玩家。然而真实世界是“有人”的世界：多人游戏里玩家合作与竞争、机器人双臂围绕同一物体协调、具身智能体在共享空间中互相影响。只要世界里出现第二个能动的主体，单智能体模型就会遇到一个新问题：它必须同时生成多个视角，而这些视角描述的是同一个正在演化的世界。</p>
+<p>这就提出了一个比“画质更好”更结构性的要求。生成结果不仅要在时间上连贯，还要在智能体视角之间一致：一个玩家推倒的方块，必须同时出现在另一个玩家的画面里；一个玩家短暂离开另一个玩家的视野，回来时物体与人的对应关系不能错位。如果把每个视角当成独立视频分别生成，模型很容易各自为政，画出两个互不相干的世界。因此多智能体世界建模的难点不在单路视频质量，而在如何让多路生成共享同一个潜在世界状态，同时让每个智能体仍然可以被独立控制。</p>
+<p>论文把这个要求提炼为三条设计原则：每个智能体独立可控、智能体之间置换对称、推理高效且可扩展到两个以上玩家。前两条经常互相冲突——给每个智能体一个固定身份最容易实现可控，却破坏了对称性；完全不给身份最容易保持对称，却分不清谁是谁。第三条则排除了最直接的解法：让所有智能体 token 两两直接注意力，其代价随智能体数二次方增长，玩家一多就无法实时生成。Gamma-World 的全部设计，都是围绕同时满足这三条原则展开的。</p>
+<ul><li>单智能体世界模型一次只处理一条控制流，无法表达多人同处一个共享世界的情形。</li><li>多视角生成新增跨视角一致性要求：多路画面必须是同一世界状态的不同视角。</li><li>三条设计原则：独立可控、置换对称、高效可扩展到两个以上玩家。</li></ul>
+<h2 class="sec-num">核心思想</h2>
+<p>论文的核心思想可以概括为一句话：不要给智能体发“工号”，要给它们在旋转角空间里分一块彼此等距的地盘。传统做法要么按顺序编号，要么给每个槽位学一个身份向量；前者让编号 1 与编号 2 天生比编号 1 与编号 4“更近”，后者把身份焊死在固定槽位上，玩家人数一变就得重训。Gamma-World 把智能体放成正单纯形的顶点：三个智能体构成等边三角形，四个构成正四面体，任意两个顶点之间的距离严格相等。每个智能体因此各不相同，又没有任何一个比其他“更特殊”，交换任意两个玩家，模型的表示在结构上完全等价。</p>
+<p>这个几何直觉落到实现上，就是对 3D RoPE 的一次参数自由扩展。视频扩散 Transformer 本来用三维旋转位置编码刻画时间、高度与宽度，论文在旋转头维度里再切出一个智能体带，把坐标从 $(t, h, w)$ 扩展为 $(t, p, h, w)$。智能体带的旋转角不再是标量编号乘以频率，而是单纯形顶点乘以强度系数 $\alpha$。编码本身不引入任何可学习参数，身份完全由几何位置承载；训练时从固定大小的单纯形池中随机采样顶点并打乱槽位顺序，模型被迫只靠单纯形相位区分玩家。推理时想加玩家，只需从池子里启用一个未使用的顶点，架构与权重都不用改。</p>
+<p>第二个核心思想是“不要让所有人两两直接对话，设一个共享的枢纽”。稠密跨智能体注意力的代价随智能体数二次方增长。论文的观察是：智能体之间的相互影响大多通过共享环境状态传导，不需要在每一层都做 token 级的两两交换。于是每帧引入少量可学习的枢纽 token，智能体 token 只注意自己流内的 token 与枢纽 token，枢纽 token 再汇总所有智能体并广播回去，信息走“智能体到枢纽再到智能体”的两跳路径，跨智能体代价随智能体数线性增长。</p>
+<ul><li>智能体身份应由等距几何承载，而非编号顺序或学到的槽位向量。</li><li>单纯形顶点使所有智能体对严格等距，同时各自拥有不同的旋转相位。</li><li>跨智能体通信经枢纽中转：共享环境状态是耦合的主通道，逐 token 两两交换并非必需。</li></ul>
+<h2 class="sec-num">模型结构与关键机制</h2>
+<p>模型的输入输出先被形式化为同步的多智能体视频生成问题。记 $P$ 为智能体数，$o_{t}^{p}$ 为智能体 $p$ 在时刻 $t$ 的观测，$a_{t}^{p}$ 为其动作，则模型要学习的映射写作</p>
+<p>$$\gamma\text{-World}(\{o_{1:t}^{p}\}_{p=1}^{P}, \{a_{1:t}^{p}\}_{p=1}^{P}) \to \{o_{t+1}^{p}\}_{p=1}^{P}。$$</p>
+<p>这里 $o_{t}^{p}$ 是观测，$a_{t}^{p}$ 是动作，$P$ 是智能体总数，$t$ 是当前时刻；公式的关键在于同一时刻不同 $p$ 的观测对应同一底层世界状态的不同视角，因此输出不是 $P$ 个独立视频，而是一组必须互相一致的同步画面。底座是基于 Cosmos-Predict2.5-2B 的 DiT 潜在视频扩散模型，隐藏维度 $D = 2048$，28 个 Transformer 块，16 个注意力头，头维度 128，MLP 比例为 4。</p>
+<p>动作条件以共享编码器加逐层偏置的方式注入。每个智能体的动作序列先经所有智能体共享的动作编码器映射为动作特征 $\mathbf{u}_{t}^{p} = f_{a}(a_{t}^{p})$，其中 $\mathbf{u}_{t}^{p}$ 是时刻 $t$ 智能体 $p$ 的动作特征向量，$D$ 是 DiT 隐藏维度；随后在第 $\ell$ 层由层专属投影得到动作偏置</p>
+<p>$$\boldsymbol{\beta}_{\ell,t}^{p} = g_{\ell}(\mathbf{u}_{t}^{p})，$$</p>
+<p>其中 $\boldsymbol{\beta}_{\ell,t}^{p}$ 是作用于第 $\ell$ 层、时刻 $t$、智能体 $p$ 的偏置向量，$g_{\ell}$ 是该层的轻量投影；再把偏置广播加到该智能体该帧的全部空间 token 上，即</p>
+<p>$$\mathbf{x}_{\ell,p,t,h,w} \leftarrow \mathbf{x}_{\ell,p,t,h,w} + \boldsymbol{\beta}_{\ell,t}^{p}。$$</p>
+<p>这里 $\mathbf{x}_{\ell,p,t,h,w}$ 是第 $\ell$ 层对应智能体 $p$、帧 $t$、空间位置 $(h, w)$ 的 Transformer 状态。因为编码器与投影层在智能体之间共享，同一个动作在任何智能体身上都得到相同的表示，动作语义与身份解耦；身份只由单纯形编码负责。游戏域每帧动作含 25 个字段（23 个离散玩家控制加 2 个连续相机控制），机器人域每帧动作含 10 个连续字段（末端三维位置、六维朝向与夹持开合）。</p>
+<p>身份编码是全文数学上最漂亮的部分。先把 3D RoPE 的旋转头维度拆为时间、智能体、高度、宽度四段，$d_{\mathrm{rope}} = d_{t} + d_{p} + d_{h} + d_{w}$，得到四维旋转算子</p>
+<p>$$\mathbf{R}_{\mathrm{4D}}(t, p, h, w) = \mathrm{diag}(\mathbf{R}_{t}(t), \mathbf{R}_{p}(p), \mathbf{R}_{h}(h), \mathbf{R}_{w}(w))。$$</p>
+<p>其中 $\mathbf{R}_{t}$、$\mathbf{R}_{p}$、$\mathbf{R}_{h}$、$\mathbf{R}_{w}$ 分别是时间、智能体、高度、宽度四个轴上的二维旋转块，$\mathrm{diag}$ 表示把它们拼成块对角矩阵，$d_{t}$、$d_{p}$、$d_{h}$、$d_{w}$ 是各轴占用的旋转维度。单纯形顶点的构造是：设池大小为 $V$，满足 $V \leq d_{p}/2 + 1$，则</p>
+<p>$$\mathbf{s}_{v} = \sqrt{\frac{V}{V-1}} \; \mathbf{Q}(\mathbf{e}_{v} - \frac{1}{V}\mathbf{1}), \qquad v = 1, \dots, V。$$</p>
+<p>其中 $\mathbf{e}_{v}$ 是第 $v$ 个独热向量，$\mathbf{1}$ 是全 1 向量，$\mathbf{Q}$ 是从零均值子空间到智能体角空间的线性等距映射，$V$ 是训练时选定的单纯形池大小。构造出的顶点满足</p>
+<p>$$\|\mathbf{s}_{v}\|_{2} = 1, \qquad \|\mathbf{s}_{v} - \mathbf{s}_{v'}\|_{2}^{2} = \frac{2V}{V-1} \quad \text{for all } v \neq v'。$$</p>
+<p>其中 $\|\cdot\|_{2}$ 是欧氏范数，$v$ 与 $v'$ 是两个不同的顶点编号；公式的含义是全部顶点都在单位球面上，且任意两个不同顶点的距离平方恒为 $\frac{2V}{V-1}$，与具体是哪一对无关。实际使用时，对一批有 $P \leq V$ 个活跃智能体的样本，随机选一个单射把智能体 $p$ 指派到顶点，智能体带的旋转角为</p>
+<p>$$\boldsymbol{\theta}_{p} = \alpha \, \mathbf{s}_{\pi(p)}。$$</p>
+<p>其中 $\boldsymbol{\theta}_{p}$ 是智能体 $p$ 的旋转角向量，$\alpha &gt; 0$ 是控制智能体分离强度的标量，$\pi(p)$ 是该智能体被随机指派到的顶点编号。实现细节上，旋转头维度按 $(64, 32, 16, 16)$ 分配给 $(t, p, h, w)$ 四轴，单纯形池大小取 4，训练时每步从 4 个顶点中随机采样 2 个并打乱槽位顺序，使同一权重能服务最多 4 个玩家；对没有智能体带的预训练视频 DiT，则按 ReRoPE 的做法从时间带的低频端划出 $d_{p}$ 维。</p>
+<p>稀疏枢纽注意力由一张掩码完整定义。把序列组织为 $PTL$ 个智能体 token 后跟 $TK$ 个枢纽 token，每潜在帧配 $K$ 个枢纽 token，枢纽 token 取自可学习矩阵 $\mathbf{H}$，在各帧间广播，输出时被去掉，只作内部通信状态。记 $\rho(i)$ 为 token $i$ 的归属，则枢纽拓扑为</p>
+<p>$$\mathcal{M}_{\mathrm{hub}}(i, j) = \mathbf{1}[\rho(i) = \rho(j) \; \vee \; \rho(i) = \mathrm{hub} \; \vee \; \rho(j) = \mathrm{hub}]。$$</p>
+<p>其中 $\mathcal{M}_{\mathrm{hub}}(i, j)$ 表示 token $i$ 是否允许注意 token $j$，$\rho(i)$ 取智能体编号或枢纽标记，$\mathbf{1}[\cdot]$ 是指示函数；公式的含义是只有同属一个智能体、或其中一方是枢纽时才允许注意，不同智能体之间没有直连。再与块因果掩码复合，得到</p>
+<p>$$\mathcal{M}(i, j) = \mathbf{1}[b(j) \leq b(i)] \cdot \mathcal{M}_{\mathrm{hub}}(i, j)。$$</p>
+<p>其中 $b(i)$ 是 token $i$ 所在的时间块编号，第一个因子强制块级因果、第二个因子强制枢纽中转。枢纽 token 复用所在帧的时间 RoPE 相位，在智能体、高度与宽度带上用单位旋转，保持时间对齐且对身份与空间位置中立。代价从稠密的二次方形式降为</p>
+<p>$$\mathcal{O}(PnL(nL + nK)) + \mathcal{O}(nK(PnL + nK))，$$</p>
+<p>其中 $P$ 是智能体数、$n$ 是每时间块的帧数、$L$ 是每帧空间 token 数、$K$ 是每帧枢纽 token 数；固定 $n$、$L$、$K$ 时该式随 $P$ 线性增长，这正是“可扩展到两个以上玩家”的计算保证。</p>
+<ul><li>输入输出是同步多智能体视频生成：同一时刻各视角对应同一世界状态。</li><li>动作经共享编码器加逐层偏置注入，与身份编码解耦。</li><li>单纯形顶点满足单位范数与成对等距，$\alpha$ 控制分离强度，池大小 $V$ 决定可支持的智能体上限。</li><li>枢纽掩码只允许同流或经枢纽的注意力，枢纽 token 不进入输出。</li></ul>
+<figure><img src="../assets/gammaworld-fig2.png" alt="论文原图 · 图 2：方法总览图。重点看中间的因果多智能体 DiT 与两条输入：每条智能体流先经共享视觉编码器与共享动作编码器做 token 化，再由 Simplex Rotary Agent Enc" loading="lazy"><figcaption>论文原图 · 图 2：方法总览图。重点看中间的因果多智能体 DiT 与两条输入：每条智能体流先经共享视觉编码器与共享动作编码器做 token 化，再由 Simplex Rotary Agent Encoding 标定身份、经 Sparse Hub Attention 交换信息，最后逐块生成未来的多智能体 rollout。</figcaption></figure>
+<h2 class="sec-num">训练与推理流程</h2>
+<p>训练分三个阶段，目标是把“画得好”与“能实时玩”合到一个模型里。第一阶段训一个双向扩散教师：一次前向处理全部多智能体序列，用稠密双向注意力与跨所有智能体时刻共享的单一噪声水平做条件去噪，条件与推理时相同，包括首帧观测与每智能体动作序列。教师只在训练时使用，可以充分利用全部时序与跨智能体可见性，建模局部动力学、智能体交互与跨视角一致性，提供最终蒸馏所用的高质量条件分布。教师在 93 帧片段（潜在长度 24）上预训 10000 步，再在 189 帧片段（潜在长度 48）上微调 6000 步。</p>
+<p>第二阶段训一个块因果学生，采用 Diffusion Forcing 的设定：潜在序列被切成每块 $n$ 帧的时间块，每块独立采样噪声水平，查询只能注意同块或更早块的键；同时启用稀疏枢纽注意力掩码，智能体之间只经枢纽通信。与以往把因果训练只当作蒸馏前短暂热身的做法不同，论文把因果学生当作完整的多步扩散模型来训，使它在少步压缩之前就已经能用多步采样做出合理的自回归 rollout，为蒸馏提供稳定的起点。学生在大致相同的设置下预训 15000 步；两个阶段都用 AdamW，学习率 $3 \times 10^{-5}$，权重衰减 $10^{-3}$，每阶段用 32 块 NVIDIA GB200 训练，推理时不使用无分类器引导。</p>
+<p>第三阶段是条件自强制蒸馏：把多步因果学生蒸馏成少步生成器。学生用第二阶段的权重初始化，冻结的双向教师提供真实分数，另训一个同样以教师初始化的伪分数作评论者，用分布匹配蒸馏做 rollout 感知的训练——学生每生成一块就把它写进 KV 缓存再作为后续块的历史，使训练分布与推理时的自展开分布对齐。关键在“条件”二字：教师与学生都拿到同一套条件包，包含首帧观测与每智能体动作，对齐的是条件 rollout 分布，防止少步模型偏离指定的初始状态或动作控制。每块用时间步 $\{1000, 750, 500, 250\}$ 做 4 步去噪，流偏移为 5.0；蒸馏跑 400 步，生成器与评论者按 1 比 4 交替更新。推理时蒸馏后的学生逐块生成，每块响应最新动作块，以 24 FPS 流式输出；每个智能体流维护自己的 KV 缓存，枢纽 token 另设共享缓存，新块生成时各智能体只读自己的历史与枢纽缓存，枢纽读全部智能体与过去的枢纽状态，跨智能体信息即使在缓存推理下也只经枢纽流动；另加每视角最近 24 个潜在帧的局部窗口注意力，使缓存大小与生成长度解耦。</p>
+<ul><li>三阶段：双向教师、多步块因果学生、条件自强制蒸馏为少步生成器。</li><li>学生先被训成完整的多步扩散模型，再做少步压缩，起点更稳定。</li><li>蒸馏用自展开 rollout 对齐训练与推理分布，条件包同时给教师与学生。</li><li>推理逐块生成、KV 缓存分流维护，24 FPS 流式输出。</li></ul>
+<h2 class="sec-num">实验与结果</h2>
+<p>实验主战场是多人虚拟游戏环境：用受 SolarisEngine 启发的管线生成同步多智能体 Minecraft 轨迹，以可控的剧本、协同 bot 与对齐的视觉动作录制覆盖移动、挖掘、战斗与建造场景；主设定为双智能体，并用同一管线扩展到四智能体场景，以检验成对交互与可扩展生成。评价用 FVD 与 FID 衡量生成质量，用 LPIPS、PSNR 与 SSIM 衡量感知与像素级质量；可扩展性则用 DiT 延迟、自注意力延迟与自注意力 FLOPs 随智能体数的变化来衡量。</p>
+<p>主结果见表 1：五个评估协议下 Gamma-World 的 FVD 全面最优。以记忆场景为例，Gamma-World 为 184.1，Solaris 为 333.8，帧拼接基线为 450.6；建造场景为 264.5，对 448.6 与 551.8；一致性场景为 280.0，对 443.1 与 576.0。论文的解释是：帧拼接把多路视角压进一条视觉流，视角对应关系最先丢失；Solaris 虽然显式建模多玩家，但在需要记忆、定位、建造与跨视角一致性的场景上落后，说明稠密注意力与固定槽位身份在这些场景里是短板。附录表 5 的阶段对比也值得看：双向教师 FVD 为 227.3，因果学生为 266.4，蒸馏后回到 239.7，说明因果化要付出代价，而蒸馏把大部分质量追了回来。</p>
+<p>定性结果补足了数字看不到的东西。图 4 的双智能体示例显示，两路画面保持同步：一个玩家的动作会在另一个玩家的观测中得到反映；玩家短暂离开彼此视野后，物体与智能体的对应关系仍能维持，说明模型学到的是共享潜在世界状态，而不是两路独立视频。图 5 是最有说服力的扩展性证据：只用双智能体数据训练的模型，不改架构、不加训练，直接生成四路同步画面。图 3 的效率对比显示，智能体数从 2 增到 4 再到 8 时，稀疏枢纽注意力的延迟与 FLOPs 远低于稠密注意力，且差距随玩家数拉大。此外论文把同一套框架搬到真实世界：把 RealOmin-Open 数据集里的左右机械臂当作两个交互智能体，图 6 显示模型能生成保持双臂协调运动与场景空间布局的未来帧，说明方法不只适用于游戏。</p>
+<ul><li>主实验：同步 Minecraft 多智能体轨迹，覆盖移动、挖掘、战斗与建造，双智能体为主、四智能体测扩展。</li><li>表 1 五个协议 FVD 全面最优，相对 Solaris 降幅接近一半。</li><li>零样本从二玩家泛化到四玩家，无需额外训练与架构改动。</li><li>同一框架用于双臂机器人协调，验证从虚拟游戏到真实环境的迁移。</li></ul>
+<h2 class="sec-num">实验结果 · 数据</h2>
+<h3>架构消融：平均 FVD（越低越好，表 2）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>Gamma-World</td><td>223.4 FVD</td></tr>
+<tr><td>Simplex 编码 + 稠密注意力</td><td>228.5 FVD</td></tr>
+<tr><td>学到的视角向量</td><td>256.3 FVD</td></tr>
+<tr><td>序列拼接（无身份编码）</td><td>285.6 FVD</td></tr>
+<tr><td>空间拼接</td><td>312.4 FVD</td></tr>
+</tbody></table>
+<div class="bar-row hl"><span class="lbl">Gamma-World</span><span class="bar" style="width:71.5%"></span><span class="val">223.4 FVD</span></div>
+<div class="bar-row"><span class="lbl">Simplex 编码 + 稠密注意力</span><span class="bar" style="width:73.1%"></span><span class="val">228.5 FVD</span></div>
+<div class="bar-row"><span class="lbl">学到的视角向量</span><span class="bar" style="width:82.0%"></span><span class="val">256.3 FVD</span></div>
+<div class="bar-row"><span class="lbl">序列拼接（无身份编码）</span><span class="bar" style="width:91.4%"></span><span class="val">285.6 FVD</span></div>
+<div class="bar-row"><span class="lbl">空间拼接</span><span class="bar" style="width:100.0%"></span><span class="val">312.4 FVD</span></div>
+<h3>与多人基线对比：各评估协议的 FVD（越低越好，表 1）</h3>
+<table class="data"><thead><tr><th>项目</th><th>记忆</th><th>定位</th><th>移动</th><th>建造</th><th>一致性</th></tr></thead><tbody>
+<tr><td>Gamma-World</td><td>184.1</td><td>199.3</td><td>191.5</td><td>264.5</td><td>280</td></tr>
+<tr><td>Solaris</td><td>333.8</td><td>301.9</td><td>311.1</td><td>448.6</td><td>443.1</td></tr>
+<tr><td>帧拼接基线</td><td>450.6</td><td>528.3</td><td>556.9</td><td>551.8</td><td>576</td></tr>
+</tbody></table>
+<h3>Gamma-World</h3>
+<div class="bar-row"><span class="lbl">记忆</span><span class="bar" style="width:65.8%"></span><span class="val">184.1</span></div>
+<div class="bar-row"><span class="lbl">定位</span><span class="bar" style="width:71.2%"></span><span class="val">199.3</span></div>
+<div class="bar-row"><span class="lbl">移动</span><span class="bar" style="width:68.4%"></span><span class="val">191.5</span></div>
+<div class="bar-row"><span class="lbl">建造</span><span class="bar" style="width:94.5%"></span><span class="val">264.5</span></div>
+<div class="bar-row"><span class="lbl">一致性</span><span class="bar" style="width:100.0%"></span><span class="val">280</span></div>
+<h3>Solaris</h3>
+<div class="bar-row"><span class="lbl">记忆</span><span class="bar" style="width:74.4%"></span><span class="val">333.8</span></div>
+<div class="bar-row"><span class="lbl">定位</span><span class="bar" style="width:67.3%"></span><span class="val">301.9</span></div>
+<div class="bar-row"><span class="lbl">移动</span><span class="bar" style="width:69.3%"></span><span class="val">311.1</span></div>
+<div class="bar-row"><span class="lbl">建造</span><span class="bar" style="width:100.0%"></span><span class="val">448.6</span></div>
+<div class="bar-row"><span class="lbl">一致性</span><span class="bar" style="width:98.8%"></span><span class="val">443.1</span></div>
+<h3>帧拼接基线</h3>
+<div class="bar-row"><span class="lbl">记忆</span><span class="bar" style="width:78.2%"></span><span class="val">450.6</span></div>
+<div class="bar-row"><span class="lbl">定位</span><span class="bar" style="width:91.7%"></span><span class="val">528.3</span></div>
+<div class="bar-row"><span class="lbl">移动</span><span class="bar" style="width:96.7%"></span><span class="val">556.9</span></div>
+<div class="bar-row"><span class="lbl">建造</span><span class="bar" style="width:95.8%"></span><span class="val">551.8</span></div>
+<div class="bar-row"><span class="lbl">一致性</span><span class="bar" style="width:100.0%"></span><span class="val">576</span></div>
+<p>表 1 的分组 FVD 最能说明问题：在记忆、定位、移动、建造与一致性五个评估协议下，$\gamma$-World 的 FVD 全面低于 Solaris 与帧拼接基线，例如记忆场景 184.1 对 333.8、建造场景 264.5 对 448.6，相对降幅接近一半。帧拼接把多路视角压进一条视觉流，等于让模型自己猜哪块像素属于哪个玩家，视角对应关系最先崩坏；而 Solaris 虽然显式建模多玩家，却受制于稠密注意力与固定槽位身份，在需要跨视角记忆与定位的协议上落后最多，这正好对应本文两个核心设计的发力点。</p>
+<p>表 2 的消融把功劳拆得很干净：从空间拼接（FVD 312.4）换成序列拼接（285.6）先赢一档，说明每路视角保持独立 token 流比拼成一张大画布更合理；再把学到的视角向量换成单纯形编码（256.3 降到 228.5），说明收益来自等距可交换的身份表示本身，而不只是“给了身份信号”；最后把稠密注意力换成稀疏枢纽注意力，FVD 只从 228.5 微降到 223.4，几乎不损失质量，却把跨智能体代价从二次方降为线性——枢纽设计买的是可扩展性，不是画质。</p>
+<p>需要留意的局限是数字的水分所在：主实验只报告了 FVD 与 FID 这类分布级指标，没有单独的动作可控性量化指标，摘要里“动作可控性提升”的说法主要靠定性示例支撑；一致性协议同样是用 FVD 与 FID 度量的，而非直接度量两个视角画面的几何对应误差。此外附录表 5 显示，双向教师的 FVD 为 227.3，蒸馏后的因果学生为 239.7，实时性仍然以少量画质为代价换来；枢纽数量消融中 $K$ 从 8 增到 128 时 FVD 仅从 223.4 降到 220.5，说明 8 已接近饱和，继续加枢纽的收益微乎其微。</p>
+<figure><img src="../assets/gammaworld-fig3.png" alt="论文原图 · 图 4：双智能体交互的定性示例，多行对应不同任务。重点看同一行内两个玩家的画面是否同步：一个玩家的动作是否在另一个玩家的观测中得到反映，以及玩家短暂离开彼此视野后，物体与智能体的对应关系" loading="lazy"><figcaption>论文原图 · 图 4：双智能体交互的定性示例，多行对应不同任务。重点看同一行内两个玩家的画面是否同步：一个玩家的动作是否在另一个玩家的观测中得到反映，以及玩家短暂离开彼此视野后，物体与智能体的对应关系是否还能保持。</figcaption></figure>
+<figure><img src="../assets/gammaworld-fig4.png" alt="论文原图 · 图 5：只用双智能体数据训练的模型零样本生成四智能体 rollout 的示例，每行首帧是某个智能体的初始状态，其后是四个智能体同步的生成画面。重点看四路画面是否彼此一致、没有各自为政地独" loading="lazy"><figcaption>论文原图 · 图 5：只用双智能体数据训练的模型零样本生成四智能体 rollout 的示例，每行首帧是某个智能体的初始状态，其后是四个智能体同步的生成画面。重点看四路画面是否彼此一致、没有各自为政地独立展开。</figcaption></figure>
+<h2 class="sec-num">局限与争议</h2>
+<p>最直接的局限是评估范围。论文在讨论部分明确承认：当前评估主要集中在游戏环境与机器人示例上，更复杂、异构与长时程场景下的广泛验证仍是未来工作。Minecraft 的世界规则相对简单、视角与动作高度结构化，结论能否平移到开放世界或真实多智能体协作，尚未得到检验。长时程展开也仍有风险：因为模型没有显式施加三维几何或物理约束，长 rollout 仍可能累积不一致，这一点在仅靠 FVD 与 FID 评估时尤其容易被掩盖。</p>
+<p>第二个局限藏在单纯形池的设计里。池大小 $V$ 受旋转智能体带维度的约束，满足 $V \leq d_{p}/2 + 1$，本文实现取 $V = 4$、训练时激活 2 个，推理最多支持 4 个玩家；想支持很大的智能体群体，需要更大的智能体带或分层智能体分组，论文把这点留作未来工作。枢纽注意力同样有容量上限：附录表 6 显示 $K$ 从 8 增到 128 时 FVD 仅从 223.4 降到 220.5，说明枢纽容量很快饱和；反过来 $K = 1$ 时 FVD 为 250.9，瓶颈过窄会直接损害质量。枢纽是一个有用的近似，但它毕竟是有损压缩的共享状态，极端密集的交互场景下可能丢失细节。</p>
+<p>还有一处值得读者自己打分的争议：摘要宣称模型在视频保真度、动作可控性与智能体间一致性上都有提升，但正文主表只报告了 FVD、FID、LPIPS、PSNR 与 SSIM，没有单独的动作可控性量化指标，也没有直接度量两路画面几何对应的指标；“可控”与“一致”的证据主要来自定性示例与按协议分组的 FVD。这并不推翻结论，但意味着读者在引用“可控性提升”时应注明证据形态。另外，24 FPS 的实时性是在蒸馏后的少步学生上实现的，代价是相对双向教师仍有画质差距（FVD 239.7 对 227.3），实时与画质的取舍并没有被完全消除。</p>
+<ul><li>评估集中在游戏与机器人示例，复杂、异构与长时程场景尚未验证。</li><li>无显式三维几何与物理约束，长 rollout 可能累积不一致。</li><li>单纯形池受智能体带维度约束，超大智能体群需更大带宽或分层分组。</li><li>动作可控性缺乏单独量化指标，主张主要靠定性示例支撑。</li></ul>
+<h2 class="sec-num">为什么今天还重要</h2>
+<p>今天重读这篇论文的意义，首先在于它把多智能体世界建模从“能做”推进到“能以正确的方式做”。多人世界模型真正的门槛不是堆算力把多路视频一起生成，而是找到一种既区分个体、又不给个体排座次的表示。单纯形编码的价值正在于它把“置换对称”从一句口号变成了可验证的几何性质：任意两个智能体严格等距，交换玩家不改变模型的表示结构。这对后续工作是一个可复用的设计模式——凡是涉及多个可交换实体的生成问题（多智能体、多视角、多物体），都可以先问一句：身份应该由几何承载，还是由编号承载？</p>
+<p>其次，它给出了一条从研究原型通向实时产品的完整链路：双向教师保证质量上限，块因果学生保证流式结构，条件自强制蒸馏把两者缝合，KV 缓存与局部窗口注意力保证推理代价不随生成长度膨胀。这条链路并不只属于多人场景，Matrix-Game 2.0 的单人实时化走的是同一条路；Gamma-World 证明它可以原样搬到多智能体设定，并且在玩家数翻倍时不改架构、不重训。这种“训一次、玩家数可变”的性质，对多人游戏生成、机器人协同仿真与具身智能体训练场都是直接的工程价值。</p>
+<p>最后，它也为本系列的下一阶段划出了问题边界：下一步的竞争点很可能不再是“能不能生成四路画面”，而是“能不能在长时程里保持物理与几何一致”“能不能支持几十个智能体”“能不能把可控性从定性演示变成可度量的指标”。Gamma-World 把表示与效率两个基础问题处理干净之后，这些更难的问题才真正浮出水面。</p>
+<ul><li>把置换对称从口号变成可验证的几何性质，提供可复用的多实体身份设计模式。</li><li>打通从双向教师到实时因果学生的完整链路，训一次即可服务可变玩家数。</li><li>为下一阶段划出边界：长时程一致性、大规模智能体群与可控性的量化度量。</li></ul>
+<h2>关键术语</h2>
+<dl class="kv"><dt>Simplex Rotary Agent Encoding（单纯形旋转智能体编码）</dt><dd>把智能体表示为旋转角空间中正单纯形的顶点，使任意两个智能体严格等距、彼此可交换，同时各自拥有不同的旋转相位；无参数，不依赖学到的每槽身份向量。</dd><dt>Sparse Hub Attention（稀疏枢纽注意力）</dt><dd>用少量可学习的枢纽 token 作为共享通信状态中转智能体间信息，智能体 token 只注意同流 token 与枢纽 token，跨智能体注意力代价随智能体数线性增长。</dd><dt>跨视角一致性</dt><dd>多个智能体在同一时刻对同一底层世界状态的不同视角观测，要求生成结果在时间上连贯、在智能体视角之间也互相一致。</dd><dt>条件自强制蒸馏</dt><dd>先训双向扩散教师，再把知识蒸馏给块因果学生，使学生能在自回归自展开下用少量去噪步逐块生成，并用 KV 缓存复用历史，实现实时流式推理。</dd><dt>块因果注意力</dt><dd>把连续视频潜在表示切成时间块，每块独立采样噪声水平，查询只能注意同块或更早块的键，从而把双向扩散模型改造成可流式自回归生成的模型。</dd><dt>FVD（Fréchet 视频距离）</dt><dd>衡量生成视频与真实视频分布距离的指标，数值越低表示视频真实感与分布一致性越好，是本文主实验的核心指标。</dd></dl>
+<h2>思考题</h2>
+<p class="qa-q">思考题 1：为什么不能简单地给每个智能体编一个整数编号 $p = 1, 2, 3, \dots$，或者给每个槽位学一个身份向量？单纯形编码到底在什么意义上比这两种做法更“正确”？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断是：换名字不解决问题，关键要看编码是否同时满足可区分与等距可交换。把智能体编号为标量相位时，不同智能体对的旋转距离取决于编号之差，编号 1 与 2 比编号 1 与 4 更近，模型会学到编号本身带有的远近结构，交换两个玩家会改变表示；学到的每槽身份向量同样把身份焊死在固定槽位上，新增玩家必须重训。单纯形编码的判定标准正在于它同时做到两点：每个顶点各不相同，又满足任意不同顶点对的距离平方恒为 $\frac{2V}{V - 1}$，即所有智能体对严格等距；再配合训练时从大小为 $V$ 的池子里随机采样并打乱槽位顺序，模型只能靠单纯形相位区分玩家，而不能靠槽位记忆玩家。</p></div></details>
+<p class="qa-q">思考题 2：Sparse Hub Attention 里枢纽 token 的数量 $K$ 应该怎么选？$K$ 太小或太大会分别带来什么后果，论文的消融数据支持怎样的选型？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断是：不能只看 $K$ 的数值，要看枢纽瓶颈的容量与代价的权衡，论文的消融恰好给出了这个权衡的形状。$K = 1$ 时 FVD 为 250.9，$K = 8$ 时降到 223.4，$K = 32$ 时为 221.8，$K = 128$ 时为 220.5：从 1 到 8 的收益很大，8 之后几乎饱和，说明 8 个枢纽 token 已足以承载两个玩家的共享世界状态，再加容量只是边际打磨。代价一侧，枢纽部分的注意力代价随 $K$ 线性增长，而智能体之间的直接成对交互已被完全砍掉；因此实际选型应先让 $K$ 够到拐点附近，再把算力留给更长的时序窗口或更高的分辨率，而不是无限制地加枢纽。</p></div></details>
+<p class="qa-q">思考题 3：如果去掉“双向教师蒸馏为因果学生”这一步，只用因果模型直接生成，实时性与生成质量会发生什么变化？为什么蒸馏在这里不是锦上添花，而是必需的？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断是：会，而且论文的 24 FPS 恰恰是建立在因果学生模型之上的，蒸馏不是可选项而是实时性的前提。双向教师在去噪时能看到全部未来帧，画质最好，FVD 为 227.3，但它无法流式生成；直接改成因果注意力后 FVD 恶化到 266.4，因为它只能看过去，且训练时用的真实历史与推理时用的自生历史分布不一致。蒸馏的办法是让因果学生先在自回归自展开下生成，再用冻结的双向教师做分布匹配蒸馏对齐条件分布，同时用 KV 缓存复用历史，蒸馏后 FVD 回到 239.7，接近教师水平，又保留了逐块流式生成的能力。也就是说，没有这一步，模型要么不够快，要么在长时展开中越走越偏。</p></div></details>
+<h2>谱系与位置</h2>
+<p>这篇论文是本系列从单智能体交互世界模型走向多人交互世界模型的关键一步。它的直接前驱是上一篇 Matrix-Game 2.0（He et al., 2025）：那篇把视频世界模型做成了开源、实时、流式的单人 Minecraft 交互模拟器，解决了“一个人能实时玩生成世界”的问题，本篇的第二作者 Kai He 正是 Matrix-Game 2.0 的第一作者，人员与技术路线一脉相承。承继的一面是：两者都以动作条件的视频扩散模型为底座，都走“双向教师蒸馏为因果学生、KV 缓存流式生成”的实时化路线，目标都是可交互的模拟器而非离线视频生成。分歧的一面是：Matrix-Game 2.0 只需处理一条控制流，身份问题不存在；而多人场景新增了一个单智能体设定里没有的结构性约束——智能体必须可交换。同期工作 Solaris 同样做多人 Minecraft 世界模型，但用的是稠密联合注意力加学到的每玩家身份向量；Gamma-World 明确以 Solaris 为对标基线，并用单纯形编码与枢纽注意力同时替换掉它的两个核心选择：把二次方代价降为线性，把固定槽位身份换成可扩展的等距身份。再往上追溯，它站在 Dreamer、GameNGen、Matrix-Game 这一条“视频即模拟器”的脉络上，又把 Diffusion Forcing、Self-Forcing 与 CausVid 的因果蒸馏路线收进多智能体设定，是本系列第 15 篇、第二辑游戏引擎线的收尾之作：从“一个世界、一个玩家”推进到“一个世界、多个玩家”。</p>
+<section class="notes"><h2>我的笔记</h2><textarea id="paper-notes" placeholder="写下你的想法、疑问或灵感……"></textarea><div><button id="save-notes" type="button">保存笔记</button><span class="saved" id="notes-saved"></span></div></section>
+
+<div class="pager"><a href="matrix-game-2.html">← 上一篇：Matrix-Game 2.0</a><a href="../papers.html">全部精读</a><span></span></div>
+<footer>Jocehi 的论文精读 · Interactive World Model 系列</footer>
+</article>
+<aside class="sidebar"><h3>全部精读</h3><ol><li><a href="gamma-world.html" class="active"><span class="daynum">Day 15</span>Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players <span class="badge">最新</span></a></li><li><a href="matrix-game-2.html"><span class="daynum">Day 14</span>Matrix-game 2.0: An open-source, real-time, and streaming interactive world model</a></li><li><a href="multigen.html"><span class="daynum">Day 13</span>MultiGen: Level-Design for Editable Multiplayer Worlds in Diffusion Game Engines</a></li><li><a href="gamengen.html"><span class="daynum">Day 12</span>Diffusion Models Are Real-Time Game Engines</a></li><li><a href="diamond.html"><span class="daynum">Day 11</span>Diffusion for World Modeling: Visual Details Matter in Atari</a></li><li><a href="genie.html"><span class="daynum">Day 10</span>Genie: Generative Interactive Environments</a></li><li><a href="gaia-1.html"><span class="daynum">Day 9</span>GAIA-1: A Generative World Model for Autonomous Driving</a></li><li><a href="tdmpc2.html"><span class="daynum">Day 8</span>TD-MPC2: Scalable, Robust World Models for Continuous Control</a></li><li><a href="dreamerv3.html"><span class="daynum">Day 7</span>Mastering Diverse Domains through World Models</a></li><li><a href="iris.html"><span class="daynum">Day 6</span>Transformers are Sample-Efficient World Models</a></li><li><a href="dreamerv2.html"><span class="daynum">Day 5</span>Mastering Atari with Discrete World Models</a></li><li><a href="muzero.html"><span class="daynum">Day 4</span>Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model</a></li><li><a href="dreamer.html"><span class="daynum">Day 3</span>Dream to Control: Learning Behaviors by Latent Imagination</a></li><li><a href="planet.html"><span class="daynum">Day 2</span>Learning Latent Dynamics for Planning from Pixels</a></li><li><a href="world-models.html"><span class="daynum">Day 1</span>World Models</a></li></ol></aside>
+</div>
+</div>
+<script>(function(){var K='jocehi-paper-notes-15';var D='jocehi-paper-done-15';var B='jocehi-paper-bookmark-15';var ta=document.getElementById('paper-notes');try{ta.value=localStorage.getItem(K)||''}catch(e){}document.getElementById('save-notes').addEventListener('click',function(){try{localStorage.setItem(K,ta.value);document.getElementById('notes-saved').textContent='已保存 ✓'}catch(e){}});var done=document.querySelector('.btn-done'),bm=document.querySelector('.btn-bookmark');function paint(){var d=false,b=false;try{d=localStorage.getItem(D)==='1';b=localStorage.getItem(B)==='1'}catch(e){}done.textContent=d?'✓ 已读完':'标记读完';done.classList.toggle('done',d);bm.textContent=b?'★ 已收藏':'☆ 收藏';bm.classList.toggle('on',b)}done.addEventListener('click',function(){try{localStorage.setItem(D,localStorage.getItem(D)==='1'?'0':'1')}catch(e){}paint()});bm.addEventListener('click',function(){try{localStorage.setItem(B,localStorage.getItem(B)==='1'?'0':'1')}catch(e){}paint()});paint();})();</script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=7ec3ef4"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
