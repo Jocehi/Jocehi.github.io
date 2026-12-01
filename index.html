@@ -44,10 +44,11 @@
     <div class="card-body">
     <p class="eyebrow">Daily Briefing · 11 Items</p>
     <h2>📰 World Model 每日简报</h2>
-    <p class="meta">2026 年 11 月 30 日（周一）· 正式发布 0 条 · 论文 11 条</p>
-    <p><b>JiL：给世界动作模型装上校准过的“自我评估”</b>：轻量判断 token 只读 WAM 内部特征、输出校准过的成功概率，System 2 只在必要时接管，RoboTwin 2.0 成功率 39.8%→74.5%。另有 10 篇新论文。</p>
-    <p><a href="briefing/2026-11-30.html">阅读完整简报 →</a></p>
+    <p class="meta">2026 年 12 月 1 日（周二）· 正式发布 1 条 · 论文 10 条</p>
+    <p><b>Manifold AI 发布 WorldScape Policy 2.5-Preview</b>：面向机械臂的视觉-语言-动作世界动作模型，RoboDojo-Sim 无智能体组第一，Flash 版动作延迟压到 40 毫秒内。另有 10 篇新论文。</p>
+    <p><a href="briefing/2026-12-01.html">阅读完整简报 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-12-01</span><a href="briefing/2026-12-01.html">世界模型日报</a></li>
       <li><span class="date">2026-11-30</span><a href="briefing/2026-11-30.html">世界模型日报</a></li>
       <li><span class="date">2026-11-29</span><a href="briefing/2026-11-29.html">世界模型日报</a></li>
       <li><span class="date">2026-11-28</span><a href="briefing/2026-11-28.html">世界模型日报</a></li>
@@ -72,12 +73,13 @@
   <section class="card latest reveal split" id="papers" style="--d:.08s">
     <div class="card-img" style="--imgw:318px"><img src="assets/card-papers.jpg" alt="Interactive World Model 论文精读"></div>
     <div class="card-body">
-    <p class="eyebrow">Paper Deep Read · Day 15</p>
+    <p class="eyebrow">Paper Deep Read · Day 16</p>
     <h2>📄 Interactive World Model 论文精读</h2>
-    <p class="meta">第 15 篇 · 2026 年 11 月 30 日 · Gamma-World</p>
-    <p><b>Gamma-World：多智能体世界模型的关键在身份表示</b> — 正单纯形旋转编码让每个智能体既可独立控制、又彼此完全等价，稀疏枢纽注意力把跨智能体代价从二次方降为线性；五项评估协议 FVD 全面最优，零样本从双玩家泛化到四玩家。</p>
-    <p><a href="papers/gamma-world.html">阅读完整精读 →</a></p>
+    <p class="meta">第 16 篇 · 2026 年 12 月 1 日 · Matrix-Game 3.0</p>
+    <p><b>Matrix-Game 3.0：长记忆实时交互世界模型</b> — 相机感知的检索记忆加误差自纠正放进同一个双向 DiT 训练，再用多段自回归蒸馏搬进少步流式推理；完整配置 40 FPS，MG-LightVAE 50% 剪枝仍保持 31.84 dB。</p>
+    <p><a href="papers/matrix-game-3.html">阅读完整精读 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-12-01</span><a href="papers/matrix-game-3.html">第 16 篇 · Matrix-Game 3.0：Matrix-Game 3.0: Real-Time and Streaming Interactive World Model with Long-Horizon Memory</a><span class="note"> — Wang et al., 2026</span></li>
       <li><span class="date">2026-11-30</span><a href="papers/gamma-world.html">第 15 篇 · Gamma-World：Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players</a><span class="note"> — Liu et al., 2026</span></li>
       <li><span class="date">2026-11-29</span><a href="papers/matrix-game-2.html">第 14 篇 · Matrix-Game 2.0：Matrix-game 2.0: An open-source, real-time, and streaming interactive world model</a><span class="note"> — He et al., 2025</span></li>
       <li><span class="date">2026-11-28</span><a href="papers/multigen.html">第 13 篇 · MultiGen：MultiGen: Level-Design for Editable Multiplayer Worlds in Diffusion Game Engines</a><span class="note"> — Po et al., 2026</span></li>
@@ -101,12 +103,14 @@
   <section class="card latest reveal split" id="rl" style="--d:.16s">
     <div class="card-img" style="--imgw:318px"><img src="assets/card-rl.jpg" alt="RL 算法每日精讲"></div>
     <div class="card-body">
-    <p class="eyebrow">RL Lesson · Lesson 15</p>
+    <p class="eyebrow">RL Lesson · Lesson 17</p>
     <h2>🤖 RL 算法每日精讲</h2>
-    <p class="meta">第 15 课 · 2026 年 11 月 29 日 · PPO 近端策略优化 · 约 35 分钟</p>
-    <p><b>PPO 近端策略优化</b> — 用裁剪目标限制策略单步变化，同一批轨迹复用 4 个回合；含 7 步流程图、4 张公式卡、LaTeX 推导、可运行的 CartPole PPO Python 代码、3 道练习题附参考答案。</p>
-    <p><a href="rl/lesson-15.html">开始学习 →</a></p>
+    <p class="meta">第 17 课 · 2026 年 12 月 1 日 · TD3 双延迟深度确定性策略梯度 · 约 35 分钟</p>
+    <p><b>TD3 双延迟深度确定性策略梯度</b> — 双评论家取小值、目标策略平滑与延迟更新，抑制 DDPG 的价值高估；含 8 步流程图、4 张公式卡、LaTeX 推导、可运行的 TD3 Python 代码、3 道练习题附参考答案。</p>
+    <p><a href="rl/lesson-17.html">开始学习 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-12-01</span><a href="rl/lesson-17.html">第 17 课 · TD3 双延迟深度确定性策略梯度</a></li>
+      <li><span class="date">2026-11-30</span><a href="rl/lesson-16.html">第 16 课 · DDPG 深度确定性策略梯度</a></li>
       <li><span class="date">2026-11-29</span><a href="rl/lesson-15.html">第 15 课 · PPO 近端策略优化</a></li>
       <li><span class="date">2026-11-28</span><a href="rl/lesson-14.html">第 14 课 · TRPO 信赖域策略优化</a></li>
       <li><span class="date">2026-11-27</span><a href="rl/lesson-13.html">第 13 课 · A2C 与 A3C</a></li>
@@ -167,7 +171,7 @@
 <script src="assets/effects.js?v=b3736fd"></script>
 <script src="assets/dissolve.js?v=b3736fd"></script>
 <script src="assets/player.js?v=b3736fd"></script>
-<script src="assets/search-index.js?v=7ec3ef4"></script>
+<script src="assets/search-index.js?v=f33d221"></script>
 <script src="assets/sub-effects.js?v=c053103"></script>
 
 <!-- 音乐播放器：加歌只改 assets/player.js?v=b3736fd 顶部的 PLAYLIST，并把音频传到 assets/music/ -->
