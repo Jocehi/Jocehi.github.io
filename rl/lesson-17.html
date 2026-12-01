@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 17 课 · TD3 双延迟深度确定性策略梯度 · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+<div class="wrap">
+<h1>第 17 课 · TD3 双延迟深度确定性策略梯度</h1>
+<p class="meta">第 17 课 · TD3 双延迟深度确定性策略梯度 · RL 算法每日精讲 · 2026 年 12 月 1 日 · 连续控制 · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：DDPG、Double DQN 的思想</p>
+<div class="thesis">双评论家取小值加平滑噪声并延迟更新，抑制高估。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · TD3 双延迟深度确定性策略梯度 · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>TD3 要解决的是连续动作空间中的离策略控制问题。智能体与环境交互，每步观测连续状态 $s$，执行连续动作 $a$，获得奖励 $r$ 并转移到下一状态 $s'$，目标是学习一个确定性策略 $\pi$，使折扣回报之和的期望最大，其中折扣因子为 $\gamma$。典型场景包括机械臂抓取与轨迹跟踪、机器人运动控制、自动驾驶中的连续转向与加减速，以及仿真环境中的运动控制任务，这些任务的动作是多维连续向量，无法像离散动作那样枚举或取最大值。TD3 继承 DDPG 的演员-评论家结构，演员输出确定性动作，评论家估计动作价值函数 $Q(s,a)$，并通过经验回放重复利用历史交互数据离策略训练。输入是环境的状态、动作、奖励与终止信号构成的交互轨迹或回放样本；输出是训练好的确定性策略 $\pi(s)$，部署时直接根据当前状态输出动作，无需再采样或优化。本课重点不是引入全新的学习范式，而是修复 DDPG 在函数近似下价值高估导致的训练不稳定问题。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>使用两个独立的 $Q$ 网络 $Q_1$ 和 $Q_2$，以 $\min(Q_1,Q_2)$ 计算目标值，抑制单个 $Q$ 网络因函数近似和最大化操作导致的系统性高估。</li>
+<li>策略 $\pi$ 和目标网络的更新频率低于 $Q$ 网络，通常每 $d=2$ 次 $Q$ 更新才更新一次策略，让价值估计先稳定再据此改进策略。</li>
+<li>在计算目标动作时加入截断噪声 $\epsilon$，即目标动作为 $\tilde{a}=\pi(s')+\epsilon$，使 $Q$ 函数在目标动作附近平滑，避免策略利用 $Q$ 函数的尖峰误差。</li>
+<li>沿用 DDPG 的离策略确定性演员-评论家结构，从经验回放池 $\mathcal{D}$ 中采样批量数据训练，可重复利用历史样本，样本效率高于 PPO 等在策略方法。</li>
+<li>目标网络采用软更新 $\theta' \leftarrow \tau\theta+(1-\tau)\theta'$，其中 $\tau$ 为较小的更新系数，使目标值变化缓慢，提高训练稳定性。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第16课 DDPG 相比，TD3 直接针对 DDPG 最严重的价值高估问题：DDPG 用单个 $Q$ 网络取最大值做目标，容易把近似误差放大并传导给策略 $\pi$，导致训练不稳定甚至崩溃；TD3 以双 $Q$ 取最小值、目标策略平滑和延迟更新三处改动显著提升了连续控制任务的稳定性和最终性能，代价是需要维护两个 $Q$ 网络及其目标网络，计算量和显存约翻倍，且多了延迟频率与噪声截断等超参数需要调试。与第14课 TRPO 和第15课 PPO 相比，TD3 是离策略确定性方法，可用经验回放重复利用数据，样本效率更高，适合仿真成本高的机器人控制；但它没有 TRPO 或 PPO 那样的信赖域或截断约束，对超参数和探索噪声更敏感，也缺乏 PPO 那种开箱即用的稳健性。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>初始化观察状态</b>初始化演员 $\pi$、目标演员 $\pi'$、双评论家 $Q_1$、$Q_2$ 及其目标网络与回放池 $\mathcal{D}$，每回合观测初始状态 $s$ 作为本轮输入。</li>
+<li><span class="chip kind-decide">决策</span><b>加噪声选择动作</b>演员根据 $s$ 输出确定性动作 $\pi(s)$，再加探索噪声 $\epsilon \sim \mathcal{N}(0,\sigma_{\text{exp}}^2)$ 得到待执行的动作 $a$。</li>
+<li><span class="chip kind-act">行动</span><b>执行动作交互</b>将动作 $a$ 输入环境执行，环境据此推进到下一状态 $s'$ 并产生奖励 $r$。</li>
+<li><span class="chip kind-feedback">反馈</span><b>接收奖励状态</b>观测奖励 $r$、下一状态 $s'$ 与终止标志 $d$，把转移 $(s,a,r,s')$ 存入回放池 $\mathcal{D}$，并令 $s \leftarrow s'$ 准备下一步采样训练。</li>
+<li><span class="chip kind-compute">计算</span><b>采样计算目标</b>从 $\mathcal{D}$ 采样一批 $(s,a,r,s')$，先由 $\pi'(s')$ 加截断噪声得到目标动作 $\tilde{a}$，再取 $\min(Q_1'(s',\tilde{a}),Q_2'(s',\tilde{a}))$ 计算目标值 $y$。</li>
+<li><span class="chip kind-update">更新</span><b>更新双评论家</b>分别用均方误差 $(y-Q_1(s,a))^2$ 和 $(y-Q_2(s,a))^2$ 更新 $Q_1$ 和 $Q_2$，使两个评论家都逼近同一目标值 $y$。</li>
+<li><span class="chip kind-update">更新</span><b>延迟更新策略</b>仅当步数满足 $t \bmod d=0$ 时，通过最大化 $Q_1(s,\pi(s))$ 更新演员 $\pi$，并用 $\theta' \leftarrow \tau\theta+(1-\tau)\theta'$ 软更新全部目标网络。</li>
+<li><span class="chip kind-loop">循环</span><b>判断循环继续</b>若回合未终止且未达到总训练步数，回到观察 $s$ 并继续下一时间步；否则结束本回合，开始新回合直至训练完成。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>双评论家目标值</h4>
+<div>$$y = r + \gamma (1 - d) \min_{i=1,2} Q_i'(s', \tilde{a})$$</div>
+<p>这是 TD3 抑制高估的核心：用两个目标评论家在 $\tilde{a}$ 处的较小估计构造 $y$，避免单个 $Q$ 的正误差被自举放大。若 $s'$ 已终止，则 $d=1$，目标退化为 $y=r$；否则用折扣后的较小值做自举。</p>
+<ul>
+<li>$y$：目标值，用于监督两个评论家</li>
+<li>$r$：即时奖励</li>
+<li>$\gamma$：折扣因子，衡量未来奖励的重要性</li>
+<li>$d$：终止标志，终止时取 1，否则取 0</li>
+<li>$Q_i'(s', \tilde{a})$：第 i 个目标评论家在下一状态与目标动作处的估计值</li>
+<li>$\tilde{a}$：加平滑噪声后的目标动作</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>目标策略平滑</h4>
+<div>$$\tilde{a} = \pi'(s') + \epsilon, \quad \epsilon \sim \text{clip}(\mathcal{N}(0, \sigma^2), -c, c)$$</div>
+<p>它让目标动作在 $\pi'(s')$ 附近随机扰动，迫使 $Q$ 函数在邻域内平滑，避免策略利用某个尖峰处的估计误差。噪声标准差为 $\sigma$，并用 $c$ 做双边截断，防止 $\tilde{a}$ 偏离过远而失真。</p>
+<ul>
+<li>$\tilde{a}$：加平滑噪声后的目标动作</li>
+<li>$\pi'(s')$：目标演员在下一状态输出的动作</li>
+<li>$\epsilon$：截断高斯噪声</li>
+<li>$\sigma$：目标平滑噪声的标准差</li>
+<li>$c$：噪声截断范围</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>评论家均方误差损失</h4>
+<div>$$\mathcal{L}(\theta_i) = \mathbb{E}_{(s,a,r,s') \sim \mathcal{D}}\big[(y - Q_i(s,a;\theta_i))^2\big], \quad i=1,2$$</div>
+<p>两个评论家共用同一个目标值 $y$，分别用各自的估计 $Q_i(s,a)$ 与 $y$ 的平方误差做回归，样本来自回放池 $\mathcal{D}$。这样 $Q_1$ 与 $Q_2$ 会同时逼近真实价值，又保持足够的独立性以便取小值时能抑制高估。</p>
+<ul>
+<li>$\mathcal{L}(\theta_i)$：第 i 个评论家的损失</li>
+<li>$y$：双评论家目标值</li>
+<li>$Q_i(s,a;\theta_i)$：第 i 个评论家对当前状态动作的估计</li>
+<li>$\mathcal{D}$：经验回放池</li>
+<li>$\theta_i$：第 i 个评论家的网络参数</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>演员策略改进目标</h4>
+<div>$$J(\phi) = \mathbb{E}_{s \sim \mathcal{D}}\big[Q_1(s, \pi(s;\phi))\big]$$</div>
+<p>演员的目标是最大化第一个评论家 $Q_1$ 对其输出动作 $\pi(s)$ 的评价，期望取自回放池 $\mathcal{D}$ 中的状态 $s$。按此目标做梯度上升，策略会逐步移向 $Q_1$ 认为价值更高的动作，参数记为 $\phi$。</p>
+<ul>
+<li>$J(\phi)$：演员要最大化的目标</li>
+<li>$\phi$：演员网络参数</li>
+<li>$s$：从回放池采样的状态</li>
+<li>$\pi(s;\phi)$：演员在该状态输出的确定性动作</li>
+<li>$Q_1$：第一个评论家，用于评价演员动作</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>推导起点是确定性策略的动作价值：$Q^\pi(s,a)$ 表示从状态 $s$ 执行动作 $a$ 后沿策略 $\pi$ 继续交互得到的折扣回报期望，它满足贝尔曼方程，因此可以用下一状态的价值来估计当前价值。</p>
+<div>$$Q^\pi(s,a)=\mathbb{E}\big[r+\gamma Q^\pi(s',\pi(s'))\big]$$</div>
+</li>
+<li>
+<p>在函数近似下，单个评论家的估计总有误差，而最大化或自举会系统性地挑选正误差，使估计越学越高，这就是 DDPG 价值高估的来源。</p>
+</li>
+<li>
+<p>TD3 的第一处修正是用两个独立评论家取较小值构造目标：两个估计的误差不完全相同，取小值能抵消正向偏差，相当于给自举目标加了一个保守的下界。</p>
+<div>$$y=r+\gamma(1-d)\min_{i=1,2}Q_i'(s',\tilde{a})$$</div>
+</li>
+<li>
+<p>其中 $d$ 为终止标志，$s'$ 为下一状态，$\tilde{a}$ 为加噪声后的目标动作；若 $d=1$，则 $y=r$，不再自举。</p>
+</li>
+<li>
+<p>第二处修正是目标策略平滑：目标动作附近的 $Q$ 曲线可能有尖峰，策略会钻这个空子，因此给目标动作加截断高斯噪声，让 $Q$ 在邻域内被平均，从而更平滑、更难被利用。</p>
+<div>$$\tilde{a}=\pi'(s')+\epsilon,\quad \epsilon\sim\text{clip}(\mathcal{N}(0,\sigma^2),-c,c)$$</div>
+</li>
+<li>
+<p>第三处修正是先把评论家学准再改策略：每步都更新 $Q_1$ 和 $Q_2$，但每 $d=2$ 步才更新一次演员和目标网络，避免演员追逐尚未收敛的价值估计。</p>
+</li>
+<li>
+<p>评论家用均方误差向同一个 $y$ 回归，演员则沿 $Q_1$ 关于动作的梯度上升，目标网络再缓慢地向在线网络靠拢。</p>
+<div>$$\mathcal{L}(\theta_i)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}\big[(y-Q_i(s,a))^2\big]$$</div>
+<div>$$J(\phi)=\mathbb{E}_{s\sim\mathcal{D}}\big[Q_1(s,\pi(s;\phi))\big]$$</div>
+<div>$$\theta'\leftarrow\tau\theta+(1-\tau)\theta'$$</div>
+</li>
+<li>
+<p>小数值例子：设 $r=1.0$，$\gamma=0.99$，$Q_1'(s',\tilde{a})=10.0$，$Q_2'(s',\tilde{a})=8.0$，且 $d=0$，则目标值为 $y=1.0+0.99\times 8.0=8.92$。</p>
+</li>
+<li>
+<p>若只用 $Q_1'$，目标会是 $y=1.0+0.99\times 10.0=10.90$，明显更高，可见取小值直接压低了高估；若当前 $Q_1(s,a)=7.5$，则损失为 $(8.92-7.5)^2=2.0164$，评论家会据此把估计向上修正。</p>
+</li>
+<li>
+<p>再设目标动作为 $\pi'(s')=0.5$，采样噪声经截断后为 $\epsilon=0.1$，则 $\tilde{a}=0.6$；当 $t \bmod d=0$ 时才更新演员，否则只更新评论家，下一轮继续采样与训练。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>初始化演员网络 $\pi$ 及其目标网络 $\pi'$，评论家网络 $Q_1$ 和 $Q_2$ 及其目标网络 $Q_1'$ 和 $Q_2'$，经验回放池 $\mathcal{D}$</h4>
+<div class="step"><span class="stepnum">·</span> 初始化超参数：折扣因子 $\gamma$，软更新系数 $\tau$，策略延迟步数 $d$，目标平滑噪声标准差 $\sigma$ 及其截断范围 $c$，探索噪声标准差 $\sigma_{\text{exp}}$</div>
+</div>
+<div class="pseudo">
+<h4>主循环：对每个回合，观测初始状态 $s$</h4>
+<div class="step"><span class="stepnum">·</span> 对每个时间步 $t$，执行以下步骤：</div>
+<div class="step"><span class="stepnum">·</span> 根据当前策略加探索噪声选择动作 $a=\pi(s)+\epsilon$，其中 $\epsilon \sim \mathcal{N}(0,\sigma_{\text{exp}}^2)$</div>
+<div class="step"><span class="stepnum">·</span> 执行动作 $a$，观测奖励 $r$ 和下一状态 $s'$，并将 $(s,a,r,s')$ 存入 $\mathcal{D}$</div>
+<div class="step"><span class="stepnum">·</span> 从 $\mathcal{D}$ 中采样一批样本 $(s,a,r,s')$</div>
+<div class="step"><span class="stepnum">·</span> 计算目标动作 $\tilde{a}=\pi'(s')+\epsilon$，其中 $\epsilon \sim \text{clip}(\mathcal{N}(0,\sigma^2),-c,c)$</div>
+<div class="step"><span class="stepnum">·</span> 若 $s'$ 为终止状态，则令目标值 $y=r$</div>
+<div class="step"><span class="stepnum">·</span> 否则计算目标值 $y=r+\gamma \min(Q_1'(s',\tilde{a}),Q_2'(s',\tilde{a}))$</div>
+<div class="step"><span class="stepnum">·</span> 分别以 $(y-Q_1(s,a))^2$ 和 $(y-Q_2(s,a))^2$ 为损失更新 $Q_1$ 和 $Q_2$</div>
+<div class="step"><span class="stepnum">·</span> 若当前步数满足 $t \bmod d=0$，则执行延迟更新：</div>
+<div class="step"><span class="stepnum">·</span> 通过最大化 $Q_1(s,\pi(s))$ 更新演员网络 $\pi$</div>
+<div class="step"><span class="stepnum">·</span> 以 $\theta' \leftarrow \tau\theta+(1-\tau)\theta'$ 软更新所有目标网络</div>
+</div>
+<div class="pseudo">
+<h4>部署：给定状态 $s$，直接输出动作 $a=\pi(s)$，不加探索噪声</h4>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+<span class="tok-kw">import</span> torch
+<span class="tok-kw">import</span> torch.nn <span class="tok-kw">as</span> nn
+<span class="tok-kw">import</span> gymnasium <span class="tok-kw">as</span> gym
+
+<span class="tok-com"># 超参数：TD3 核心是双 Q、延迟更新与目标平滑</span>
+GAMMA, TAU, POLICY_DELAY = <span class="tok-num">0.99</span>, <span class="tok-num">0.005</span>, <span class="tok-num">2</span>
+NOISE, NOISE_CLIP, EXP_NOISE = <span class="tok-num">0.2</span>, <span class="tok-num">0.5</span>, <span class="tok-num">0.1</span>  <span class="tok-com"># 目标平滑噪声、截断范围、探索噪声</span>
+BATCH, BUFFER_SIZE, EPISODES = <span class="tok-num">256</span>, <span class="tok-num">200000</span>, <span class="tok-num">30</span>
+
+<span class="tok-kw">class</span> <span class="tok-fn">Actor</span>(nn.Module):  <span class="tok-com"># 确定性策略 pi(s)，输出连续动作</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, s_dim, a_dim, max_a):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>(); self.max_a = max_a
+        self.net = nn.<span class="tok-fn">Sequential</span>(nn.<span class="tok-fn">Linear</span>(s_dim, <span class="tok-num">256</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">256</span>, <span class="tok-num">256</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">256</span>, a_dim), nn.<span class="tok-fn">Tanh</span>())
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, s): <span class="tok-kw">return</span> self.<span class="tok-fn">net</span>(s) * self.max_a  <span class="tok-com"># tanh 限幅后缩放到动作范围</span>
+
+<span class="tok-kw">class</span> <span class="tok-fn">Critic</span>(nn.Module):  <span class="tok-com"># 双 Q 网络：同一网络内两个独立 Q 头，等价于 Q1 与 Q2</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, s_dim, a_dim):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>()
+        self.q1 = nn.<span class="tok-fn">Sequential</span>(nn.<span class="tok-fn">Linear</span>(s_dim + a_dim, <span class="tok-num">256</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">256</span>, <span class="tok-num">256</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">256</span>, <span class="tok-num">1</span>))
+        self.q2 = nn.<span class="tok-fn">Sequential</span>(nn.<span class="tok-fn">Linear</span>(s_dim + a_dim, <span class="tok-num">256</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">256</span>, <span class="tok-num">256</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">256</span>, <span class="tok-num">1</span>))
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, s, a):
+        x = torch.<span class="tok-fn">cat</span>([s, a], dim=-<span class="tok-num">1</span>); <span class="tok-kw">return</span> self.<span class="tok-fn">q1</span>(x), self.<span class="tok-fn">q2</span>(x)  <span class="tok-com"># 同时返回两个 Q 值</span>
+
+<span class="tok-kw">class</span> Replay:  <span class="tok-com"># 经验回放池 D：离策略复用历史样本，提高样本效率</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, n=BUFFER_SIZE): self.buf, self.n = [], n
+    <span class="tok-kw">def</span> <span class="tok-fn">add</span>(self, *t):
+        self.buf.<span class="tok-fn">append</span>(t)
+        <span class="tok-kw">if</span> <span class="tok-bi">len</span>(self.buf) &gt; self.n: self.buf.<span class="tok-fn">pop</span>(<span class="tok-num">0</span>)
+    <span class="tok-kw">def</span> <span class="tok-fn">sample</span>(self, b=BATCH):
+        idx = np.random.<span class="tok-fn">randint</span>(<span class="tok-num">0</span>, <span class="tok-bi">len</span>(self.buf), b); s, a, r, ns, d = <span class="tok-bi">zip</span>(*[self.buf[i] <span class="tok-kw">for</span> i <span class="tok-kw">in</span> idx])
+        <span class="tok-kw">return</span> <span class="tok-fn">map</span>(<span class="tok-kw">lambda</span> x: torch.<span class="tok-fn">FloatTensor</span>(np.<span class="tok-fn">array</span>(x)), (s, a, r, ns, d))
+
+<span class="tok-kw">class</span> TD3:  <span class="tok-com"># 演员-评论家 + 目标网络，核心在 update()</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, s_dim, a_dim, max_a):
+        self.actor = <span class="tok-fn">Actor</span>(s_dim, a_dim, max_a); self.actor_t = <span class="tok-fn">Actor</span>(s_dim, a_dim, max_a); self.actor_t.<span class="tok-fn">load_state_dict</span>(self.actor.<span class="tok-fn">state_dict</span>())
+        self.critic = <span class="tok-fn">Critic</span>(s_dim, a_dim); self.critic_t = <span class="tok-fn">Critic</span>(s_dim, a_dim); self.critic_t.<span class="tok-fn">load_state_dict</span>(self.critic.<span class="tok-fn">state_dict</span>())
+        self.a_opt = torch.optim.<span class="tok-fn">Adam</span>(self.actor.<span class="tok-fn">parameters</span>(), <span class="tok-num">3</span>e-<span class="tok-num">4</span>); self.c_opt = torch.optim.<span class="tok-fn">Adam</span>(self.critic.<span class="tok-fn">parameters</span>(), <span class="tok-num">3</span>e-<span class="tok-num">4</span>)
+        self.max_a, self.step = max_a, <span class="tok-num">0</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">act</span>(self, s, noise=<span class="tok-num">0.0</span>):  <span class="tok-com"># 部署时 noise=0，直接输出 pi(s)</span>
+        <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>(): a = self.<span class="tok-fn">actor</span>(torch.<span class="tok-fn">FloatTensor</span>(s)).<span class="tok-fn">numpy</span>()
+        <span class="tok-kw">return</span> np.<span class="tok-fn">clip</span>(a + np.random.<span class="tok-fn">normal</span>(<span class="tok-num">0</span>, noise, size=a.shape), -self.max_a, self.max_a)
+    @torch.<span class="tok-fn">no_grad</span>()
+    <span class="tok-kw">def</span> <span class="tok-fn">target_q</span>(self, ns, d, r):  <span class="tok-com"># 计算目标值 y：目标平滑 + min(Q1', Q2')</span>
+        na = self.<span class="tok-fn">actor_t</span>(ns)  <span class="tok-com"># 目标策略动作 pi'(s')</span>
+        noise = torch.<span class="tok-fn">clamp</span>(torch.<span class="tok-fn">randn_like</span>(na) * NOISE, -NOISE_CLIP, NOISE_CLIP)  <span class="tok-com"># 截断噪声使 Q 在目标动作附近平滑</span>
+        na = torch.<span class="tok-fn">clamp</span>(na + noise, -self.max_a, self.max_a)  <span class="tok-com"># 目标动作 a~=pi'(s')+eps，并限幅</span>
+        q1, q2 = self.<span class="tok-fn">critic_t</span>(ns, na); <span class="tok-kw">return</span> r + GAMMA * (<span class="tok-num">1</span> - d) * torch.<span class="tok-bi">min</span>(q1, q2)  <span class="tok-com"># min 抑制高估；终止时 (1-d)=0</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">update</span>(self, buf):
+        s, a, r, ns, d = buf.<span class="tok-fn">sample</span>(); r, d = r.<span class="tok-fn">unsqueeze</span>(<span class="tok-num">1</span>), d.<span class="tok-fn">unsqueeze</span>(<span class="tok-num">1</span>)
+        y = self.<span class="tok-fn">target_q</span>(ns, d, r)  <span class="tok-com"># 目标值不参与求导</span>
+        q1, q2 = self.<span class="tok-fn">critic</span>(s, a); loss = nn.functional.<span class="tok-fn">mse_loss</span>(q1, y) + nn.functional.<span class="tok-fn">mse_loss</span>(q2, y)
+        self.c_opt.<span class="tok-fn">zero_grad</span>(); loss.<span class="tok-fn">backward</span>(); self.c_opt.<span class="tok-fn">step</span>()  <span class="tok-com"># 每次都更新双 Q</span>
+        self.step += <span class="tok-num">1</span>
+        <span class="tok-kw">if</span> self.step % POLICY_DELAY: <span class="tok-kw">return</span>  <span class="tok-com"># 延迟更新：每 d=2 次 Q 更新才更新策略</span>
+        a_loss = -self.<span class="tok-fn">critic</span>(s, self.<span class="tok-fn">actor</span>(s))[<span class="tok-num">0</span>].<span class="tok-fn">mean</span>()  <span class="tok-com"># 最大化 Q1(s, pi(s)) 改进策略</span>
+        self.a_opt.<span class="tok-fn">zero_grad</span>(); a_loss.<span class="tok-fn">backward</span>(); self.a_opt.<span class="tok-fn">step</span>()
+        <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():  <span class="tok-com"># 软更新所有目标网络：theta' &lt;- tau*theta+(1-tau)*theta'</span>
+            <span class="tok-kw">for</span> p, pt <span class="tok-kw">in</span> <span class="tok-bi">zip</span>(self.actor.<span class="tok-fn">parameters</span>(), self.actor_t.<span class="tok-fn">parameters</span>()): pt.<span class="tok-fn">mul_</span>(<span class="tok-num">1</span> - TAU).<span class="tok-fn">add_</span>(TAU * p)
+            <span class="tok-kw">for</span> p, pt <span class="tok-kw">in</span> <span class="tok-bi">zip</span>(self.critic.<span class="tok-fn">parameters</span>(), self.critic_t.<span class="tok-fn">parameters</span>()): pt.<span class="tok-fn">mul_</span>(<span class="tok-num">1</span> - TAU).<span class="tok-fn">add_</span>(TAU * p)
+
+env = gym.<span class="tok-fn">make</span>(<span class="tok-str">"Pendulum-v1"</span>)  <span class="tok-com"># 连续控制标准环境：状态 3 维，动作 1 维</span>
+s_dim, a_dim = env.observation_space.shape[<span class="tok-num">0</span>], env.action_space.shape[<span class="tok-num">0</span>]
+agent, buf = <span class="tok-fn">TD3</span>(s_dim, a_dim, <span class="tok-bi">float</span>(env.action_space.high[<span class="tok-num">0</span>])), <span class="tok-fn">Replay</span>()
+<span class="tok-kw">for</span> ep <span class="tok-kw">in</span> <span class="tok-bi">range</span>(EPISODES):
+    s, _ = env.<span class="tok-fn">reset</span>(seed=ep); ep_r, done = <span class="tok-num">0</span>, <span class="tok-kw">False</span>
+    <span class="tok-kw">while</span> <span class="tok-kw">not</span> done:
+        a = agent.<span class="tok-fn">act</span>(s, EXP_NOISE) <span class="tok-kw">if</span> <span class="tok-bi">len</span>(buf.buf) &gt; <span class="tok-num">1000</span> <span class="tok-kw">else</span> env.action_space.<span class="tok-fn">sample</span>()  <span class="tok-com"># 前期随机探索填满回放池</span>
+        ns, r, term, trunc, _ = env.<span class="tok-fn">step</span>(a); done = term <span class="tok-kw">or</span> trunc
+        buf.<span class="tok-fn">add</span>(s, a, r, ns, <span class="tok-bi">float</span>(done)); s, ep_r = ns, ep_r + r
+        <span class="tok-kw">if</span> <span class="tok-bi">len</span>(buf.buf) &gt; <span class="tok-num">1000</span>: agent.<span class="tok-fn">update</span>(buf)  <span class="tok-com"># 样本足够后每步训练一次</span>
+    <span class="tok-bi">print</span>(f<span class="tok-str">"回合 {ep+1}: 总奖励 {ep_r:.1f}"</span>)
+<span class="tok-com"># 部署示例：不加探索噪声，直接用确定性策略</span>
+s, _ = env.<span class="tok-fn">reset</span>(seed=<span class="tok-num">999</span>); done = <span class="tok-kw">False</span>
+<span class="tok-kw">while</span> <span class="tok-kw">not</span> done:
+    s, r, term, trunc, _ = env.<span class="tok-fn">step</span>(agent.<span class="tok-fn">act</span>(s))  <span class="tok-com"># a=pi(s)</span>
+    done = term <span class="tok-kw">or</span> trunc
+<span class="tok-bi">print</span>(<span class="tok-str">"部署演示完成"</span>)</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>超参数区集中定义了折扣因子 $\gamma$、软更新系数 $\tau$、延迟更新间隔 $d=2$、目标平滑噪声与探索噪声等常量，后续所有更新都围绕这组常量展开；其中 $\gamma=0.99$、$\tau=0.005$、批量大小为 $256$、回放池容量为 $200000$、训练回合数为 $30$，体现了小步软更新与大批量离策略训练的典型配置。</li>
+<li>Actor 是确定性策略 $\pi(s)$，由两层 $256$ 维隐藏层与 $\text{ReLU}$ 激活组成，最后一层经 $\tanh$ 输出后再乘以动作上限 $a_{\max}$，保证输出动作始终落在 $[-a_{\max}, a_{\max}]$ 内；该结构直接输出一个确定的动作 $a=\pi(s)$，而不是动作分布，这正是 DDPG 与 TD3 连续控制的基础。</li>
+<li>Critic 在同一个模块内并行维护两个独立的 $Q$ 头 $Q_1$ 与 $Q_2$，输入均为状态 $s$ 与动作 $a$ 拼接后的向量，输出分别为 $Q_1(s,a)$ 与 $Q_2(s,a)$；两个网络结构相同但参数独立初始化与独立训练，后续取 $\min(Q_1,Q_2)$ 时才能真正起到相互制约、抑制高估的作用，而不是同一网络的两次前向。</li>
+<li>Replay 是经验回放池 $\mathcal{D}$，用列表保存 $(s,a,r,s',d)$ 五元组，超过容量时从队首丢弃最旧样本；采样时随机抽取 $256$ 条并转成张量返回，使每次更新都能从历史数据中复用旧样本，这也是 TD3 离策略、高样本效率的关键来源。</li>
+<li>TD3 同时创建在线网络与目标网络，目标网络初始时完整复制在线网络参数，并为演员与评论家各配一个 $\text{Adam}$ 优化器；动作选择方法在部署时直接输出 $\pi(s)$，训练时再叠加均值为 $0$、标准差为 $0.1$ 的高斯探索噪声并限幅；计算目标值的方法先由目标策略得到 $\pi'(s')$，再加入截断到 $[-0.5,0.5]$ 的噪声 $\epsilon$ 得到目标动作 $\tilde{a}=\pi'(s')+\epsilon$，最后用 $y=r+\gamma(1-d)\min(Q_1',Q_2')$ 计算目标值，其中 $d$ 为终止标志，终止时 $(1-d)=0$ 使自举项消失。</li>
+<li>更新方法每次先采样一批数据并用目标值 $y$ 同时训练 $Q_1$ 与 $Q_2$，损失为 $\text{MSE}(Q_1,y)+\text{MSE}(Q_2,y)$，且 $y$ 不参与求导；随后计数器加 $1$，只有当计数能被 $d=2$ 整除时才更新策略，策略损失取 $-Q_1(s,\pi(s))$ 的均值，即沿使 $Q_1$ 增大的方向改进 $\pi$；策略更新后立即对演员与评论家的目标网络做软更新 $\theta'\leftarrow\tau\theta+(1-\tau)\theta'$，使目标值缓慢跟随在线网络。</li>
+<li>主循环使用 $\text{Pendulum-v1}$ 环境，状态维度为 $3$、动作维度为 $1$，每回合先重置环境得到初始状态 $s$；回放池样本数不足 $1000$ 时先用动作空间随机采样收集数据，之后改用带探索噪声的 $\pi(s)$ 行动，这种先随机探索、后策略探索的预热设计能避免早期策略未训练时收集到的数据过于单一；共训练 $30$ 回合，适合快速验证流程而非充分收敛。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>折扣因子 $\gamma$</td><td>$0.99$</td><td>决定未来奖励 $r$ 在回报 $G_t$ 中的权重，$\gamma=0.99$ 表示重视长期回报；$\gamma$ 过小会使策略短视，过大则使 $Q$ 估计的方差与自举误差更难收敛。</td></tr>
+<tr><td>软更新系数 $\tau$</td><td>$0.005$</td><td>控制目标网络向在线网络靠拢的速度，更新规则为 $\theta'\leftarrow\tau\theta+(1-\tau)\theta'$；$\tau=0.005$ 属于很小的取值，能让目标值 $y$ 变化缓慢，若 $\tau$ 过大则目标网络抖动、训练不稳定，若过小则学习过慢。</td></tr>
+<tr><td>策略延迟更新间隔 $d$</td><td>$2$</td><td>每更新 $2$ 次 $Q$ 网络才更新 $1$ 次策略 $\pi$ 与目标网络，即 $d=2$；延迟能让 $Q_1$ 与 $Q_2$ 先趋于稳定，再据此改进策略，避免策略追逐尚不准确的价值估计。</td></tr>
+<tr><td>目标平滑噪声 $\epsilon$ 与截断范围</td><td>标准差 $0.2$，截断为 $0.5$</td><td>目标动作为 $\tilde{a}=\pi'(s')+\epsilon$，其中 $\epsilon$ 服从均值为 $0$、标准差为 $0.2$ 的高斯分布并截断到 $[-0.5,0.5]$；加入噪声使 $Q$ 在目标动作附近平滑，防止策略利用 $Q$ 的尖峰误差，若噪声过大则目标动作失真，若为 $0$ 则退化为 DDPG。</td></tr>
+<tr><td>探索噪声标准差</td><td>$0.1$</td><td>训练时在 $\pi(s)$ 上叠加均值为 $0$、标准差为 $0.1$ 的高斯噪声得到实际动作 $a$，用于探索；评估或部署时应把噪声设为 $0$，直接输出 $\pi(s)$，否则评估成绩会被探索噪声拉低且不可复现。</td></tr>
+<tr><td>批量大小与学习率</td><td>批量 $256$，学习率 $3\times10^{-4}$</td><td>每次从 $\mathcal{D}$ 中随机采样 $256$ 条样本更新 $Q_1$ 与 $Q_2$，演员与评论家的学习率均为 $3\times10^{-4}$；批量过小会使梯度噪声过大，批量过大则单步计算变慢，学习率过大易导致 $Q$ 发散，过小则收敛缓慢。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>只用一个 $Q$ 或把目标值写成 $\max(Q_1,Q_2)$：这样会恢复 DDPG 的系统性高估，$Q$ 值越训越大、策略越训越差；调试时检查目标值计算是否确为 $\min(Q_1',Q_2')$，并打印 $Q_1$ 与 $Q_2$ 的均值，若两者持续单调上升且远超实际回报，则很可能是高估未被抑制。</li>
+<li>延迟更新写反或漏写计数判断：若每步都更新策略 $\pi$ 与目标网络，TD3 会退化为带双 $Q$ 的 DDPG，训练抖动明显；调试时确认只有当更新次数能被 $d=2$ 整除时才执行策略更新与软更新，并在日志中打印策略更新次数，检查其约为 $Q$ 更新次数的一半。</li>
+<li>目标平滑噪声忘记截断或忘记对目标动作限幅：未截断的 $\epsilon$ 可能使 $\tilde{a}$ 超出 $[-a_{\max},a_{\max}]$，导致 $Q_1'$ 与 $Q_2'$ 在从未见过的动作上外推，目标值 $y$ 失真；调试时检查目标动作是否先加噪声再限幅，并打印 $\tilde{a}$ 的最大值与最小值，确认其未越界。</li>
+<li>把探索噪声与目标平滑噪声混为一谈，或评估时忘记关闭探索噪声：前者只在收集数据时加在 $\pi(s)$ 上，后者只在计算目标值 $y$ 时加在 $\pi'(s')$ 上，两者标准差分别为 $0.1$ 与 $0.2$；调试时用确定性策略评估，即把动作噪声设为 $0$，并固定评估回合的随机种子，对比前后成绩。</li>
+<li>目标值 $y$ 参与求导或回放池预热不足：若忘记对目标值分支关闭求导，梯度会通过目标网络回传，$Q$ 训练不稳定；同时应在回放池样本数超过 $1000$ 后再开始用策略收集与训练，调试时可先打印 $Q$ 损失是否下降、$y$ 的均值是否平稳，再逐步放开策略更新频率。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 在 DDPG 的基础上，TD3 提出了双评论家取小值、延迟策略更新和目标策略平滑三处关键改进。请结合 $Q^\pi(s,a)$ 的贝尔曼方程与 TD3 的目标值公式，解释：(1)为什么单个 $Q$ 网络在函数近似下会产生系统性高估？(2)$\min_{i=1,2}Q_i'(s',\tilde{a})$ 是如何抑制这种高估的？(3)延迟更新与目标策略平滑分别解决了什么问题？并简要说明 TD3 为何仍属于离策略方法。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>DDPG 的评论家要学习 $Q^\pi(s,a)$，它满足 $Q^\pi(s,a)=\mathbb{E}[r+\gamma Q^\pi(s',\pi(s'))]$，即用下一状态的价值自举估计当前价值。在函数近似下，$Q$ 的估计总有误差，而确定性策略 $\pi$ 在更新时会倾向于选择使 $Q$ 最大的动作，相当于在有噪声的估计中挑正误差；自举又把这个被挑大的值传回上一状态，于是误差被不断放大，形成系统性高估。这与 Double DQN 用两个网络解耦选择与评估的思想相通，但 TD3 把它用在了连续动作的确定性策略上。TD3 同时维护两个独立的评论家 $Q_1$ 和 $Q_2$，并用较小值构造目标 $y=r+\gamma(1-d)\min_{i=1,2}Q_i'(s',\tilde{a})$，其中 $d$ 为终止标志，$s'$ 为下一状态，$\tilde{a}$ 为加噪声后的目标动作，$Q_1'$ 和 $Q_2'$ 为目标评论家。若 $d=1$，则 $y=r$，不再自举。两个估计的误差不完全相同，取小值会抵消其中一个的正向偏差，相当于给自举目标加了一个保守下界，宁可低估一点，也不让高估自我强化。例如设 $r=1.0$，$\gamma=0.99$，$Q_1'(s',\tilde{a})=10.0$，$Q_2'(s',\tilde{a})=8.0$，$d=0$，则 $y=1.0+0.99\times 8.0=8.92$；若只用 $Q_1'$，则 $y=1.0+0.99\times 10.0=10.90$，高估一目了然。若当前 $Q_1(s,a)=7.5$，则评论家损失为 $(8.92-7.5)^2=2.0164$，会把估计向上修正，但修正的目标本身已被压低。目标策略平滑针对 $Q$ 曲线的尖峰：$\tilde{a}=\pi'(s')+\epsilon$，$\epsilon\sim\text{clip}(\mathcal{N}(0,\sigma^2),-c,c)$，其中 $\pi'$ 为目标策略，$\sigma$ 为噪声标准差，$c$ 为截断范围，本课代码中 $\sigma=0.2$，$c=0.5$。给目标动作加小噪声后，目标值是对邻域内 $Q$ 的平均，尖峰被抹平，策略就难以利用某一点上偶然偏高的 $Q$ 估计。例如 $\pi'(s')=0.5$，截断后 $\epsilon=0.1$，则 $\tilde{a}=0.6$。这不是探索噪声，而是让目标更平滑、更稳健的正则化手段。延迟更新针对演员追逐不准的价值：每步都更新 $Q_1$ 和 $Q_2$，但通常每 $2$ 次 $Q$ 更新才更新一次策略 $\pi$ 和目标网络，即延迟系数 $d=2$（注意：此处 $d$ 与目标值公式中的终止标志 $d$ 只是符号复用，含义不同，实现中应用不同变量区分）。先让价值估计稳定，再据此改进策略，可以减少演员与评论家相互追逐带来的震荡。评论家用均方误差向同一个 $y$ 回归，演员则沿 $Q_1$ 关于动作的梯度上升：$\mathcal{L}(\theta_i)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}[(y-Q_i(s,a))^2]$，$J(\phi)=\mathbb{E}_{s\sim\mathcal{D}}[Q_1(s,\pi(s;\phi))]$。TD3 仍是离策略方法：它从经验回放池 $\mathcal{D}$ 中采样批量历史数据训练，可以重复利用旧策略产生的数据，样本效率高于 PPO 等在策略方法；同时目标网络采用软更新 $\theta'\leftarrow\tau\theta+(1-\tau)\theta'$，其中 $\tau$ 为较小的更新系数，本课取 $\tau=0.005$，使目标值缓慢变化，进一步提高稳定性。综上，三处改进分工不同：取小值治高估，平滑治尖峰利用，延迟更新治不稳定的追逐，共同让 DDPG 在连续控制中更稳定、更可靠。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 已知 TD3 的折扣因子为 $\gamma=0.95$，目标策略平滑噪声服从 $\mathcal{N}(0,\sigma^2)$，其中 $\sigma=0.2$，截断界为 $c=0.5$，动作范围为 $[-1,1]$，策略每 $2$ 次 $Q$ 更新才更新一次，即当 $t \bmod 2=0$ 时更新演员和目标网络，否则只更新评论家。从经验回放池 $\mathcal{D}$ 中采样得到一个非终止转移 $(s,a,r,s',d)$，其中 $r=2.0$，终止标志 $d=0$，目标策略在下一状态的动作为 $\pi'(s')=0.30$，从 $\mathcal{N}(0,\sigma^2)$ 中采样得到的未截断噪声为 $0.62$，目标评论家在加噪目标动作处的取值为 $Q_1'(s',\tilde{a})=11.0$，$Q_2'(s',\tilde{a})=8.0$，当前在线评论家的取值为 $Q_1(s,a)=7.0$，$Q_2(s,a)=8.5$。另有一个终止转移，其 $r=3.0$，$d=1$，$Q_1'(s',\tilde{a})=20.0$，$Q_2'(s',\tilde{a})=15.0$。请完成以下计算：(1)先对噪声做截断，再计算目标平滑后的动作 $\tilde{a}$，并说明是否需要再按动作范围截断；(2)用 TD3 的目标值公式计算该非终止转移的目标值 $y$，再计算若只用 $Q_1'$ 的 DDPG 式目标值 $y_{\text{DDPG}}$，并求两者之差，说明取小值压低了多少高估；(3)分别计算两个评论家对同一 $y$ 的均方误差损失 $\mathcal{L}(\theta_1)$ 和 $\mathcal{L}(\theta_2)$；(4)计算终止转移的目标值 $y$，并说明为什么此时 $Q_1'$ 和 $Q_2'$ 的取值不再影响结果；(5)若当前训练步为 $t=5$，判断本步是否更新演员和目标网络；若 $t=6$，结论又如何？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>解题依据是确定性策略的贝尔曼方程 $Q^\pi(s,a)=\mathbb{E}\big[r+\gamma Q^\pi(s',\pi(s'))\big]$，以及 TD3 的目标值公式 $y=r+\gamma(1-d)\min_{i=1,2}Q_i'(s',\tilde{a})$，其中 $\tilde{a}=\pi'(s')+\epsilon$，$\epsilon\sim\text{clip}(\mathcal{N}(0,\sigma^2),-c,c)$。</p>
+<p>(1)目标策略平滑：未截断噪声为 $\epsilon_{\text{raw}}=0.62$，截断界为 $c=0.5$，故截断后噪声为 $\epsilon=\text{clip}(\epsilon_{\text{raw}},-c,c)=\text{clip}(0.62,-0.5,0.5)=0.5$。目标动作为 $\tilde{a}=\pi'(s')+\epsilon=0.30+0.50=0.80$。由于 $0.80\in[-1,1]$，$\tilde{a}$ 已在动作范围内，无需再按动作范围截断。最终 $\tilde{a}=0.80$。</p>
+<p>(2)TD3 目标值：先取两个目标评论家的较小值，$\min_{i=1,2}Q_i'(s',\tilde{a})=\min(11.0,8.0)=8.0$。代入目标值公式，注意 $d=0$ 表示非终止，需要自举，得 $y=r+\gamma(1-d)\min_{i=1,2}Q_i'(s',\tilde{a})=2.0+0.95\times(1-0)\times8.0=2.0+0.95\times8.0=2.0+7.60=9.60$。</p>
+<p>若只用 $Q_1'$，即 DDPG 式目标值，则 $y_{\text{DDPG}}=r+\gamma(1-d)Q_1'(s',\tilde{a})=2.0+0.95\times(1-0)\times11.0=2.0+10.45=12.45$。两者之差为 $y_{\text{DDPG}}-y=12.45-9.60=2.85$。可见 TD3 取小值使目标值直接压低了 $2.85$，这正是用 $\min(Q_1',Q_2')$ 抑制单个 $Q$ 网络系统性高估的效果。</p>
+<p>(3)评论家损失：两个评论家对同一个 $y$ 回归，单个样本的损失为 $\mathcal{L}(\theta_i)=(y-Q_i(s,a))^2$。对 $Q_1$，有 $\mathcal{L}(\theta_1)=(y-Q_1(s,a))^2=(9.60-7.0)^2=2.60^2=6.76$；对 $Q_2$，有 $\mathcal{L}(\theta_2)=(y-Q_2(s,a))^2=(9.60-8.5)^2=1.10^2=1.21$。因此 $\mathcal{L}(\theta_1)=6.76$，$\mathcal{L}(\theta_2)=1.21$，$Q_1$ 的估计偏离目标值更多，本步受到的修正也更大，两个评论家都会把估计向 $y=9.60$ 的方向修正。</p>
+<p>(4)终止转移：先算 $\min_{i=1,2}Q_i'(s',\tilde{a})=\min(20.0,15.0)=15.0$，再代入公式，得 $y=r+\gamma(1-d)\min_{i=1,2}Q_i'(s',\tilde{a})=3.0+0.95\times(1-1)\times15.0=3.0+0.95\times0\times15.0=3.0$。最终 $y=3.0$。因为 $d=1$ 时 $(1-d)=0$，自举项被乘零抵消，所以 $Q_1'$ 和 $Q_2'$ 无论取 $20.0$ 还是 $15.0$，都不再影响 $y$，目标值就是当步奖励 $r=3.0$。</p>
+<p>(5)延迟更新：当 $t=5$ 时，$t \bmod 2=5 \bmod 2=1\ne 0$，不满足更新条件，本步只更新 $Q_1$ 和 $Q_2$，不更新演员，也不做目标网络的软更新。当 $t=6$ 时，$t \bmod 2=6 \bmod 2=0$，满足更新条件，本步在更新评论家之后再更新演员，演员沿 $Q_1$ 关于动作的梯度上升，即最大化 $J(\phi)=\mathbb{E}_{s\sim\mathcal{D}}\big[Q_1(s,\pi(s;\phi))\big]$，同时对目标网络做软更新 $\theta'\leftarrow\tau\theta+(1-\tau)\theta'$。</p>
+<p>汇总最终数值：$\tilde{a}=0.80$，$y=9.60$，$y_{\text{DDPG}}=12.45$，高估压低量为 $2.85$，$\mathcal{L}(\theta_1)=6.76$，$\mathcal{L}(\theta_2)=1.21$，终止转移的 $y=3.0$；$t=5$ 时不更新演员和目标网络，$t=6$ 时更新。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 基于本课给出的 TD3 代码，做一次单变量消融实验：把目标值中双评论家的 $\min$ 改成 $\max$，检验取小值是否真的在抑制价值高估。</p>
+<p class="qa-q">已知在 <code>TD3.target_q()</code> 中，先由目标策略得到加噪目标动作 $\tilde{a}=\pi'(s')+\epsilon$，再由两个目标评论家 $Q_1'$ 和 $Q_2'$ 计算目标值 $y=r+\gamma(1-d)\min_{i=1,2}Q_i'(s',\tilde{a})$，其中 $\gamma=0.99$，$d$ 为终止标志，$\epsilon$ 为截断高斯噪声；评论家用同一 $y$ 回归，损失为 $\mathcal{L}(\theta_i)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}[(y-Q_i(s,a))^2]$。</p>
+<p class="qa-q">任务：
+（1）只改动 <code>target_q()</code> 中用 <code>torch.min</code> 合并 $Q_1'$ 与 $Q_2'$ 的那一行，把 $\min$ 改成 $\max$；其余代码、超参数与训练流程保持不变，包括 $\gamma=0.99$、$\tau=0.005$，以及每 $2$ 次 $Q$ 更新才更新一次策略的延迟更新设置。
+（2）分别运行原版与改造版：固定环境与网络结构，在 $3$ 个不同随机种子下各训练 $30$ 回合，记录每回合的评估回报，以及采样批量上平均 $Q_1(s,a)$ 的变化曲线。
+（3）结合你改动的那一行与目标值公式，解释为什么取大值会放大而不是抑制高估，并说明在训练曲线上应看到什么现象；最后把代码改回 $\min$，恢复原版 TD3。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>**目的**：验证 $\min_{i=1,2}Q_i'(s',\tilde{a})$ 是保守目标；改成 $\max$ 后应看到 $Q$ 估计被系统性抬高、回报变差。</p>
+<p>**关键改动：只改一行**</p>
+<p>原代码（在 <code>target_q()</code> 中，紧接在计算加噪目标动作 $\tilde{a}$ 之后）：
+</p>
+<pre class="code"><code>q_next = torch.min(q1_next, q2_next)
+y = r + GAMMA * (1 - d) * q_next</code></pre>
+<p>改成：
+</p>
+<pre class="code"><code>q_next = torch.max(q1_next, q2_next)
+y = r + GAMMA * (1 - d) * q_next</code></pre>
+<p>即只把 <code>torch.min</code> 换成 <code>torch.max</code>，$y$ 的其余部分、$\gamma=0.99$、$\tau=0.005$、目标平滑噪声、探索噪声与延迟更新都不改；若你本地变量名不同，只改 <code>torch.min</code> 这一处即可。建议在训练中同时打印采样批量的平均 $Q_1(s,a)$，便于观察高估。</p>
+<p>**数值对照**：取 $r=1.0$、$\gamma=0.99$、$d=0$、$Q_1'(s',\tilde{a})=10.0$、$Q_2'(s',\tilde{a})=8.0$，则原版 $y=1.0+0.99\times 8.0=8.92$，改后 $y=1.0+0.99\times 10.0=10.90$，单步目标就高出 $1.98$。若 $Q_1(s,a)=7.5$，原版损失为 $(8.92-7.5)^2=2.0164$，改后损失为 $(10.90-7.5)^2=11.56$，评论家会被拉向更高的目标。</p>
+<p>**预期现象**：
+1. $Q$ 估计偏高且越学越高：平均 $Q_1(s,a)$ 与 $Q_2(s,a)$ 上升更快，明显超过真实折扣回报的合理范围；$\max_{i=1,2}Q_i'(s',\tilde{a})-\min_{i=1,2}Q_i'(s',\tilde{a})$ 的差距越大，抬高越明显。
+2. 自举放大：$\max$ 每次都挑正误差，$y$ 偏高会推高 $Q_1(s,a)$ 与 $Q_2(s,a)$，下一轮的 $y$ 又更高，形成 $y\to Q\to y$ 的正反馈。
+3. 回报更低、更不稳定：演员会利用被抬高的 $Q$ 尖峰选择动作，评估回报的均值下降，不同种子间的方差增大，曲线可能出现震荡甚至发散；原版曲线则相对更平稳。
+4. 这与只用单个 $Q_1'$ 的 DDPG 式目标同向，但 $\max$ 的高估更极端，因此在 $30$ 回合的短训练中也更容易看出方向性差异；若个别种子差异不明显，应看 $3$ 个种子的平均曲线，而不是只看一次运行。</p>
+<p>**复原**：把 <code>torch.max</code> 改回 <code>torch.min</code>，即恢复 $y=r+\gamma(1-d)\min_{i=1,2}Q_i'(s',\tilde{a})$。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Fujimoto et al. 2018, Addressing Function Approximation Error in Actor-Critic Methods, arXiv:1802.09477</li>
+<li>Lillicrap et al. 2016, Continuous Control with Deep Reinforcement Learning, arXiv:1509.02971</li>
+<li>van Hasselt et al. 2016, Deep Reinforcement Learning with Double Q-learning, arXiv:1509.06461</li>
+<li>Sutton &amp; Barto 2018, Reinforcement Learning: An Introduction, 第13章 策略梯度方法</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-16.html">← 上一课：DDPG 深度确定性策略梯度</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 18 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=f33d221"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
