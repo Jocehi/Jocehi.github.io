@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Matrix-Game 3.0: Real-Time and Streaming Interactive World Model with Long-Horizon Memory · 第 16 篇 · Jocehi 的论文精读</title>
+<link rel="stylesheet" href="../assets/space-papers.css?v=aa0a2f4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<div class="wrap">
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html" class="active">论文精读</a><a href="../rl.html">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+
+<header class="space-header"><p class="eyebrow">每日精读 · INTERACTIVE WORLD MODELS</p><nav class="day-pills"><a href="world-models.html">Day 1 · World Models</a><a href="planet.html">Day 2 · PlaNet</a><a href="dreamer.html">Day 3 · Dreamer</a><a href="muzero.html">Day 4 · MuZero</a><a href="dreamerv2.html">Day 5 · DreamerV2</a><a href="iris.html">Day 6 · IRIS</a><a href="dreamerv3.html">Day 7 · DreamerV3</a><a href="tdmpc2.html">Day 8 · TD-MPC2</a><a href="gaia-1.html">Day 9 · GAIA-1</a><a href="genie.html">Day 10 · Genie</a><a href="diamond.html">Day 11 · DIAMOND</a><a href="gamengen.html">Day 12 · GameNGen</a><a href="multigen.html">Day 13 · MultiGen</a><a href="matrix-game-2.html">Day 14 · Matrix-Game 2.0</a><a href="gamma-world.html">Day 15 · Gamma-World</a><a href="matrix-game-3.html" class="active">Day 16 · Matrix-Game 3.0</a></nav></header>
+<div class="layout"><article class="article">
+<h1>Matrix-Game 3.0: Real-Time and Streaming Interactive World Model with Long-Horizon Memory</h1>
+<p class="meta">Interactive World Model 论文精读 · 第 16 篇 · 2026 年 12 月 1 日<br>原论文：Zile Wang, Zexiang Liu, Jiaxing Li, Kaichen Huang, Baixin Xu, Fei Kang, Mengyin An, Peiyu Wang, Biao Jiang, Yichen Wei, Yidan Xietian, Jiangbo Pei, Liang Hu, Boyi Jiang, Hua Xue, Zidong Wang, Haofeng Sun, Wei Li, Wanli Ouyang, Xianglong He, Yang Liu, Yangguang Li, Yahui Zhou，2026 年 · arXiv:<a href="https://arxiv.org/abs/2604.08995">2604.08995</a> · 阅读约 30 分钟</p>
+<div class="actions"><button class="btn-done" type="button">标记读完</button><button class="btn-bookmark" type="button">☆ 收藏</button><a href="https://arxiv.org/abs/2604.08995">arXiv 原文</a><a href="https://arxiv.org/pdf/2604.08995">PDF</a></div>
+
+<div class="thesis"><span class="thesis-label">核心论点</span>Matrix-Game 3.0 的核心主张是：交互世界模型要同时做到分钟级记忆一致与 720p 实时生成，关键不在堆长上下文，而在于把相机感知的检索记忆与误差自纠正放进同一个双向 DiT 里训练，再用多段自回归蒸馏把这种能力原样搬进少步流式推理。</div>
+<details class="abstract"><summary>原论文摘要 · English Abstract</summary><p>With the advancement of interactive video generation, diffusion models have increasingly demonstrated their potential as world models. However, existing approaches still struggle to simultaneously achieve memory-enabled long-term temporal consistency and high-resolution real-time generation, limiting their applicability in real-world scenarios. To address this, we present Matrix-Game 3.0, a memory-augmented interactive world model designed for 720p real-time longform video generation. Building upon Matrix-Game 2.0, we introduce systematic improvements across data, model, and inference. First, we develop an upgraded industrial-scale infinite data engine that integrates Unreal Engine-based synthetic data, large-scale automated collection from AAA games, and real-world video augmentation to produce high-quality Video-Pose-Action-Prompt quadruplet data at scale. Second, we propose a training framework for long-horizon consistency: by modeling prediction residuals and re-injecting imperfect generated frames during training, the base model learns self-correction; meanwhile, camera-aware memory retrieval and injection enable the base model to achieve long horizon spatiotemporal consistency. Third, we design a multi-segment autoregressive distillation strategy based on Distribution Matching Distillation (DMD), combined with model quantization and VAE decoder pruning, to achieve efficient real-time inference. Experimental results show that Matrix-Game 3.0 achieves up to 40 FPS real-time generation at 720p resolution with a 5B model, while maintaining stable memory consistency over minute-long sequences. Scaling up to a 2x14B model further improves generation quality, dynamics, and generalization. Our approach provides a practical pathway toward industrial-scale deployable world models.</p></details>
+<div class="flow5"><div class="fstep"><span class="n">1</span><h5>误差即训练信号：把预测残差加回历史条件</h5><p>推理时模型只能看到自己生成的不完美历史，训练却一直用干净真值；论文在训练中收集预测残差、再以一定幅度加回历史条件，逼模型在“脏历史”下学会自我纠正</p></div><div class="fstep"><span class="n">2</span><h5>记忆放进同一个自注意力空间</h5><p>5 个记忆潜变量、4 个历史潜变量与 10 个待生成噪声潜变量拼在一起输入同一 DiT，只预测当前帧；记忆、历史与预测特征在同一主干里共同演化，而不是走外挂的记忆分支</p></div><div class="fstep"><span class="n">3</span><h5>相机感知检索加相对几何编码</h5><p>按相机位姿与视野重叠挑出与当前视角相关的历史帧，再用相对几何线索显式编码当前目标与记忆帧之间的相机几何，帮助模型跨视角对齐同一场景</p></div><div class="fstep"><span class="n">4</span><h5>统一双向架构：基模型与学生用同一套 DiT</h5><p>多步基模型与少步蒸馏学生共享同一套双向 DiT，避免异构师生带来的映射失配与蒸馏不稳定，同时降低基于 ODE 的蒸馏成本</p></div><div class="fstep"><span class="n">5</span><h5>多段蒸馏加三件套加速到 40 FPS</h5><p>蒸馏分两阶段：600 步冷启动用单段推理，再切换到 2400 步多段推理；推理侧只对 DiT 注意力投影层做 INT8 量化，配 MG-LightVAE 剪枝与 GPU 检索，8 卡跑 DiT、1 卡专做 VAE 解码</p></div></div>
+<h2 class="sec-num">问题与动机</h2>
+<p>交互世界模型要同时满足三件事：动作可控、长程记忆一致、实时高清生成。现有短视频扩散模型离线生成很强，但直接拿来做世界模型时，要么退化成互不连贯的短片段，要么延迟过高，无法作为可交互的模拟器。Genie 3 是最接近目标的标杆，约 24 FPS、720p、分钟级连贯，但它是闭源系统，训练配方、算力预算与完整推理栈都不公开，学界无法复现、也无法分离出到底是哪个设计选择在起作用。</p>
+<p>Matrix-Game 2.0 与 HY-Gamecraft-2 已经用因果自回归少步扩散做到了实时流式交互生成，但它们都没有记忆机制，分钟级序列会出现场景漂移与遗忘；Lingbot-World 则靠拉长扩散模型的上下文来改善几何一致性，可记忆能力与实时流式部署难以兼得。也就是说，在这篇论文之前，“记得住”与“跑得快”在公开工作中几乎没有同时成立过。</p>
+<p>论文把矛盾拆成数据、建模、部署三条线协同设计：数据上要拿到带动作与相机位姿标注的长交互视频；建模上要让双向扩散先验既能流式生成、又能记住远处场景；部署上要把少步蒸馏、量化与剪枝拼成一套真正能跑到 40 FPS 的系统。目标定得很具体：5B 模型在 720p 下做到 40 FPS，分钟级序列保持记忆一致；再把模型扩到 28B，看规模能否进一步换来质量、动态与泛化。</p>
+<ul><li>交互世界模型的三重约束：可控、长程一致、实时高清，缺一不可</li><li>2.0 的缺口正是 3.0 的主攻方向：分钟级记忆</li><li>Genie 3 是标杆也是反例：能力可达，但配方与推理栈不公开</li><li>论文的解法是三线协同，不是单点改进</li></ul>
+<h2 class="sec-num">核心思想</h2>
+<p>整套方法由四个组件构成：误差感知交互基模型、相机感知长程记忆、训练-推理对齐的多段蒸馏、实时推理加速，再加一个 28B 规模扩展。贯穿始终的一条设计原则是统一双向架构：多步基模型与少步蒸馏学生用同一套双向 DiT，避免异构师生带来的映射失配与蒸馏不稳定，同时降低基于 ODE 的蒸馏成本。</p>
+<p>第一个核心洞察是把误差当作训练信号。推理时模型只能看到自己生成的不完美历史，而训练时却一直用干净真值，这种分布差就是曝光偏差与误差累积的根源。论文的做法是在训练中收集预测残差、再把它以一定幅度加回历史条件，逼模型在“脏历史”下学会自我纠正，让基模型的行为与蒸馏阶段、多段推理时的行为保持一致。</p>
+<p>第二个核心洞察是记忆不是外挂分支，而是放进同一个自注意力空间里的检索帧。先按相机位姿与视野重叠挑出与当前视角相关的历史帧，再用相对几何编码对齐视角，最后把记忆、近期历史与当前待预测帧一起交给同一 DiT 联合建模。局部历史负责短期连续，检索记忆负责场景布局、物体状态与视觉身份等长程锚点。</p>
+<p>第三个核心洞察是蒸馏时要让学生真的按推理方式 rollout。双向学生的推理跨度是整个窗口而非单个片段，单窗口推理给不出自回归生成所需的“有偏但干净”的历史帧；论文让学生在训练中连续 rollout 多个片段、只在最后一段做分布匹配，从而把训练与推理的行为对齐。加速层面则是不恋战单一技巧：INT8 量化、VAE 剪枝、GPU 检索三件套叠加才够到 40 FPS。</p>
+<ul><li>误差即数据：把预测残差变成训练信号，学会自我纠正</li><li>记忆即条件：检索帧放进同一自注意力空间，而非外挂分支</li><li>蒸馏即推理：多段 rollout 让训练行为与推理行为一致</li><li>加速即系统：量化、剪枝、检索三件套叠加才够实时</li></ul>
+<figure><img src="../assets/matrixgame3-fig1.png" alt="论文原图 · 图 2：框架总览，左为数据引擎（UE5 合成、游戏录制、真实视频），中为记忆增强 DiT 训练，右为实时部署。重点看三条线如何汇合：数据、记忆建模与加速共同支撑 720p 下 40 FP" loading="lazy"><figcaption>论文原图 · 图 2：框架总览，左为数据引擎（UE5 合成、游戏录制、真实视频），中为记忆增强 DiT 训练，右为实时部署。重点看三条线如何汇合：数据、记忆建模与加速共同支撑 720p 下 40 FPS。注意左下角配图因出版原因做了模糊处理。</figcaption></figure>
+<h2 class="sec-num">模型结构与关键机制</h2>
+<p>基模型建立在 Wan2.2-TI2V-5B 架构上，动作模块接在前 15 个 DiT block 中，沿用 Matrix-Game 2.0 的设计：离散键盘动作通过专门的交叉注意力模块注入，连续鼠标信号则通过自注意力直接影响当前视觉状态的生成。序列被切成两组：前 $k$ 帧潜变量 $x^{1:k}$ 是历史条件，后 $N-k$ 帧 $x^{k+1:N}$ 是待预测的当前帧，只对当前帧施加 flow-matching 目标。</p>
+<p>误差感知的关键是两组公式。先把模型输出换算成干净估计 $\hat{x}^{i}$（即预测流隐含的 $x_{0}$ 预测），残差定义为</p>
+<p>$$\delta = \hat{x}^{i} - x^{i}$$</p>
+<p>其中 $\hat{x}^{i}$ 是由预测流反推的干净估计，$x^{i}$ 是真值潜变量，$\delta$ 就是模型在该帧上犯的误差；所有残差被收集进误差缓冲 $\mathcal{E}$。再从缓冲中均匀采样残差去扰动历史潜变量：</p>
+<p>$$\tilde{x}^{i} = x^{i} + \gamma \delta$$</p>
+<p>其中 $\tilde{x}^{i}$ 是被扰动的历史潜变量，$\delta \sim \mathrm{Uniform}(\mathcal{E})$，$\gamma$ 是控制扰动幅度的标量。训练目标为</p>
+<p>$$\mathcal{L} = \mathbb{E}_{x,t,\epsilon,\delta}\left[\left\|(\epsilon - x^{k+1:N}) - v_{\theta}(x_t^{k+1:N}, t \mid \tilde{x}^{1:k}, c)\right\|_2^2\right]$$</p>
+<p>其中 $v_{\theta}$ 是速度预测网络，$\epsilon$ 是高斯噪声，$t$ 是时间步，$c$ 是动作条件，$\tilde{x}^{1:k}$ 是带误差的历史条件；目标是让模型在“脏历史”下仍能预测正确的速度场，从而具备自纠正能力。</p>
+<p>记忆机制有四个要点。第一，联合自注意力：5 个记忆潜变量、4 个历史潜变量与 10 个待生成噪声潜变量拼在一起输入同一 DiT，只预测当前帧；记忆、历史与预测特征在同一主干里共同演化，比单独的记忆分支更适配流式生成。第二，相机感知检索：按相机位姿与视野重叠选帧，只引入与当前视角相关的内容；推理时可把序列首帧潜变量保留为持久 sink 潜变量，作为全序列风格与外观统计的全局锚点。第三，相对几何编码：用 Plücker 风格的线索显式编码当前目标与记忆帧之间的相对相机几何，帮助模型跨视角对齐同一场景。第四，记忆版训练目标把误差注入扩展到全部条件：</p>
+<p>$$\mathcal{L}_{\mathrm{mem}} = \mathbb{E}_{x,m,t,\epsilon,\delta}\left[\left\|(\epsilon - x^{k+1:N}) - v_{\theta}(x_t^{k+1:N}, t \mid \tilde{x}^{1:k}, \tilde{m}^{1:r}, c, g)\right\|_2^2\right]$$</p>
+<p>其中 $\tilde{m}^{1:r}$ 是被扰动的检索记忆潜变量，$g$ 是几何条件，$\gamma_h$ 与 $\gamma_m$ 分别控制历史与记忆的扰动幅度；记忆与历史共用一个残差缓冲 $\mathcal{E}$，残差定义为 $\delta = \hat{z}^{i} - z^{i}$，$z^{i}$ 是从记忆、历史或当前预测中采样的潜变量。</p>
+<p>时间编码也做了两处加强：把每帧的原始帧序号注入时间 RoPE，让模型能区分近期历史与真正久远的记忆；再引入头间扰动的 RoPE 基底，打破 RoPE 周期性带来的位置混叠：</p>
+<p>$$\hat{\theta}_{h} = \theta_{\mathrm{base}}(1 + \sigma_{\theta}\epsilon_{h})$$</p>
+<p>其中 $\hat{\theta}_{h}$ 是第 $h$ 个注意力头的有效旋转基底，$\theta_{\mathrm{base}}$ 是原始基底，$\epsilon_{h}$ 是按注意力头线性排布的扰动系数，$\sigma_{\theta}$ 固定为 0.8。图 5 的帧级自注意力可视化显示，即使记忆帧在时间上远离当前帧、旋转相位差异很大，它仍能获得不可忽略的注意力，在若干情形下与预测帧之间的近邻注意力相当，说明远记忆没有被位置编码压制住。</p>
+<ul><li>动作双通道注入：键盘离散动作走交叉注意力，鼠标连续信号走自注意力</li><li>统一自注意力建模记忆、历史与当前帧，而非外挂记忆分支</li><li>相机感知检索加相对几何编码，让记忆按视角对齐</li><li>扰动 RoPE 打破周期混叠，远记忆仍能被注意到</li></ul>
+<figure><img src="../assets/matrixgame3-fig2.png" alt="论文原图 · 图 4：记忆增强基模型结构图，检索到的记忆潜变量、近期历史潜变量与当前待预测的带噪潜变量被放进同一个 DiT 自注意力空间联合建模，只预测当前帧。重点看记忆、历史、当前三路如何拼在一起输" loading="lazy"><figcaption>论文原图 · 图 4：记忆增强基模型结构图，检索到的记忆潜变量、近期历史潜变量与当前待预测的带噪潜变量被放进同一个 DiT 自注意力空间联合建模，只预测当前帧。重点看记忆、历史、当前三路如何拼在一起输入同一 Transformer，而不是走外挂的记忆分支。</figcaption></figure>
+<h2 class="sec-num">训练与推理流程</h2>
+<p>数据系统由三个互补来源构成。Unreal-Gen 用 UE5 合成：1000 多个基于 Nanite 虚拟几何与 Lumen 全局光照的场景，tick 级同步采集视频、位置、旋转、相机 6 自由度位姿与 6 维离散动作向量，角色模块化组装产生超过 $10^8$ 种外观组合；高层 RL 策略 $\pi_{\theta}(\mathbf{g}_{t} \mid \mathbf{s}_{t})$ 选导航目标，底层 NavMesh 规划无碰撞路径。AAA 游戏录制用四层解耦架构（游戏进程层、智能体层、录制协调层、数据集输出层），按位置增量在相机局部坐标系下的投影反推 WSAD 动作，数据准确率超过 99%。真实世界视频来自 DL3DV-10K、RealEstate10K、OmniWorld 与 SpatialVid 四个数据集，统一用 ViPE 重标位姿；全部片段再由 InternVL3.5-8B 按四层描述体系标注，并经三重轨迹过滤与知觉质量过滤去掉约 20% 的原始数据，记忆模型训练集最终约 480 万视频片段。</p>
+<p>基模型训练以 0.8 的概率用 4 个历史潜变量加 10 个当前带噪潜变量，其余情况把历史与记忆潜变量都掩掉，退化为动作条件的图生视频任务，对应流式推理的第一个片段；学习率 $2\times10^{-5}$，微调 50K 步。记忆增强模型训练时拼接 5 个记忆潜变量、4 个历史潜变量与 10 个待生成噪声潜变量。</p>
+<p>蒸馏分两个阶段。教师、评论家与学生都直接从记忆增强基模型初始化。冷启动 600 步用单段推理、真值片段作历史，学生与评论家学习率分别为 $5\times10^{-7}$ 与 $1\times10^{-7}$，每轮迭代学生更新 5 步；随后切换到多段推理 2400 步，段数 $k$ 每轮在 1 至 6 之间随机采样，学生与评论家学习率均为 $1\times10^{-7}$，每轮迭代学生更新 3 步；历史与记忆以 0.2 的概率掩码。DMD 的目标是最小化学生分布与数据分布之间的逆 KL 散度，其梯度可由分数函数之差近似：</p>
+<p>$$\begin{aligned}\nabla_{\theta}\mathcal{L}_{\mathrm{DMD}} &amp;\triangleq \mathbb{E}_{t}\left[\nabla_{\theta}D_{\mathrm{KL}}(p_{\theta,t} \| p_{\mathrm{data},t})\right] \\ &amp;\approx -\mathbb{E}_{t}\left[\int (s_{\mathrm{data}}(x_t^{\mathrm{current}}, t, x^{\mathrm{past}}, c, M) - s_{\mathrm{gen},\xi}(x_t^{\mathrm{current}}, t, x^{\mathrm{past}}, c, M)) \nabla_{\theta}x_t \, d\epsilon\right].\end{aligned}$$</p>
+<p>其中 $s_{\mathrm{data}}$ 与 $s_{\mathrm{gen},\xi}$ 分别是数据分布与学生分布的分数函数，$x^{\mathrm{current}}$ 是当前片段，$x^{\mathrm{past}}$ 取自上一片段的尾部，$c$ 是动作条件，$M$ 是记忆；每段从随机噪声出发，首段无记忆、以图生视频模式运行，记忆从按当前相机视角在线更新的记忆池中检索。</p>
+<p>推理加速有三招：只对 DiT 注意力投影层做 INT8 量化，FFN、VAE 与文本编码器保持原精度；训练轻量 VAE（MG-LightVAE），50% 与 75% 剪枝分别带来 $2.6\times$ 与 $5.2\times$ 的解码加速，首轮迭代后对解码器用 torch.compile；记忆检索同时实现 CPU 与 GPU 两个版本，GPU 版用采样近似代替精确的视锥交集计算：</p>
+<p>$$j_i^{\star} = \arg\max_{j \in \mathcal{C}_k} s(i,j)$$</p>
+<p>其中 $\mathcal{C}_k$ 是第 $k$ 次迭代的候选集，$s(i,j)$ 是查询视角 $i$ 与候选帧 $j$ 的几何重叠分数，$j_i^{\star}$ 是选中的最佳记忆帧。GPU 近似分数为</p>
+<p>$$s_{\mathrm{approx}}(i,j) = \frac{1}{N}\sum_{n=1}^{N}\mathbf{1}_n^{(j)}$$</p>
+<p>其中 $N$ 是采样点数，$\mathbf{1}_n^{(j)}$ 是第 $n$ 个采样点是否落入候选帧 $j$ 视锥的指示函数，避免了显式的三维求交计算。最终部署是异步 8 加 1 配置：8 卡跑 DiT 推理，1 卡专做 VAE 解码。</p>
+<ul><li>三源数据加统一标注：UE5 合成、AAA 游戏录制、真实视频重标位姿</li><li>两阶段蒸馏：600 步冷启动，再 2400 步多段推理</li><li>检索、量化、剪枝三件套，8 卡 DiT 加 1 卡 VAE 解码</li><li>28B 扩规模：第一与第三人称各训一个高噪模型，共享低噪模型</li></ul>
+<figure><img src="../assets/matrixgame3-fig3.png" alt="论文原图 · 图 6：少步蒸馏阶段示意图，双向学生做多段 rollout 模拟真实少步推理，最后一段用于分布匹配。重点看每段如何从上一段尾部取历史帧、并从在线更新的记忆池中按当前相机视角检索记忆 。" loading="lazy"><figcaption>论文原图 · 图 6：少步蒸馏阶段示意图，双向学生做多段 rollout 模拟真实少步推理，最后一段用于分布匹配。重点看每段如何从上一段尾部取历史帧、并从在线更新的记忆池中按当前相机视角检索记忆 $M$。</figcaption></figure>
+<h2 class="sec-num">实验与结果</h2>
+<p>定性结果分四组。基模型在图 8 中表现出基本的动作可控性，背景稳定无明显漂移，相机移动时场景内容呈现与相机运动一致的合理缩放关系。记忆增强基模型在图 9 的回访实验中接受了最关键的检验：每条样本按时间均匀采样，后半段动作反转前半段，迫使镜头回到先前走过的地方；重访时模型能忠实恢复先前观测到的场景结构与细粒度外观细节，包括局部几何、物体配置、外立面图案与纹理线索（红框标出），而这无法用短期连续性解释。</p>
+<p>蒸馏模型在图 11 中继承了基模型的记忆能力：先前出现过、后来被遮挡的内容能在后续帧中忠实重现，新出现的场景生成丰富准确，序列后段没有出现风格或内容漂移。28B 模型在图 10 的第三人称长视频（城市摩托穿越、户外探索）中表现出更强的时序一致性：场景布局、角色身份与物体关系稳定，同时在连续相机与动作变化下保持生动的运动动态。</p>
+<p>定量结果只有推理侧的两张表。表 1 的加速消融显示完整配置约 40 FPS，去掉 INT8 量化剩 27.38 FPS，去掉 MG-LightVAE 剩 25.79 FPS，去掉 GPU 检索只剩 6.60 FPS。表 2 的 VAE 对比显示 Wan2.2 VAE 的 PSNR 为 33.79、解码耗时 0.76 秒，50% 剪枝的 MG-LightVAE 为 PSNR 31.84、解码 0.30 秒，75% 剪枝为 PSNR 31.14、解码 0.13 秒。</p>
+<p>需要清醒地看到：40 FPS 是约数，在 8 加 1 异步部署与 H 系 GPU 上测得，单节点 7 加 1 配置下略低；更重要的是，记忆一致性、动作可控性与生成质量这三项核心能力没有任何量化指标与基线对比，整篇论文的“分钟级稳定”只由定性回访实验支撑。</p>
+<ul><li>回访实验是记忆能力的关键证据：反转动作后重访视角仍能恢复细节</li><li>蒸馏模型继承了记忆能力，被遮挡内容可重现</li><li>定量证据集中在推理效率：40 FPS 与两张加速、VAE 表</li><li>28B 第三人称长视频在布局、身份与物体关系上更稳定</li></ul>
+<h2 class="sec-num">实验结果 · 数据</h2>
+<h3>加速组件消融：完整配置与去掉各组件后的帧率</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>完整配置</td><td>40 FPS</td></tr>
+<tr><td>去掉 INT8 量化</td><td>27.38 FPS</td></tr>
+<tr><td>去掉 MG-LightVAE</td><td>25.79 FPS</td></tr>
+<tr><td>去掉 GPU 检索</td><td>6.6 FPS</td></tr>
+</tbody></table>
+<div class="bar-row hl"><span class="lbl">完整配置</span><span class="bar" style="width:100.0%"></span><span class="val">40 FPS</span></div>
+<div class="bar-row"><span class="lbl">去掉 INT8 量化</span><span class="bar" style="width:68.5%"></span><span class="val">27.38 FPS</span></div>
+<div class="bar-row"><span class="lbl">去掉 MG-LightVAE</span><span class="bar" style="width:64.5%"></span><span class="val">25.79 FPS</span></div>
+<div class="bar-row"><span class="lbl">去掉 GPU 检索</span><span class="bar" style="width:16.5%"></span><span class="val">6.6 FPS</span></div>
+<p>注：Genie 3 约 24 FPS = 24。</p>
+<h3>MG-LightVAE 重建质量（PSNR，越高越好）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>Wan2.2 VAE</td><td>33.79 dB</td></tr>
+<tr><td>MG-LightVAE 50% 剪枝</td><td>31.84 dB</td></tr>
+<tr><td>MG-LightVAE 75% 剪枝</td><td>31.14 dB</td></tr>
+</tbody></table>
+<div class="bar-row"><span class="lbl">Wan2.2 VAE</span><span class="bar" style="width:100.0%"></span><span class="val">33.79 dB</span></div>
+<div class="bar-row hl"><span class="lbl">MG-LightVAE 50% 剪枝</span><span class="bar" style="width:94.2%"></span><span class="val">31.84 dB</span></div>
+<div class="bar-row hl"><span class="lbl">MG-LightVAE 75% 剪枝</span><span class="bar" style="width:92.2%"></span><span class="val">31.14 dB</span></div>
+<h3>MG-LightVAE 解码耗时（17 帧 720p 视频，越低越好）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>Wan2.2 VAE</td><td>0.76 秒</td></tr>
+<tr><td>MG-LightVAE 50% 剪枝</td><td>0.3 秒</td></tr>
+<tr><td>MG-LightVAE 75% 剪枝</td><td>0.13 秒</td></tr>
+</tbody></table>
+<div class="bar-row"><span class="lbl">Wan2.2 VAE</span><span class="bar" style="width:100.0%"></span><span class="val">0.76 秒</span></div>
+<div class="bar-row hl"><span class="lbl">MG-LightVAE 50% 剪枝</span><span class="bar" style="width:39.5%"></span><span class="val">0.3 秒</span></div>
+<div class="bar-row hl"><span class="lbl">MG-LightVAE 75% 剪枝</span><span class="bar" style="width:17.1%"></span><span class="val">0.13 秒</span></div>
+<p>消融数字说明加速是系统工程：完整配置约 40 FPS，去掉任一组件都明显掉速；GPU 检索最关键，去掉后只剩 6.60 FPS（掉了 33.40），说明记忆检索若放在 CPU 上会直接拖垮实时性；INT8 量化与 MG-LightVAE 各贡献约 12 至 14 FPS，三者缺一不可。</p>
+<p>VAE 剪枝的 trade-off 很干净：50% 剪枝时 PSNR 从 33.79 降到 31.84（降 1.95 dB），解码耗时从 0.76 秒降到 0.30 秒，约 $2.6\times$ 加速；75% 剪枝时 PSNR 再降到 31.14，解码仅 0.13 秒，约 $5.2\times$ 加速；但 SSIM 三档都是 0.99，说明该指标在此基本失去区分度，PSNR 才是有效的比较维度。</p>
+<p>水分与局限同样明显：40 FPS 是约数，且依赖 8 卡 DiT 加 1 卡 VAE 解码的异步部署与 H 系 GPU，单节点 7 加 1 配置下略低，离单卡实时还有距离；两张表只覆盖推理效率，记忆一致性、动作可控性与生成质量没有任何量化指标与基线对比，分钟级长序列的稳定性全凭定性回访实验支撑。</p>
+<figure><img src="../assets/matrixgame3-fig4.png" alt="论文原图 · 图 9：长视频中的记忆回访实验，每行按时间均匀采样，第一帧为输入图，后半段动作反转前半段，迫使镜头回到走过的地方。重点看红框：重访时先前场景的结构与纹理细节被准确恢复，这是记忆机制起作用" loading="lazy"><figcaption>论文原图 · 图 9：长视频中的记忆回访实验，每行按时间均匀采样，第一帧为输入图，后半段动作反转前半段，迫使镜头回到走过的地方。重点看红框：重访时先前场景的结构与纹理细节被准确恢复，这是记忆机制起作用的直接证据。</figcaption></figure>
+<h2 class="sec-num">局限与争议</h2>
+<p>最大的局限在评估上。全文没有任何关于可控性、记忆一致性或视觉质量的量化指标，也没有与 Genie 3、Matrix-Game 2.0 在同等条件下的量化对比；“分钟级”没有给出具体时长与帧数；40 FPS 依赖 9 卡异步部署，不是单卡实时，普通读者容易误读为单机性能。SSIM 在 VAE 对比的三档配置里全是 0.99，基本失去区分度，说明迷你测试集对该指标不敏感。</p>
+<p>数据与可复现性是第二处短板。UE5 合成管线、AAA 游戏录制与 480 万片段的训练集都是工业级投入，普通实验室难以复制；真实世界视频的位姿重标与过滤阈值按数据集分别校准，迁移到新数据源时效果未知；28B 模型的训练细节与算力预算同样没有公开。</p>
+<p>方法层面也有未解之处。记忆检索依赖相机位姿与视野重叠，对没有位姿输入、或以动态物体为主的场景可能失效；记忆扰动幅度 $\gamma_h$、$\gamma_m$ 与 RoPE 扰动幅度 $\sigma_{\theta}$ 等超参的敏感性没有消融实验；28B 是 MoE 架构且第一与第三人称各训一个高噪模型，部署成本比 5B 模型高得多。</p>
+<p>还有一处值得争议的界定问题：论文把“世界模型”等同于“可交互视频生成”，但全文没有评估物理规则、因果推理或规划能力。记忆一致性不等于世界理解——模型能记住一面墙长什么样，不代表它理解墙为什么在那里。把这篇读作“可部署的交互视频生成”是准确的，读作“世界模型已经解决”则过头了。</p>
+<ul><li>评估缺口：无量化记忆与可控性指标，无同条件基线对比</li><li>40 FPS 依赖 9 卡异步部署，不是单卡实时</li><li>记忆检索依赖相机位姿，动态场景与无位姿输入是盲区</li><li>记忆一致性不等于世界理解，物理与规划能力未被评估</li></ul>
+<h2 class="sec-num">为什么今天还重要</h2>
+<p>这篇论文的重要性在于，它把交互世界模型从“能播几秒”推进到“能玩几分钟”：记忆、实时与高清三者第一次在公开工作中同时出现，而且给了一套可复现的配方——误差注入、多段 DMD 蒸馏、GPU 检索，外加三源数据引擎的具体做法。Genie 3 证明了这条路在工业上走得通，Matrix-Game 3.0 则把走法写了出来。</p>
+<p>对后来者的方法论启示同样实在：训练与推理的一致性比单纯堆长上下文更重要，检索式显式记忆比隐式长上下文更省算力，系统级加速（量化、剪枝、检索上 GPU）与模型设计同等重要。MoC 式稀疏长上下文与外挂记忆分支这两条路都被论文实测否定，这个否定本身就有价值。</p>
+<p>工业意义上，游戏、XR 与具身智能都需要可部署的世界模型；5B 模型 40 FPS 的路线才是可落地的形态，28B 路线则说明规模仍能换质量与泛化。与上一篇 Gamma-World 汇合来看，“游戏即世界模型试验场”已成共识：游戏世界提供了动作、相机与物理都可控的训练场，而 Matrix-Game 3.0 给出的是让模型在这片试验场里跑得久、记得住、跟得上手的工程答案。</p>
+<ul><li>第一次在公开工作中同时做到记忆、实时与高清</li><li>训练-推理一致性与检索式显式记忆是可迁移的方法论</li><li>5B 实时路线可落地，28B 路线验证规模仍有效</li><li>与游戏引擎线汇合：游戏世界是世界模型的试验场</li></ul>
+<h2>关键术语</h2>
+<dl class="kv"><dt>误差感知训练</dt><dd>训练时把模型自己的预测残差 $\delta$ 以 $\gamma$ 幅度加回历史条件，让模型在不完美的自生成历史下学会自我纠正，而不是只在干净真值上训练。</dd><dt>相机感知记忆检索</dt><dd>按相机位姿与视野重叠从历史中挑出与当前视角相关的记忆帧，而非按时间远近或文本相似度检索，再把选出的记忆帧 $m^{1:r}$ 作为条件注入生成过程。</dd><dt>多段自回归蒸馏</dt><dd>蒸馏时让双向学生像真实推理一样连续 rollout 多个片段，用最后一段做分布匹配，从而消除训练与推理的行为差异，解决曝光偏差。</dd><dt>分布匹配蒸馏（DMD）</dt><dd>通过最小化学生分布与数据分布之间的逆 KL 散度、只用分数函数之差提供梯度，把多步扩散模型蒸馏成少步模型的方法。</dd><dt>MG-LightVAE</dt><dd>对 Wan2.2 的 VAE 解码器做通道剪枝得到的轻量解码器，50% 剪枝时解码加速 $2.6\times$、PSNR 为 31.84，75% 剪枝时加速 $5.2\times$、PSNR 为 31.14。</dd><dt>扰动 RoPE</dt><dd>给每个注意力头一个略有不同的旋转位置编码基底 $\hat{\theta}_{h}$，打破远记忆与当前帧因 RoPE 周期性而意外对齐的位置混叠，让远记忆仍能被注意到。</dd></dl>
+<h2>思考题</h2>
+<p class="qa-q">思考题 1：为什么论文坚持基模型与蒸馏学生用统一的双向架构，而不是像 HY-World 等工作那样用因果学生？统一架构换来了什么、付出了什么？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>统一架构换来的是蒸馏的稳定性，付出的代价是推理范式本身的别扭。论文的判断很明确：异构师生（双向教师加因果学生）会产生映射失配，导致蒸馏训练不稳定，而统一双向架构让教师、学生与评论家共享同一映射，蒸馏目标直接对齐，代价是双向学生无法像因果学生那样天然地按块 rollout，论文为此专门发明了多段自生成推理来模拟流式过程。理由链是：先有架构一致性，才有可信的蒸馏目标；再有训练与推理的行为一致，才有少步下的长程稳定。后续工作若想换回因果学生，就必须像 Causal Forcing 那样先解决教师与学生之间的架构失配，否则省下的推理便利会被训练不稳定吃掉。</p></div></details>
+<p class="qa-q">思考题 2：相机感知记忆检索在什么情况下会失效？如果输入没有相机位姿，或场景以动态物体为主，记忆机制还能工作吗？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>会失效，而且论文的设计对此有明确的依赖。相机感知检索的前提是每一帧都有可靠的相机位姿与视野信息，检索分数 $s(i,j)$ 本质上是视锥重叠的度量；没有位姿输入时，检索退化为无依据的挑选，记忆帧可能与当前视角完全无关，反而注入噪声。动态物体主导的场景同样困难：检索按相机几何选帧，只能保证静态场景布局对得上，无法保证运动物体的状态连续，论文的回访实验也恰恰选的是静态场景结构（外立面、纹理）来验证。更严格的检验应包括无位姿输入下的消融、动态物体轨迹一致性的量化，以及检索失败时的回退机制——这些论文都没有给出。</p></div></details>
+<p class="qa-q">思考题 3：论文用“后半动作反转前半”的回访实验来证明记忆能力，这个实验设计能排除“短期连续性”的解释吗？还有哪些更严格的检验方式？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>这个设计确实排除了最简单的短期连续性解释，但还不够严格。它的逻辑是：后半段动作反转前半段，镜头被迫回到几十秒前走过的地方，当前帧与目标场景之间隔着一整段反向运动，短期历史里根本没有该场景的近期观测，模型若能恢复红框标出的外立面与纹理细节，只能来自远期记忆。这一推理成立的前提是反转动作执行得足够干净、且回访视角与原视角充分重合。更严格的检验应包括：量化重访帧与原帧的相似度并与无记忆基线对照；在回访前插入一段完全无关的新场景作为干扰；以及统计多条随机轨迹下的成功率，而非只展示个别成功案例——论文目前只有定性展示，这是它评估上最明显的缺口。</p></div></details>
+<h2>谱系与位置</h2>
+<p>在精读系列的脉络里，这篇是第二辑游戏引擎线的延续：上一篇 Gamma-World 与本篇同属同一条游戏引擎线，二者共享“用游戏世界检验交互世界模型”的问题意识；分歧在于侧重点，Gamma-World 延续该系列对游戏世界生成的探索，而 Matrix-Game 3.0 回到 Matrix-Game 主线，做 2.0 的直接续作，补上该主线最缺的两块拼图——长程记忆与实时部署。更宽的脉络上，它承接 World Models 与 Genie 提出的“视频生成即世界模拟”，又与 Genie 3 形成对照：Genie 3 证明了分钟级交互世界在工业上可行、约 24 FPS、720p，但配方与推理栈不公开；Matrix-Game 3.0 则把记忆检索、误差自纠正与多段蒸馏这套可复现的做法摆上台面，并把实时指标推到 720p 下 40 FPS。与 2.0 的关键分歧在于：2.0 证明了因果自回归少步扩散能跑实时，3.0 则指出光快不够——没有记忆，跑得再快也只是一段段互不相干的短片，因此把记忆机制与训练-推理对齐放到了与速度同等重要的位置。</p>
+<section class="notes"><h2>我的笔记</h2><textarea id="paper-notes" placeholder="写下你的想法、疑问或灵感……"></textarea><div><button id="save-notes" type="button">保存笔记</button><span class="saved" id="notes-saved"></span></div></section>
+
+<div class="pager"><a href="gamma-world.html">← 上一篇：Gamma-World</a><a href="../papers.html">全部精读</a><span></span></div>
+<footer>Jocehi 的论文精读 · Interactive World Model 系列</footer>
+</article>
+<aside class="sidebar"><h3>全部精读</h3><ol><li><a href="matrix-game-3.html" class="active"><span class="daynum">Day 16</span>Matrix-Game 3.0: Real-Time and Streaming Interactive World Model with Long-Horizon Memory <span class="badge">最新</span></a></li><li><a href="gamma-world.html"><span class="daynum">Day 15</span>Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players</a></li><li><a href="matrix-game-2.html"><span class="daynum">Day 14</span>Matrix-game 2.0: An open-source, real-time, and streaming interactive world model</a></li><li><a href="multigen.html"><span class="daynum">Day 13</span>MultiGen: Level-Design for Editable Multiplayer Worlds in Diffusion Game Engines</a></li><li><a href="gamengen.html"><span class="daynum">Day 12</span>Diffusion Models Are Real-Time Game Engines</a></li><li><a href="diamond.html"><span class="daynum">Day 11</span>Diffusion for World Modeling: Visual Details Matter in Atari</a></li><li><a href="genie.html"><span class="daynum">Day 10</span>Genie: Generative Interactive Environments</a></li><li><a href="gaia-1.html"><span class="daynum">Day 9</span>GAIA-1: A Generative World Model for Autonomous Driving</a></li><li><a href="tdmpc2.html"><span class="daynum">Day 8</span>TD-MPC2: Scalable, Robust World Models for Continuous Control</a></li><li><a href="dreamerv3.html"><span class="daynum">Day 7</span>Mastering Diverse Domains through World Models</a></li><li><a href="iris.html"><span class="daynum">Day 6</span>Transformers are Sample-Efficient World Models</a></li><li><a href="dreamerv2.html"><span class="daynum">Day 5</span>Mastering Atari with Discrete World Models</a></li><li><a href="muzero.html"><span class="daynum">Day 4</span>Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model</a></li><li><a href="dreamer.html"><span class="daynum">Day 3</span>Dream to Control: Learning Behaviors by Latent Imagination</a></li><li><a href="planet.html"><span class="daynum">Day 2</span>Learning Latent Dynamics for Planning from Pixels</a></li><li><a href="world-models.html"><span class="daynum">Day 1</span>World Models</a></li></ol></aside>
+</div>
+</div>
+<script>(function(){var K='jocehi-paper-notes-16';var D='jocehi-paper-done-16';var B='jocehi-paper-bookmark-16';var ta=document.getElementById('paper-notes');try{ta.value=localStorage.getItem(K)||''}catch(e){}document.getElementById('save-notes').addEventListener('click',function(){try{localStorage.setItem(K,ta.value);document.getElementById('notes-saved').textContent='已保存 ✓'}catch(e){}});var done=document.querySelector('.btn-done'),bm=document.querySelector('.btn-bookmark');function paint(){var d=false,b=false;try{d=localStorage.getItem(D)==='1';b=localStorage.getItem(B)==='1'}catch(e){}done.textContent=d?'✓ 已读完':'标记读完';done.classList.toggle('done',d);bm.textContent=b?'★ 已收藏':'☆ 收藏';bm.classList.toggle('on',b)}done.addEventListener('click',function(){try{localStorage.setItem(D,localStorage.getItem(D)==='1'?'0':'1')}catch(e){}paint()});bm.addEventListener('click',function(){try{localStorage.setItem(B,localStorage.getItem(B)==='1'?'0':'1')}catch(e){}paint()});paint();})();</script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=f33d221"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
