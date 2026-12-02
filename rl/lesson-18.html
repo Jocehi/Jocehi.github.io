@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 18 课 · SAC 软 Actor-Critic · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+<div class="wrap">
+<h1>第 18 课 · SAC 软 Actor-Critic</h1>
+<p class="meta">第 18 课 · SAC 软 Actor-Critic · RL 算法每日精讲 · 2026 年 12 月 2 日 · 连续控制 · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：Actor-Critic、最大熵 RL 概念</p>
+<div class="thesis">在最大化回报的同时最大化策略熵，以兼顾探索与稳健。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · SAC 软 Actor-Critic · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>软 Actor-Critic 针对连续动作空间的控制任务设计，例如机器人关节力矩控制、机械臂操作与自动驾驶中的连续转向和油门控制等场景。在这类任务中，状态 $s$ 通常是连续向量，动作 $a$ 也是连续向量，智能体每一步执行动作 $a$ 后获得奖励 $r$ 并转移到下一状态 $s^\prime$，目标是学习一个策略 $\pi$，使其在长期内获得尽可能高的累积折扣奖励，同时保持充分探索。它属于离线策略的 Actor-Critic 方法，可以重复利用经验回放池 $\mathcal{D}$ 中的历史数据，因此在真实机器人等采样成本高的场景中比在线策略方法更节省交互次数。输入是与环境交互得到的经验数据，包括状态 $s$、动作 $a$、奖励 $r$、下一状态 $s^\prime$ 以及是否终止的标志，学习过程还使用折扣因子 $\gamma$ 与目标熵 $\bar{\mathcal{H}}$ 等超参数。输出是一个随机策略 $\pi(a|s)$，它在给定状态 $s$ 时输出动作 $a$ 的概率分布而非单一确定动作，同时输出用于评估动作价值的 $Q$ 函数 $Q(s, a)$。与确定性策略方法不同，该算法通过最大熵目标显式鼓励策略在回报相近的动作之间保持不确定性，从而避免过早收敛到局部最优，并对环境扰动与模型误差更稳健。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>最大熵目标：在累积奖励 $J$ 的基础上加入策略熵 $\mathcal{H}(\pi(\cdot|s))$，用温度系数 $\alpha$ 权衡回报与探索，使策略 $\pi$ 在回报相近时仍保持随机性。</li>
+<li>软 $Q$ 函数与软贝尔曼备份：定义包含未来熵奖励的软价值 $Q(s, a)$，用目标网络 $Q_{\bar{\phi}}$ 构造软贝尔曼目标 $y$，使价值估计同时反映奖励与探索收益。</li>
+<li>双 $Q$ 网络取最小值：同时训练 $Q_{\phi_1}$ 与 $Q_{\phi_2}$，在计算目标值与策略损失时取两者最小值 $\min_{j=1,2} Q_{\phi_j}$，抑制 $Q$ 值高估带来的策略偏差。</li>
+<li>随机策略与重参数化技巧：策略 $\pi_\theta(a|s)$ 输出动作分布，采样时用 $a = f_\theta(\epsilon; s)$ 把随机性转移到与参数无关的噪声 $\epsilon$ 上，从而对策略参数 $\theta$ 求梯度并直接优化。</li>
+<li>温度系数 $\alpha$ 自适应调节：把熵约束为不低于目标熵 $\bar{\mathcal{H}}$，通过优化 $\alpha$ 的损失 $J(\alpha)$ 自动调节探索强度，避免手工调参导致探索不足或过度随机。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第16课的确定性策略方法相比，SAC 把确定性策略换成随机策略 $\pi(a|s)$，并引入最大熵目标，因此在探索不足、过早收敛和对扰动敏感的问题上更稳健，适合需要持续探索与多模态动作的连续控制任务。与第17课的 TD3 相比，两者都使用双 $Q$ 网络取最小值与目标网络来抑制高估，但 TD3 的策略仍是确定性的并依赖外部噪声探索，而 SAC 把探索内化为熵奖励与随机策略，探索更系统且样本利用更充分。与第15课的 PPO 相比，PPO 是在线策略方法，需要大量新采样且更新步长受限，SAC 是离线策略方法，可重复利用经验回放池 $\mathcal{D}$ 的数据，样本效率明显更高。代价是实现更复杂，需要同时训练两个 $Q$ 网络、目标网络、随机策略与温度系数 $\alpha$，计算量更大，对超参数与目标熵 $\bar{\mathcal{H}}$ 的设置更敏感，调参与调试成本高于 TD3 与 PPO，且主要面向连续动作，难以直接用于离散动作任务。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-compute">计算</span><b>初始化网络</b>初始化 $Q_{\phi_1}$、$Q_{\phi_2}$、目标网络 $Q_{\bar{\phi}_1}$ 与 $Q_{\bar{\phi}_2}$、随机策略 $\pi_\theta$、温度系数 $\alpha$ 与经验回放池 $\mathcal{D}$，令 $\bar{\phi}_j=\phi_j$，并设定折扣因子 $\gamma$、软更新系数 $\tau$、目标熵 $\bar{\mathcal{H}}$ 与批量大小 $B$。</li>
+<li><span class="chip kind-observe">观察</span><b>观察当前状态</b>读取环境给出的当前状态 $s_t$，将其作为策略 $\pi_\theta(\cdot|s_t)$ 的输入，为下一步采样动作做准备。</li>
+<li><span class="chip kind-decide">决策</span><b>采样选择动作</b>从策略 $\pi_\theta(\cdot|s_t)$ 中采样动作 $a_t$，保留分布的随机性，使回报相近的动作都有机会被尝试。</li>
+<li><span class="chip kind-act">行动</span><b>执行动作</b>在环境中执行动作 $a_t$，推动环境从当前状态 $s_t$ 向下一状态转移。</li>
+<li><span class="chip kind-feedback">反馈</span><b>获得环境反馈</b>环境返回奖励 $r_t$ 与下一状态 $s_{t+1}$，并将转移样本 $(s_t, a_t, r_t, s_{t+1})$ 存入经验回放池 $\mathcal{D}$ 供后续离线复用。</li>
+<li><span class="chip kind-compute">计算</span><b>计算软目标值</b>从 $\mathcal{D}$ 中采样一批样本 $(s, a, r, s^\prime)$，从 $\pi_\theta(\cdot|s^\prime)$ 采样 $a^\prime$，计算软贝尔曼目标 $y = r + \gamma(\min_{j=1,2} Q_{\bar{\phi}_j}(s^\prime, a^\prime) - \alpha \log \pi_\theta(a^\prime|s^\prime))$。</li>
+<li><span class="chip kind-update">更新</span><b>更新网络与温度</b>用损失 $L_Q(\phi_i) = \mathbb{E}[(Q_{\phi_i}(s, a) - y)^2]$ 更新 $Q_{\phi_1}$ 与 $Q_{\phi_2}$，用重参数化动作 $a = f_\theta(\epsilon; s)$ 与策略目标更新 $\pi_\theta$，并用 $J(\alpha)$ 更新温度系数 $\alpha$。再用 $\bar{\phi}_j \leftarrow \tau \phi_j + (1 - \tau) \bar{\phi}_j$ 软更新目标网络。</li>
+<li><span class="chip kind-loop">循环</span><b>判断是否收敛</b>若策略 $\pi_\theta$ 未收敛，令 $s_t \leftarrow s_{t+1}$ 并返回第 2 步继续交互与更新；若已收敛，则停止并输出随机策略 $\pi_\theta$ 与 $Q$ 函数 $Q(s, a)$。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>最大熵目标函数</h4>
+<div>$$J(\pi) = \mathbb{E}_{\tau \sim \pi} \left[ \sum_{t=0}^{\infty} \gamma^t \big( r(s_t, a_t) + \alpha \mathcal{H}(\pi(\cdot | s_t)) \big) \right]$$</div>
+<p>该目标 $J(\pi)$ 在普通累积折扣奖励的基础上，为每一步加上由 $\alpha$ 加权的策略熵 $\mathcal{H}(\pi(\cdot|s_t))$，从而在回报相近时优先保留随机性。$\alpha$ 越大，探索的权重越高；$\alpha$ 越小，策略越偏向贪心地追求奖励。当 $\alpha=0$ 时，该目标退化为普通强化学习的最大化累积奖励目标。</p>
+<ul>
+<li>$J(\pi)$：最大熵目标函数值，策略优劣的度量</li>
+<li>$\tau$：由策略与环境交互产生的一条轨迹</li>
+<li>$\gamma$：折扣因子，越接近 1 越重视长期回报</li>
+<li>$r(s_t, a_t)$：在状态与动作下获得的即时奖励</li>
+<li>$\alpha$：温度系数，权衡奖励与熵的相对权重</li>
+<li>$\mathcal{H}(\pi(\cdot | s_t))$：策略在该状态下的熵，衡量动作分布的不确定程度</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>软贝尔曼目标值</h4>
+<div>$$y = r + \gamma \left( \min_{j=1,2} Q_{\bar{\phi}_j}(s', a') - \alpha \log \pi_\theta(a' | s') \right)$$</div>
+<p>该目标值 $y$ 在一步奖励 $r$ 的基础上，加上折扣后的下一状态软价值，其中 $-\alpha \log \pi_\theta(a^\prime|s^\prime)$ 把未来探索的收益也折算进来。取两个目标网络 $Q_{\bar{\phi}_1}$ 与 $Q_{\bar{\phi}_2}$ 的最小值，可以防止单个 $Q$ 网络高估价值后误导策略。$Q$ 网络的训练目标就是让 $Q_{\phi_i}(s, a)$ 逼近 $y$，即最小化 $L_Q(\phi_i) = \mathbb{E}[(Q_{\phi_i}(s, a) - y)^2]$。</p>
+<ul>
+<li>$y$：下一状态的软贝尔曼目标值，作为 $Q$ 学习的回归目标</li>
+<li>$r$：当前一步的即时奖励</li>
+<li>$\gamma$：折扣因子，衡量未来价值相对当前奖励的重要性</li>
+<li>$\min_{j=1,2} Q_{\bar{\phi}_j}(s', a')$：两个目标网络输出的较小值，用于抑制高估</li>
+<li>$a'$：从当前策略在下一状态采样的下一动作</li>
+<li>$\alpha \log \pi_\theta(a' | s')$：与目标值中相减的熵项相关，动作概率越低，该项带来的探索奖励越高</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>策略优化目标</h4>
+<div>$$J_\pi(\theta) = \mathbb{E}_{s \sim \mathcal{D}} \left[ \min_{j=1,2} Q_{\phi_j}(s, a) - \alpha \log \pi_\theta(a | s) \right]$$</div>
+<p>该目标要求策略 $\pi_\theta$ 选择 $Q$ 值高且概率不太集中的动作，$\min_{j=1,2} Q_{\phi_j}(s, a)$ 衡量动作的长期价值，$-\alpha \log \pi_\theta(a|s)$ 奖励策略保持随机性。训练时最大化 $J_\pi(\theta)$，等价于最小化其相反数。由于 $a = f_\theta(\epsilon; s)$ 把随机性转移到与 $\theta$ 无关的噪声 $\epsilon$ 上，梯度可以直接沿 $f_\theta$ 回传到 $\theta$。</p>
+<ul>
+<li>$J_\pi(\theta)$：策略参数的目标函数，越大表示策略越好</li>
+<li>$s$：从经验回放池中采样的状态</li>
+<li>$\mathcal{D}$：经验回放池，存放历史转移样本</li>
+<li>$a$：重参数化得到的动作，满足 $a = f_\theta(\epsilon; s)$</li>
+<li>$\min_{j=1,2} Q_{\phi_j}(s, a)$：两个 $Q$ 网络对当前动作价值估计的较小值</li>
+<li>$\alpha \log \pi_\theta(a | s)$：熵惩罚项，动作概率越高，该项对目标的扣减越大</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>温度系数损失</h4>
+<div>$$J(\alpha) = \mathbb{E}_{a \sim \pi_\theta} \left[ -\alpha \log \pi_\theta(a | s) - \alpha \bar{\mathcal{H}} \right]$$</div>
+<p>该损失 $J(\alpha)$ 把策略的实际熵与目标熵 $\bar{\mathcal{H}}$ 进行比较，从而自动调节 $\alpha$。当策略熵低于 $\bar{\mathcal{H}}$ 时，最小化 $J(\alpha)$ 会增大 $\alpha$ 以鼓励探索；当策略熵高于 $\bar{\mathcal{H}}$ 时，$\alpha$ 会减小以避免过度随机。这样就不需要手工为不同任务反复试探合适的 $\alpha$。</p>
+<ul>
+<li>$J(\alpha)$：关于温度系数的损失函数，通过最小化它自动调节 $\alpha$</li>
+<li>$\alpha$：温度系数，权衡奖励与熵的相对重要性</li>
+<li>$\log \pi_\theta(a | s)$：当前动作的对数概率，其负值可看作该动作的熵贡献</li>
+<li>$\bar{\mathcal{H}}$：目标熵，策略熵应维持的下限</li>
+<li>$a$：从当前策略采样的动作</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步，从普通强化学习目标出发：智能体希望最大化折扣累积奖励 $G_t$，其中 $G_t$ 由未来每一步奖励 $r$ 按 $\gamma$ 折扣后相加得到。</p>
+</li>
+<li>
+<p>第二步，加入最大熵思想：除奖励外，再为每一步的策略熵 $\mathcal{H}(\pi(\cdot|s_t))$ 给予奖励，并用温度系数 $\alpha$ 控制其权重。</p>
+</li>
+<li>
+<p>于是得到最大熵目标，关键公式为：</p>
+<div>$$J(\pi) = \mathbb{E}_{\tau \sim \pi} \left[ \sum_{t=0}^{\infty} \gamma^t \big( r(s_t, a_t) + \alpha \mathcal{H}(\pi(\cdot | s_t)) \big) \right]$$</div>
+</li>
+<li>
+<p>第三步，定义软 $Q$ 函数：$Q^\pi(s, a)$ 不只是未来奖励的期望，还包含未来每一步的熵奖励，因此它同时度量动作的回报价值与探索价值。</p>
+</li>
+<li>
+<p>第四步，写出软贝尔曼方程：当前软 $Q$ 值等于即时奖励 $r$ 加上折扣后的下一状态软价值，而下一状态的价值要先对下一动作 $a^\prime$ 求期望，并减去 $\alpha \log \pi_\theta(a^\prime|s^\prime)$ 的熵修正。</p>
+</li>
+<li>
+<p>第五步，构造可计算的目标值：用目标网络 $Q_{\bar{\phi}_j}$ 代替不断变化的 $Q_{\phi_j}$，并取两个目标网络的最小值抑制高估，得到：</p>
+<div>$$y = r + \gamma \left( \min_{j=1,2} Q_{\bar{\phi}_j}(s^\prime, a^\prime) - \alpha \log \pi_\theta(a^\prime|s^\prime) \right)$$</div>
+</li>
+<li>
+<p>第六步，更新 $Q$ 网络：让 $Q_{\phi_i}(s, a)$ 向 $y$ 靠拢，即最小化均方误差 $L_Q(\phi_i) = \mathbb{E}[(Q_{\phi_i}(s, a) - y)^2]$，其中 $i \in \{1, 2\}$。</p>
+</li>
+<li>
+<p>第七步，改进策略：固定 $Q$ 网络，选择使软 $Q$ 值与熵之和最大的动作分布，即最大化 $J_\pi(\theta) = \mathbb{E}[\min_{j=1,2} Q_{\phi_j}(s, a) - \alpha \log \pi_\theta(a|s)]$；为使梯度可传，用 $a = f_\theta(\epsilon; s)$ 重参数化，其中 $\epsilon \sim \mathcal{N}(0, I)$。</p>
+</li>
+<li>
+<p>第八步，自适应调节 $\alpha$：把熵约束为不低于目标熵 $\bar{\mathcal{H}}$，最小化 $J(\alpha) = \mathbb{E}[-\alpha \log \pi_\theta(a|s) - \alpha \bar{\mathcal{H}}]$；若当前熵低于 $\bar{\mathcal{H}}$，梯度会推动 $\alpha$ 增大，反之则减小。</p>
+</li>
+<li>
+<p>第九步，看一个小数值例子：设 $r = 1$，$\gamma = 0.9$，$\min_{j=1,2} Q_{\bar{\phi}_j}(s^\prime, a^\prime) = 2.0$，$\alpha = 0.2$，$\log \pi_\theta(a^\prime|s^\prime) = -1.0$。</p>
+</li>
+<li>
+<p>先算括号内的软价值：$2.0 - 0.2 \times (-1.0) = 2.2$，即熵奖励为 $0.2$，它使探索性动作的价值高于纯奖励价值 $2.0$。</p>
+</li>
+<li>
+<p>再算目标值：$y = 1 + 0.9 \times 2.2 = 2.98$；若当前 $Q_{\phi}(s, a) = 2.5$，则误差为 $y - Q_{\phi}(s, a) = 0.48$，平方损失为 $0.48^2 = 0.2304$，$Q$ 网络会沿减小该误差的方向更新。</p>
+</li>
+<li>
+<p>这个例子说明，最大熵项不是装饰：它直接抬高了不确定动作的目标值，从而让策略在回报相近时仍愿意探索，而不是立刻锁定当前最优动作。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>初始化 $Q_{\phi_1}$ 和 $Q_{\phi_2}$、目标网络 $Q_{\bar{\phi}_1}$ 和 $Q_{\bar{\phi}_2}$、随机策略 $\pi_\theta$、温度系数 $\alpha$ 与经验回放池 $\mathcal{D}$</h4>
+<div class="step"><span class="stepnum">·</span> 设置折扣因子 $\gamma$、软更新系数 $\tau$、目标熵 $\bar{\mathcal{H}}$、批量大小 $B$ 与学习率 $\eta$</div>
+<div class="step"><span class="stepnum">·</span> 令目标网络参数等于 $Q$ 网络参数，即 $\bar{\phi}_j = \phi_j$，其中 $j \in \{1, 2\}$</div>
+</div>
+<div class="pseudo">
+<h4>与环境交互收集经验：</h4>
+<div class="step"><span class="stepnum">·</span> 在当前状态 $s_t$ 下，从策略 $\pi_\theta(\cdot|s_t)$ 中采样动作 $a_t$</div>
+<div class="step"><span class="stepnum">·</span> 执行动作 $a_t$，得到奖励 $r_t$ 与下一状态 $s_{t+1}$</div>
+<div class="step"><span class="stepnum">·</span> 将转移样本 $(s_t, a_t, r_t, s_{t+1})$ 存入经验回放池 $\mathcal{D}$</div>
+</div>
+<div class="pseudo">
+<h4>从经验回放池中采样并更新网络：</h4>
+<div class="step"><span class="stepnum">·</span> 从 $\mathcal{D}$ 中采样一批转移样本 $(s, a, r, s^\prime)$</div>
+<div class="step"><span class="stepnum">·</span> 从策略 $\pi_\theta(\cdot|s^\prime)$ 中采样下一动作 $a^\prime$，并计算目标值 $y = r + \gamma ( \min_{j=1,2} Q_{\bar{\phi}_j}(s^\prime, a^\prime) - \alpha \log \pi_\theta(a^\prime|s^\prime) )$</div>
+<div class="step"><span class="stepnum">·</span> 用损失 $L_Q(\phi_i) = \mathbb{E} [ ( Q_{\phi_i}(s, a) - y )^2 ]$ 更新 $Q_{\phi_1}$ 与 $Q_{\phi_2}$，其中 $i \in \{1, 2\}$</div>
+<div class="step"><span class="stepnum">·</span> 用重参数化动作 $a = f_\theta(\epsilon; s)$ 与损失 $J_\pi(\theta) = \mathbb{E} [ \min_{j=1,2} Q_{\phi_j}(s, a) - \alpha \log \pi_\theta(a|s) ]$ 更新策略 $\pi_\theta$，其中 $\epsilon \sim \mathcal{N}(0, I)$</div>
+<div class="step"><span class="stepnum">·</span> 用损失 $J(\alpha) = \mathbb{E} [ -\alpha \log \pi_\theta(a|s) - \alpha \bar{\mathcal{H}} ]$ 更新温度系数 $\alpha$</div>
+<div class="step"><span class="stepnum">·</span> 用 $\bar{\phi}_j \leftarrow \tau \phi_j + (1 - \tau) \bar{\phi}_j$ 软更新目标网络，其中 $j \in \{1, 2\}$</div>
+</div>
+<div class="pseudo">
+<h4>重复交互与更新，直至策略 $\pi_\theta$ 收敛</h4>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+<span class="tok-kw">import</span> torch
+<span class="tok-kw">import</span> torch.nn <span class="tok-kw">as</span> nn
+<span class="tok-kw">import</span> torch.nn.functional <span class="tok-kw">as</span> F
+<span class="tok-kw">import</span> gymnasium <span class="tok-kw">as</span> gym
+
+torch.<span class="tok-fn">manual_seed</span>(<span class="tok-num">0</span>); np.random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定随机种子，便于复现</span>
+env = gym.<span class="tok-fn">make</span>(<span class="tok-str">"Pendulum-v1"</span>)  <span class="tok-com"># 连续动作环境：状态3维，动作1维∈[-2, 2]</span>
+s_dim, a_dim = env.observation_space.shape[<span class="tok-num">0</span>], env.action_space.shape[<span class="tok-num">0</span>]
+max_a = <span class="tok-bi">float</span>(env.action_space.high[<span class="tok-num">0</span>])
+
+<span class="tok-kw">def</span> <span class="tok-fn">mlp</span>(s_in, s_out):  <span class="tok-com"># 三层MLP：两层隐藏层+输出层</span>
+    <span class="tok-kw">return</span> nn.<span class="tok-fn">Sequential</span>(nn.<span class="tok-fn">Linear</span>(s_in, <span class="tok-num">128</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">128</span>, <span class="tok-num">128</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">128</span>, s_out))
+
+<span class="tok-kw">class</span> <span class="tok-fn">Actor</span>(nn.Module):  <span class="tok-com"># 高斯策略：输出均值与对数标准差</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>(); self.net = <span class="tok-fn">mlp</span>(s_dim, <span class="tok-num">128</span>); self.mean = nn.<span class="tok-fn">Linear</span>(<span class="tok-num">128</span>, a_dim); self.log_std = nn.<span class="tok-fn">Linear</span>(<span class="tok-num">128</span>, a_dim)
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, s):
+        h = self.<span class="tok-fn">net</span>(s); <span class="tok-kw">return</span> self.<span class="tok-fn">mean</span>(h), torch.<span class="tok-fn">clamp</span>(self.<span class="tok-fn">log_std</span>(h), -<span class="tok-num">20</span>, <span class="tok-num">2</span>)  <span class="tok-com"># 限制log_std防数值爆炸</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">sample</span>(self, s):
+        mean, log_std = self.<span class="tok-fn">forward</span>(s); std = log_std.<span class="tok-fn">exp</span>()
+        dist = torch.distributions.<span class="tok-fn">Normal</span>(mean, std); x = dist.<span class="tok-fn">rsample</span>()  <span class="tok-com"># rsample实现重参数化，可对θ求梯度</span>
+        a = torch.<span class="tok-fn">tanh</span>(x)  <span class="tok-com"># tanh把动作压缩到[-1, 1]，环境外再乘max_a还原</span>
+        logp = dist.<span class="tok-fn">log_prob</span>(x).<span class="tok-bi">sum</span>(-<span class="tok-num">1</span>, keepdim=<span class="tok-kw">True</span>) - (<span class="tok-num">2</span> * (np.<span class="tok-fn">log</span>(<span class="tok-num">2</span>) - x - F.<span class="tok-fn">softplus</span>(-<span class="tok-num">2</span> * x))).<span class="tok-bi">sum</span>(-<span class="tok-num">1</span>, keepdim=<span class="tok-kw">True</span>)  <span class="tok-com"># tanh的log_prob修正项</span>
+        <span class="tok-kw">return</span> a, logp
+
+<span class="tok-kw">class</span> <span class="tok-fn">Critic</span>(nn.Module):  <span class="tok-com"># 双Q网络：两个独立Q头，取最小值抑制高估</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>(); self.q1 = <span class="tok-fn">mlp</span>(s_dim + a_dim, <span class="tok-num">1</span>); self.q2 = <span class="tok-fn">mlp</span>(s_dim + a_dim, <span class="tok-num">1</span>)
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, s, a):
+        x = torch.<span class="tok-fn">cat</span>([s, a], -<span class="tok-num">1</span>); <span class="tok-kw">return</span> self.<span class="tok-fn">q1</span>(x), self.<span class="tok-fn">q2</span>(x)
+
+<span class="tok-kw">class</span> Buffer:  <span class="tok-com"># 经验回放池：随机采样打破时序相关性</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, n=<span class="tok-num">100000</span>): self.buf, self.n = [], n
+    <span class="tok-kw">def</span> <span class="tok-fn">add</span>(self, *t):
+        self.buf.<span class="tok-fn">append</span>(t)
+        <span class="tok-kw">if</span> <span class="tok-bi">len</span>(self.buf) &gt; self.n: self.buf.<span class="tok-fn">pop</span>(<span class="tok-num">0</span>)
+    <span class="tok-kw">def</span> <span class="tok-fn">sample</span>(self, b=<span class="tok-num">128</span>):
+        idx = np.random.<span class="tok-fn">randint</span>(<span class="tok-num">0</span>, <span class="tok-bi">len</span>(self.buf), b); batch = [self.buf[i] <span class="tok-kw">for</span> i <span class="tok-kw">in</span> idx]
+        <span class="tok-kw">return</span> [torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>(x), dtype=torch.float32) <span class="tok-kw">for</span> x <span class="tok-kw">in</span> <span class="tok-bi">zip</span>(*batch)]
+
+actor = <span class="tok-fn">Actor</span>(); critic = <span class="tok-fn">Critic</span>(); target = <span class="tok-fn">Critic</span>(); target.<span class="tok-fn">load_state_dict</span>(critic.<span class="tok-fn">state_dict</span>())  <span class="tok-com"># 目标网络初始与Q网络相同</span>
+<span class="tok-kw">for</span> p <span class="tok-kw">in</span> target.<span class="tok-fn">parameters</span>(): p.requires_grad = <span class="tok-kw">False</span>  <span class="tok-com"># 目标网络只做软更新，不参与反向传播</span>
+a_opt = torch.optim.<span class="tok-fn">Adam</span>(actor.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">3</span>e-<span class="tok-num">4</span>); c_opt = torch.optim.<span class="tok-fn">Adam</span>(critic.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">3</span>e-<span class="tok-num">4</span>)
+log_alpha = torch.<span class="tok-fn">zeros</span>(<span class="tok-num">1</span>, requires_grad=<span class="tok-kw">True</span>); alpha_opt = torch.optim.<span class="tok-fn">Adam</span>([log_alpha], lr=<span class="tok-num">3</span>e-<span class="tok-num">4</span>)  <span class="tok-com"># 用log_alpha保证α&gt;0</span>
+gamma, tau, target_entropy = <span class="tok-num">0.99</span>, <span class="tok-num">0.005</span>, -<span class="tok-bi">float</span>(a_dim)  <span class="tok-com"># 目标熵取-动作维数，是SAC常用启发式</span>
+buf = <span class="tok-fn">Buffer</span>()
+
+<span class="tok-kw">def</span> <span class="tok-fn">update</span>(batch=<span class="tok-num">128</span>):  <span class="tok-com"># 一次SAC更新：Q、策略、α、目标网络四步</span>
+    s, a, r, ns, d = buf.<span class="tok-fn">sample</span>(batch); r, d = r.<span class="tok-fn">unsqueeze</span>(<span class="tok-num">1</span>), d.<span class="tok-fn">unsqueeze</span>(<span class="tok-num">1</span>)  <span class="tok-com"># r/d扩为列向量，便于与Q广播对齐</span>
+    <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():
+        na, nlogp = actor.<span class="tok-fn">sample</span>(ns); q1t, q2t = <span class="tok-fn">target</span>(ns, na)
+        y = r + gamma * (<span class="tok-num">1</span> - d) * (torch.<span class="tok-bi">min</span>(q1t, q2t) - torch.<span class="tok-fn">exp</span>(log_alpha) * nlogp)  <span class="tok-com"># 软贝尔曼目标：奖励+折扣×(minQ-α·logπ)</span>
+    q1, q2 = <span class="tok-fn">critic</span>(s, a); c_loss = F.<span class="tok-fn">mse_loss</span>(q1, y) + F.<span class="tok-fn">mse_loss</span>(q2, y)  <span class="tok-com"># 双Q均向同一目标回归</span>
+    c_opt.<span class="tok-fn">zero_grad</span>(); c_loss.<span class="tok-fn">backward</span>(); c_opt.<span class="tok-fn">step</span>()
+    pa, logp = actor.<span class="tok-fn">sample</span>(s); q1p, q2p = <span class="tok-fn">critic</span>(s, pa)  <span class="tok-com"># 重参数化动作使策略损失可对θ求导</span>
+    alpha = torch.<span class="tok-fn">exp</span>(log_alpha).<span class="tok-fn">detach</span>()
+    pi_loss = (alpha * logp - torch.<span class="tok-bi">min</span>(q1p, q2p)).<span class="tok-fn">mean</span>()  <span class="tok-com"># 最大化Q-α·logπ，等价于最小化其相反数</span>
+    a_opt.<span class="tok-fn">zero_grad</span>(); pi_loss.<span class="tok-fn">backward</span>(); a_opt.<span class="tok-fn">step</span>()
+    alpha_loss = -(log_alpha * (logp + target_entropy).<span class="tok-fn">detach</span>()).<span class="tok-fn">mean</span>()  <span class="tok-com"># 熵低于目标时增大α，熵过高时减小α</span>
+    alpha_opt.<span class="tok-fn">zero_grad</span>(); alpha_loss.<span class="tok-fn">backward</span>(); alpha_opt.<span class="tok-fn">step</span>()
+    <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():  <span class="tok-com"># 软更新：目标网络缓慢跟踪Q网络，稳定训练</span>
+        <span class="tok-kw">for</span> p, tp <span class="tok-kw">in</span> <span class="tok-bi">zip</span>(critic.<span class="tok-fn">parameters</span>(), target.<span class="tok-fn">parameters</span>()): tp.data.<span class="tok-fn">mul_</span>(<span class="tok-num">1</span> - tau); tp.data.<span class="tok-fn">add_</span>(tau * p.data)
+
+total = <span class="tok-num">0</span>
+<span class="tok-kw">for</span> ep <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">30</span>):  <span class="tok-com"># 30回合演示：足够看到回报趋势，耗时可控</span>
+    s, _ = env.<span class="tok-fn">reset</span>(seed=ep); ret, done = <span class="tok-num">0</span>, <span class="tok-kw">False</span>
+    <span class="tok-kw">while</span> <span class="tok-kw">not</span> done:
+        st = torch.<span class="tok-fn">tensor</span>(s, dtype=torch.float32).<span class="tok-fn">unsqueeze</span>(<span class="tok-num">0</span>)
+        <span class="tok-kw">if</span> total &lt; <span class="tok-num">500</span>: a = env.action_space.<span class="tok-fn">sample</span>() / max_a  <span class="tok-com"># 前500步随机探索，填满回放池；动作已归一化到[-1,1]</span>
+        <span class="tok-kw">else</span>:
+            <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>(): a, _ = actor.<span class="tok-fn">sample</span>(st)
+            a = a.<span class="tok-fn">numpy</span>()[<span class="tok-num">0</span>]  <span class="tok-com"># 策略输出已在[-1,1]内</span>
+        ns, r, term, trunc, _ = env.<span class="tok-fn">step</span>(a * max_a); done = term <span class="tok-kw">or</span> trunc  <span class="tok-com"># 执行前乘max_a还原到环境量纲</span>
+        buf.<span class="tok-fn">add</span>(s, a, r, ns, <span class="tok-bi">float</span>(done)); s, ret, total = ns, ret + r, total + <span class="tok-num">1</span>
+        <span class="tok-kw">if</span> total &gt;= <span class="tok-num">500</span> <span class="tok-kw">and</span> total % <span class="tok-num">5</span> == <span class="tok-num">0</span>: <span class="tok-fn">update</span>()  <span class="tok-com"># 每5步更新1次，兼顾样本效率与速度</span>
+    <span class="tok-bi">print</span>(f<span class="tok-str">"回合 {ep} 回报 {ret:.1f} alpha {torch.exp(log_alpha).item():.3f}"</span>)
+env.<span class="tok-fn">close</span>()
+</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>环境与基础网络：用 <code>gym.make("Pendulum-v1")</code> 创建连续动作环境，状态维度为 $3$，动作维度为 $1$，动作范围为 $[-2, 2]$，并用 <code>max_a</code> 记录动作上限；<code>mlp</code> 构造 $128$ 维两层隐藏层的三层网络，作为 <code>Actor</code> 与 <code>Critic</code> 的共享骨架，便于复用与对照第 $17$ 课 TD3 的结构。</li>
+<li>高斯策略与重参数化采样：<code>Actor</code> 输出均值 $\mu(s)$ 与经截断的对数标准差 $\log \sigma(s)$，截断区间为 $[-20, 2]$，防止 $\exp$ 溢出；<code>sample</code> 用 <code>rsample</code> 实现 $a = f_\theta(\epsilon; s)$，其中 $\epsilon$ 为与 $\theta$ 无关的标准正态噪声，再经 $\tanh$ 压缩到 $[-1, 1]$，并对 $\log \pi(a|s)$ 做 $\tanh$ 修正，否则熵与 $\alpha$ 的估计会系统性偏误。</li>
+<li>双 $Q$ 网络与经验回放：<code>Critic</code> 包含两个独立的 $Q_{\phi_1}$ 与 $Q_{\phi_2}$，输入为拼接后的 $(s, a)$，输出标量 $Q$ 值；<code>Buffer</code> 容量为 $100000$，随机采样批量 $128$ 条 $(s, a, r, s', d)$ 打破时序相关性，其中 $s'$ 为下一状态，$d$ 为终止标志，采样后统一转为 <code>torch.float32</code> 张量。</li>
+<li>目标网络与优化器初始化：<code>target</code> 由 <code>Critic</code> 复制参数得到，并冻结其参数，不参与反向传播；<code>Actor</code>、<code>Critic</code> 与 $\log \alpha$ 均用学习率为 $3\times10^{-4}$ 的 <code>Adam</code> 优化，其中用 $\log \alpha$ 参数化保证 $\alpha&gt;0$，目标熵 $\bar{\mathcal{H}}$ 取 $-\text{dim}(\mathcal{A})$，在单维动作下为 $-1$。</li>
+<li>一次更新的 $Q$ 学习：从回放池采样后，在 <code>torch.no_grad</code> 下用 <code>Actor</code> 对下一状态 $s'$ 采样 $a'$，并用目标网络得到 $Q_{\bar{\phi}}$，构造软贝尔曼目标 $y = r + \gamma (1-d)(\min_{j=1,2} Q_{\bar{\phi}_j}(s', a') - \alpha \log \pi(a'|s'))$，其中 $\gamma=0.99$，$(1-d)$ 用于终止时截断自举；两个 $Q_{\phi_1}$ 与 $Q_{\phi_2}$ 都用均方误差向同一 $y$ 回归，从而同时学习奖励与未来熵收益。</li>
+<li>策略、$\alpha$ 与目标网络更新：对当前状态 $s$ 用重参数化采样 $a$，策略损失为 $J_\pi = \mathbb{E}[\alpha \log \pi(a|s) - \min_{j=1,2} Q_{\phi_j}(s, a)]$，即最小化该损失等价于最大化 $Q$ 并保留熵奖励；$\alpha$ 损失为 $J(\alpha) = \mathbb{E}[-\log \alpha (\log \pi(a|s) + \bar{\mathcal{H}})]$ 的形式，熵低于目标时增大 $\alpha$，反之减小；最后用 $\tau=0.005$ 做软更新 $\bar{\phi} \leftarrow (1-\tau)\bar{\phi} + \tau \phi$，使目标网络缓慢跟踪 $Q$ 网络。</li>
+<li>主训练循环：共 $30$ 回合，前 $500$ 步用均匀随机动作填充回放池，之后用当前策略采样动作，执行前乘以 <code>max_a</code> 还原到 $[-2, 2]$，每步把 $(s, a, r, s', d)$ 存入回放池并调用 <code>update</code>；注意演示代码的回合数与步数较少，实际训练通常需要更多回合才能收敛。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>折扣因子 $\gamma$</td><td>$0.99$</td><td>决定未来奖励与熵收益的权重，$\gamma$ 越小策略越短视，难以学会让摆锤长期保持竖直；$\gamma$ 越大则自举误差累积更明显，通常先固定为 $0.99$ 再调其他参数。</td></tr>
+<tr><td>软更新系数 $\tau$</td><td>$0.005$</td><td>控制目标网络 $Q_{\bar{\phi}}$ 跟踪 $Q$ 网络的速度；$\tau$ 过大目标剧烈波动，训练不稳定，$\tau$ 过小则目标滞后、学习变慢，$0.005$ 是连续控制中的常用折中。</td></tr>
+<tr><td>学习率（Actor、Critic 与 $\alpha$ 共用）</td><td>$3\times10^{-4}$</td><td>三者共用同一量级即可起步；学习率过大易出现 $Q$ 值发散与策略震荡，过小则 $30$ 回合演示内几乎看不到回报提升，可配合批量大小 $128$ 一起观察损失曲线。</td></tr>
+<tr><td>目标熵 $\bar{\mathcal{H}}$</td><td>$-1$（单维动作）</td><td>即要求策略熵不低于 $\bar{\mathcal{H}}$；目标熵越小（更负），允许的随机性越低，策略越确定；取 $-\text{dim}(\mathcal{A})$ 是 SAC 的常用启发式，动作维数变化时应同步调整，不要固定为 $-1$。</td></tr>
+<tr><td>批量大小与回放池容量</td><td>$128$，$100000$</td><td>每步更新采样 $128$ 条样本，容量 $100000$ 条可覆盖多回合经验；批量过小会使 $Q$ 估计噪声大、$\alpha$ 抖动，过大则单步耗时上升且相关性收益递减，初学建议先固定批量再调学习率。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>漏掉 $\tanh$ 的 $\log \pi$ 修正项会使熵估计错误：若直接用高斯分布的 $\log \pi(x)$ 作为动作的对数概率，$\alpha$ 自适应调节与策略损失都会系统性偏误；调试时先对照代码中 $2(\log 2 - x - \mathrm{softplus}(-2x))$ 的修正项，检查 $\log \pi(a|s)$ 是否随 $x$ 绝对值增大而合理变化，必要时用数值采样验证熵的量级。</li>
+<li>动作未乘 <code>max_a</code> 还原或归一化方向搞反：策略输出在 $[-1, 1]$ 内，执行前必须乘以 <code>max_a</code> 才对应环境动作 $[-2, 2]$；若忘记还原，摆锤获得的力矩只有一半，回报长期上不去；若在存入回放池时存入未归一化的动作，$Q(s, a)$ 的输入量纲也会不一致，务必保证采样、执行、存池三处使用同一归一化约定。</li>
+<li>$\log \sigma$ 不截断或 $\alpha$ 更新忘记分离梯度：<code>log_std</code> 若不限制在 $[-20, 2]$ 内，$\exp$ 可能溢出导致动作为 <code>NaN</code>；同时 $\alpha$ 损失中的 $\log \pi(a|s)$ 必须用 <code>.detach()</code> 分离，否则会把策略梯度错误地传给 $\log \alpha$；出现 <code>NaN</code> 时先打印 $\log \sigma$、$\log \pi(a|s)$ 与 $\alpha$ 的数值，定位是策略、$Q$ 还是温度系数先发散。</li>
+<li>回放池未填满就频繁更新或目标网络更新过快：前 $500$ 步随机探索是为了让回放池有足够多样样本，若过早用策略采样且每步都大批量更新，$Q$ 容易过拟合早期差策略；同时 $\tau$ 不宜直接改为 $0.1$ 或 $1$，否则 $Q_{\bar{\phi}}$ 会失去平滑作用，损失曲线剧烈震荡；建议先固定 $\tau=0.005$，观察 $Q$ 损失与回合回报是否同步平稳下降，再逐步调大探索或更新频率。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 结合本课的最大熵目标，解释 SAC 为什么要在累积奖励之外再奖励策略的熵，并说明：与 DDPG 和 TD3 的确定性策略相比，这种随机策略有什么优势？在这一框架下，双 $Q$ 网络取最小值和温度系数 $\alpha$ 的自适应调节各起什么作用？请用本课的软 $Q$ 函数、软贝尔曼目标和策略目标加以说明。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>核心结论是：SAC 把探索本身变成奖励的一部分，使策略在回报相近时仍保持随机性，从而避免过早收敛到局部最优，同时用软价值、双 $Q$ 取最小值和自适应 $\alpha$ 保证这种探索是稳定而可控的。</p>
+<p>一、最大熵目标：回报与探索一起优化
+普通强化学习只最大化折扣累积奖励 $G_t$，其中 $G_t$ 由未来每一步奖励 $r$ 按折扣因子 $\gamma$ 加权求和得到。SAC 的目标是 $J(\pi) = \mathbb{E}_{\tau \sim \pi} \left[ \sum_{t=0}^{\infty} \gamma^t \big( r(s_t, a_t) + \alpha \mathcal{H}(\pi(\cdot | s_t)) \big) \right]$，其中 $\mathcal{H}(\pi(\cdot | s_t))$ 是状态 $s_t$ 下策略的熵，$\alpha$ 是温度系数，$\tau$ 是轨迹，$s_t$ 是时刻 $t$ 的状态，$a_t$ 是时刻 $t$ 的动作。因此，熵项的含义是：如果两个动作的奖励相近，策略应优先选择能保持更多不确定性的动作；如果一个动作的奖励明显更高，策略仍会倾向于它，只是不会立刻把概率集中到单一动作上。这样，SAC 能在回报相近的区域继续试探，发现奖励更高或更稳健的行为，并对环境变化和价值估计误差更鲁棒。</p>
+<p>二、软 $Q$ 函数与软贝尔曼备份：价值同时包含奖励与熵
+软 $Q$ 函数 $Q^\pi(s, a)$ 不只是未来奖励的期望，还包含未来每一步的熵奖励，因此它同时度量动作的回报价值与探索价值。对应的软贝尔曼目标是 $y = r + \gamma \left( \min_{j=1,2} Q_{\bar{\phi}_j}(s^\prime, a^\prime) - \alpha \log \pi_\theta(a^\prime|s^\prime) \right)$，其中 $s^\prime$ 是下一状态，$a^\prime$ 是下一动作，$Q_{\bar{\phi}_j}$ 是目标网络，$\bar{\phi}_j$ 是目标网络参数，$\pi_\theta$ 是参数为 $\theta$ 的策略。其中 $-\alpha \log \pi_\theta(a^\prime|s^\prime)$ 是熵修正项：下一动作越不可能被选中，该项越大，软价值越高，于是价值估计会主动奖励那些具有探索价值的状态与动作。$Q$ 网络的更新是让 $Q_{\phi_i}(s, a)$ 向 $y$ 靠拢，即最小化 $L_Q(\phi_i) = \mathbb{E}[(Q_{\phi_i}(s, a) - y)^2]$，其中 $i \in \{1, 2\}$，$\phi_i$ 是第 $i$ 个 $Q$ 网络的参数。策略改进的目标是最大化 $J_\pi(\theta) = \mathbb{E}[\min_{j=1,2} Q_{\phi_j}(s, a) - \alpha \log \pi_\theta(a|s)]$，即在同一目标中同时追求高软 $Q$ 值和高熵。</p>
+<p>三、与 DDPG 和 TD3 的对比：随机策略与重参数化
+DDPG 与 TD3 使用确定性策略 $a = \mu(s)$，在每个状态下只输出一个动作，探索主要依赖外加噪声，容易在早期就锁定某一动作，难以表示多峰的最优行为。SAC 使用随机策略 $\pi_\theta(a|s)$，在每个状态下输出一个动作分布，探索是策略内在的一部分，能自然地在多个回报相近的动作之间分配概率，对不确定性更稳健，也更适合需要持续试探的连续控制任务。随机策略的难点是采样本身不可导。为此 SAC 使用重参数化技巧 $a = f_\theta(\epsilon; s)$，其中 $\epsilon \sim \mathcal{N}(0, I)$ 是与参数无关的噪声，$f_\theta$ 是由策略网络实现的确定性变换。随机性被转移到 $\epsilon$ 上之后，梯度可以经由 $f_\theta$ 传到 $\theta$，从而直接优化策略目标 $J_\pi(\theta)$，而不必只用依赖于采样似然比的梯度估计。</p>
+<p>四、双 $Q$ 网络取最小值：抑制高估，稳定策略改进
+SAC 同时训练 $Q_{\phi_1}$ 与 $Q_{\phi_2}$，在计算软贝尔曼目标 $y$ 和策略目标 $J_\pi(\theta)$ 时都取 $\min_{j=1,2} Q_{\phi_j}$。这是因为 $Q$ 值估计存在噪声与误差，若只用一个 $Q$ 网络并沿其最大值方向去改进策略，策略会利用被高估的动作，造成价值高估与策略偏差。取最小值相当于采用更保守的估计：只要其中一个 $Q$ 网络对某动作评价不高，该动作就不会被过度推崇，从而抑制高估的放大，提高离线数据复用时的稳定性。这一思想与 TD3 中双 $Q$ 取最小值的做法一致，只是 SAC 把它同时用于含熵的软目标。</p>
+<p>五、温度系数 $\alpha$ 自适应调节：自动平衡探索强度
+若 $\alpha$ 固定且过大，熵奖励会压倒真实奖励，策略过于随机，难以积累高回报；若 $\alpha$ 固定且过小，SAC 会退化为普通强化学习，探索不足。SAC 把熵约束为不低于目标熵 $\bar{\mathcal{H}}$，并通过最小化 $J(\alpha) = \mathbb{E}[-\alpha \log \pi_\theta(a|s) - \alpha \bar{\mathcal{H}}]$ 来自动调节 $\alpha$。直观理解是：当前策略的熵可用 $-\log \pi_\theta(a|s)$ 的期望来衡量，若它低于 $\bar{\mathcal{H}}$，损失 $J(\alpha)$ 的梯度会推动 $\alpha$ 增大，使熵奖励权重上升，鼓励探索；若它高于 $\bar{\mathcal{H}}$，$\alpha$ 会减小，使策略更专注于奖励。这样，探索强度能随训练阶段与任务特点自动变化，避免手工调参导致探索不足或过度随机。</p>
+<p>综上，最大熵目标决定了 SAC 探索的方向，软 $Q$ 函数与软贝尔曼备份把熵奖励写进价值估计，重参数化的随机策略使这一目标可以直接优化，双 $Q$ 取最小值防止价值高估误导策略，自适应 $\alpha$ 则保证探索强度始终处于合理范围。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 手算题：软贝尔曼目标、双 $Q$ 损失、策略目标与 $\alpha$ 损失</p>
+<p class="qa-q">设动作是 $1$ 维连续动作，折扣因子 $\gamma = 0.9$，温度系数 $\alpha = 0.2$，目标熵 $\bar{\mathcal{H}} = -1.0$。从经验回放池中采样到一条转移 $(s, a, r, s^\prime)$，其中 $r = 1.0$，且 $s^\prime$ 不是终止状态。已知对下一动作 $a^\prime \sim \pi_\theta(\cdot|s^\prime)$，有 $Q_{\bar{\phi}_1}(s^\prime, a^\prime) = 2.4$，$Q_{\bar{\phi}_2}(s^\prime, a^\prime) = 2.0$，$\log \pi_\theta(a^\prime|s^\prime) = -1.0$；对当前 $(s, a)$，有 $Q_{\phi_1}(s, a) = 2.5$，$Q_{\phi_2}(s, a) = 3.1$。另在状态 $s$ 下用重参数化得到新动作 $\tilde{a} = f_\theta(\epsilon; s)$，其中 $\epsilon \sim \mathcal{N}(0, I)$，已知 $Q_{\phi_1}(s, \tilde{a}) = 2.9$，$Q_{\phi_2}(s, \tilde{a}) = 2.7$，$\log \pi_\theta(\tilde{a}|s) = -0.5$。</p>
+<p class="qa-q">（1）计算软贝尔曼目标 $y = r + \gamma(\min_{j=1,2} Q_{\bar{\phi}_j}(s^\prime, a^\prime) - \alpha \log \pi_\theta(a^\prime|s^\prime))$，并说明括号中 $-\alpha \log \pi_\theta(a^\prime|s^\prime)$ 的含义；若只用 $Q_{\bar{\phi}_1}$ 而不用最小值，$y$ 会变成多少？</p>
+<p class="qa-q">（2）分别计算 $L_Q(\phi_1) = (Q_{\phi_1}(s, a) - y)^2$ 与 $L_Q(\phi_2) = (Q_{\phi_2}(s, a) - y)^2$ 的单样本估计。</p>
+<p class="qa-q">（3）计算策略目标的单样本估计 $J_\pi(\theta) = \min_{j=1,2} Q_{\phi_j}(s, \tilde{a}) - \alpha \log \pi_\theta(\tilde{a}|s)$，并写出对应的策略损失 $L_\pi(\theta) = -J_\pi(\theta)$；若 $\alpha = 0$，$J_\pi(\theta)$ 会变成多少？这说明了什么？</p>
+<p class="qa-q">（4）用 $\tilde{a}$ 处的 $\log \pi_\theta(\tilde{a}|s)$ 计算 $\alpha$ 损失的单样本估计 $J(\alpha) = -\alpha \log \pi_\theta(\tilde{a}|s) - \alpha \bar{\mathcal{H}}$ 及其对 $\alpha$ 的导数 $\frac{\partial J(\alpha)}{\partial \alpha}$，并判断按梯度下降更新时 $\alpha$ 会增大还是减小，为什么？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>（1）先取两个目标 $Q$ 的最小值：$\min_{j=1,2} Q_{\bar{\phi}_j}(s^\prime, a^\prime) = \min(2.4, 2.0) = 2.0$。熵修正项为 $-\alpha \log \pi_\theta(a^\prime|s^\prime) = -0.2 \times (-1.0) = 0.2$，它是对下一动作熵的单样本估计：$-\log \pi_\theta(a^\prime|s^\prime)$ 越大，动作越不可能、越具探索性，得到的熵奖励就越大。因此括号内软价值为 $2.0 - 0.2 \times (-1.0) = 2.0 + 0.2 = 2.2$。再折扣并加上即时奖励，得到 $y = 1.0 + 0.9 \times 2.2 = 1.0 + 1.98 = 2.98$。若只用 $Q_{\bar{\phi}_1}$，则括号内为 $2.4 + 0.2 = 2.6$，$y = 1.0 + 0.9 \times 2.6 = 1.0 + 2.34 = 3.34$，比取最小值时高 $0.36$，说明取最小值抑制了 $Q$ 高估。</p>
+<p>（2）用（1）得到的 $y = 2.98$ 计算均方误差。对 $Q_{\phi_1}$，有 $L_Q(\phi_1) = (2.5 - 2.98)^2 = (-0.48)^2 = 0.2304$；对 $Q_{\phi_2}$，有 $L_Q(\phi_2) = (3.1 - 2.98)^2 = 0.12^2 = 0.0144$。可见 $Q_{\phi_1}$ 低估较多，更新时会向 $y$ 上调；$Q_{\phi_2}$ 略高于 $y$，更新时会略微下调。两个 $Q$ 网络用同一个 $y$ 作为目标，但各自独立计算损失并更新。</p>
+<p>（3）对重参数化动作 $\tilde{a}$，先取最小值 $\min_{j=1,2} Q_{\phi_j}(s, \tilde{a}) = \min(2.9, 2.7) = 2.7$。熵项为 $-\alpha \log \pi_\theta(\tilde{a}|s) = -0.2 \times (-0.5) = 0.10$，于是策略目标的单样本估计为 $J_\pi(\theta) = 2.7 - 0.2 \times (-0.5) = 2.7 + 0.10 = 2.80$，对应的策略损失为 $L_\pi(\theta) = -J_\pi(\theta) = -2.80$，训练时最小化 $L_\pi(\theta)$ 就是最大化 $J_\pi(\theta)$。若 $\alpha = 0$，则 $J_\pi(\theta) = 2.7$，比原来小 $0.10$，熵奖励消失，策略只追求 $Q$ 值，容易过早变成确定性策略而丧失探索；$\alpha &gt; 0$ 时，即使两个动作的 $Q$ 值相近，更随机、$\log \pi_\theta(\tilde{a}|s)$ 更小的动作也会得到额外奖励。</p>
+<p>（4）$\alpha$ 损失的单样本估计为 $J(\alpha) = -\alpha \log \pi_\theta(\tilde{a}|s) - \alpha \bar{\mathcal{H}} = -0.2 \times (-0.5) - 0.2 \times (-1.0) = 0.10 + 0.20 = 0.30$。它对 $\alpha$ 的导数为 $\frac{\partial J(\alpha)}{\partial \alpha} = -\log \pi_\theta(\tilde{a}|s) - \bar{\mathcal{H}} = -(-0.5) - (-1.0) = 0.5 + 1.0 = 1.5$。因为导数大于 $0$，梯度下降更新 $\alpha \leftarrow \alpha - \eta \frac{\partial J(\alpha)}{\partial \alpha}$ 会使 $\alpha$ 减小，其中 $\eta &gt; 0$ 为学习率。直观原因是当前熵的单样本估计为 $-\log \pi_\theta(\tilde{a}|s) = 0.5$，满足 $0.5 &gt; -1.0$，即已高于目标熵 $\bar{\mathcal{H}} = -1.0$，不需要再用较大的 $\alpha$ 鼓励探索，应降低温度系数，把权重更多地放回奖励上；反之，若熵低于目标熵，导数为负，$\alpha$ 会增大。</p>
+<p>最终答案汇总：$y = 2.98$，$L_Q(\phi_1) = 0.2304$，$L_Q(\phi_2) = 0.0144$，$J_\pi(\theta) = 2.80$，$L_\pi(\theta) = -2.80$，$J(\alpha) = 0.30$，$\frac{\partial J(\alpha)}{\partial \alpha} = 1.5$，$\alpha$ 减小。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题：把重参数化采样改成普通采样，检验策略是否还能学习</p>
+<p class="qa-q">背景：本课 <code>Actor.sample</code> 中用 <code>rsample()</code> 实现重参数化采样，代码节选如下：</p>
+<pre class="code"><code>def sample(self, s):
+    mean, log_std = self.forward(s)
+    std = log_std.exp()
+    dist = torch.distributions.Normal(mean, std)
+    x = dist.rsample()
+    a = torch.tanh(x)
+    ...</code></pre>
+<p class="qa-q">其中动作满足 $a = f_\theta(\epsilon; s)$，$\epsilon \sim \mathcal{N}(0, I)$，随机性来自与参数 $\theta$ 无关的噪声 $\epsilon$，策略损失 $L_\pi(\theta) = \mathbb{E}[\alpha \log \pi_\theta(a|s) - \min_{j=1,2} Q_{\phi_j}(s, a)]$ 的梯度可以通过 $a$ 传到 $\theta$。</p>
+<p class="qa-q">任务：只把上面 $1$ 行 <code>x = dist.rsample()</code> 改成普通采样，其他代码、超参数、随机种子和训练步数一律不变，分别运行原版与改造版，并在训练前后记录诊断量并对比结果。</p>
+<p class="qa-q">（1）写出改动的那 $1$ 行代码（改前与改后），说明这 $1$ 行以外还应保持不变的内容，例如双 $Q$ 网络、$\alpha$ 自适应调节、目标网络软更新、$\tanh$ 的 $\log \pi_\theta(a|s)$ 修正项等。</p>
+<p class="qa-q">（2）在第一次调用 <code>Actor.sample</code> 后，分别打印 $a$ 的计算图信息（例如 <code>a.grad_fn</code> 是否为 <code>None</code>），并在做 $1$ 次策略更新后检查 <code>Actor</code> 参数的梯度来源，判断通过 $Q_{\phi_j}(s, a)$ 的梯度路径是否还存在。</p>
+<p class="qa-q">（3）训练过程中记录 <code>log_std</code> 的均值、动作分布和每回合回报，比较原版与改造版的 <code>log_std</code> 变化趋势、动作是否趋于饱和、回报是否稳定上升，并解释改造版出现该现象的原因。</p>
+<p class="qa-q">（4）同时观察 $Q$ 网络的损失变化，说明仅凭 $Q$ 损失下降能否说明策略已经学会，并给出把代码恢复为原版的方法。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>**改动：只改 $1$ 行**</p>
+<p>原版：
+</p>
+<pre class="code"><code>x = dist.rsample()</code></pre>
+<p>改后：
+</p>
+<pre class="code"><code>x = dist.sample()</code></pre>
+<p><code>Actor.sample</code> 中的其余代码一律不动：<code>mean</code> 与 <code>log_std</code> 的计算、<code>std = log_std.exp()</code>、<code>torch.distributions.Normal</code> 的构造、<code>a = torch.tanh(x)</code>、$\tanh$ 修正后的 $\log \pi_\theta(a|s)$ 计算，以及双 $Q$ 网络、$\alpha$ 自适应调节和目标网络软更新都不改。</p>
+<p>**为什么这一行决定策略能不能学**</p>
+<p>原版的重参数化写法是 $x = \mu_\theta(s) + \sigma_\theta(s) \odot \epsilon$，$a = \tanh(x)$，其中 $\epsilon \sim \mathcal{N}(0, I)$ 与 $\theta$ 无关。于是策略目标 $J_\pi(\theta) = \mathbb{E}[\min_{j=1,2} Q_{\phi_j}(s, a) - \alpha \log \pi_\theta(a|s)]$ 对 $\theta$ 求导时，梯度可以沿 $a = f_\theta(\epsilon; s)$ 经过 $Q_{\phi_j}(s, a)$ 回传，即 $\nabla_\theta J_\pi(\theta)$ 中包含 $\nabla_a \min_{j=1,2} Q_{\phi_j}(s, a) \cdot \nabla_\theta f_\theta(\epsilon; s)$ 这一项，策略会向 $Q$ 值更高的动作方向移动。</p>
+<p>改后 <code>x = dist.sample()</code> 返回的是不带计算图的采样数值，<code>a.grad_fn</code> 为 <code>None</code>，$a$ 与 $\theta$ 之间没有可微连接，$\frac{\partial a}{\partial \theta} = 0$。因此上面梯度中来自 $Q$ 的一项变为 $0$，策略收不到“哪个动作 $Q$ 值更高”的信号。</p>
+<p>需要注意，这不等于 <code>Actor</code> 的全部梯度都为 $0$。$\log \pi_\theta(a|s)$ 仍通过 <code>dist.log_prob(x)</code> 依赖于 $\mu_\theta(s)$ 和 $\sigma_\theta(s)$，所以策略损失 $L_\pi(\theta) = \mathbb{E}[\alpha \log \pi_\theta(a|s) - \min_{j=1,2} Q_{\phi_j}(s, a)]$ 中 $\alpha \log \pi_\theta(a|s)$ 一项仍有梯度。最小化该损失会压低 $\log \pi_\theta(a|s)$，即增大熵、增大 $\sigma_\theta(s)$，而不是增大 $Q$ 值。作为对照诊断，若临时把 $\alpha$ 设为 $0$，改造版 <code>Actor</code> 参数的梯度将全部为 $0$，而原版仍有来自 $Q$ 的非零梯度。</p>
+<p>**预期现象**</p>
+<p>（1）计算图诊断：原版调用 <code>Actor.sample</code> 后 <code>a.grad_fn</code> 不是 <code>None</code>；改造版为 <code>None</code>。做 $1$ 次更新后，原版 <code>Actor</code> 参数能收到来自 $Q$ 的梯度，改造版收不到。</p>
+<p>（2）<code>log_std</code> 与动作分布：原版 <code>log_std</code> 的均值不会单调冲到上界，动作分布随训练逐渐集中到有利于摆起并稳定摆杆的动作附近。改造版 <code>log_std</code> 的均值会不断上升，直至钳制上界 $2$，此时 $\sigma = e^2 \approx 7.39$，$|x|$ 很大，$\tanh(x)$ 接近 $\pm 1$，动作经 <code>max_a</code> 还原后接近 $\pm 2$，表现为近乎随机的饱和动作，摆杆无法稳定在竖直向上的位置。</p>
+<p>（3）回报曲线：在相同训练步数（例如 $20000$ 步）和相同随机种子下，原版单回合回报会从随机策略水平逐步上升，训练充分后可达到约 $-200$ 左右；改造版单回合回报基本停留在随机策略水平附近（约 $-1000$ 量级），上下波动，没有稳定上升，甚至可能因动作长期饱和而更差。</p>
+<p>（4）$Q$ 损失的迷惑性：改造版的 $L_Q(\phi_1)$ 与 $L_Q(\phi_2)$ 仍可能下降，因为 $Q$ 网络主要从经验回放池中的 $(s, a, r, s^\prime)$ 学习奖励与下一状态价值，$Q$ 拟合变好不等于策略在利用 $Q$ 改进。因此不能只看 $Q$ 损失判断学习是否成功，必须同时看回报与 <code>log_std</code>。</p>
+<p>**恢复方法**</p>
+<p>把改动的那 $1$ 行改回 <code>x = dist.rsample()</code> 即可恢复重参数化，策略梯度重新经过 $Q_{\phi_j}(s, a)$ 回传，训练应恢复正常上升趋势。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Haarnoja et al. 2018, Soft Actor-Critic: Off-Policy Maximum Entropy Deep Reinforcement Learning with a Stochastic Actor, arXiv:1801.01290</li>
+<li>Haarnoja et al. 2018, Soft Actor-Critic Algorithms and Applications, arXiv:1812.05905</li>
+<li>Fujimoto et al. 2018, Addressing Function Approximation Error in Actor-Critic Methods, arXiv:1802.09477</li>
+<li>Sutton &amp; Barto 2018, Reinforcement Learning: An Introduction, 第13章</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-17.html">← 上一课：TD3 双延迟深度确定性策略梯度</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 19 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=5d73800"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
