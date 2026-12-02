@@ -13,39 +13,51 @@
 <div class="wrap">
 
 <h1>第 1 期 · Codeforces 4A Watermelon + 手写注意力</h1>
-<p class="meta">第 1 期 · Coding Training 代码训练 · 2026-12-05 · 算法题 + PyTorch 实现 · 入门 · 约 60 分钟</p>
-<p class="meta">前置知识：Python 基础，PyTorch 基础张量操作</p>
-<div class="thesis">先自己想、自己写；当期不给题解与完整代码，参考答案随第 2 期公布。</div>
+<p class="meta">第 1 期 · 2026-12-05（周六）20:00 发布 · 建议总用时 90 分钟</p>
+<p class="meta">每周六 20:00 更新 · 算法题 · Codeforces / AtCoder 真题 · 实现题 · DL / RL / LLM 经典复现 · 难度逐周递进</p>
+<div class="thesis">每周两题，关掉 AI，自己想。</div>
+<p>一道算法题，练逻辑与边界；一道 PyTorch 实现题，练把论文公式变成代码的手感。当期只给题目、分级提示和验收标准——不给题解，不给完整代码。参考答案随下一期一起放进折叠区。</p>
 <details class="sec" open><summary class="sec-head"><span class="sec-title">① 训练守则</span><span class="sec-toggle"></span></summary><div class="sec-body">
-<ul>
-<li>不依赖 AI：先自己想、自己写，写完再对答案。</li>
-<li>当期不给题解与完整代码，也不贴 editorial 链接。</li>
-<li>参考答案随下期（第 2 期，2026-12-12）公布。</li>
-<li>每周六晚 8:00 更新一期，难度由易到难递进。</li>
-</ul>
+<ol>
+<li>先独立想满 25 分钟再看任何提示——在纸上或注释里写下思路，再动手写代码。</li>
+<li>提示一次只开一级。开完一级至少再想 10 分钟，才允许开下一级。</li>
+<li>算法题以评测站 Accepted 为准，自己想的边界用例先在本地跑过再提交。</li>
+<li>实现题以验收标准为准，数值对齐、掩码、梯度三类测试全过才算完成。</li>
+<li>卡住超过 90 分钟可以看思路，但看完要合上页面，把代码从零默写一遍才算数。</li>
+</ol>
 </div></details>
-<details class="sec" open><summary class="sec-head"><span class="sec-title">② 算法题 · Codeforces 4A Watermelon</span><span class="sec-toggle"></span></summary><div class="sec-body">
-<p>Rating 800 · 标签 brute force、math · 时限 1 秒 · 内存 64 MB</p>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 算法题 · A. Watermelon (CF 4A)</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>Codeforces Round #4 · Rating 800 · math / brute force · 建议用时 20 分钟</p>
 <h3>题面</h3>
-<p>炎热夏日的一天，Pete 和他的朋友 Billy 决定买一个西瓜，称重为 w 公斤。他们想把西瓜切成两块，每块重量都是偶数公斤（两块不必相等），每块重量必须为正。能否做到？</p>
-<p><b>输入：</b>一个整数 w（1 ≤ w ≤ 100）。</p>
-<p><b>输出：</b>如果能切成两块偶数重量的瓜就输出 YES，否则输出 NO。</p>
+<p>Pete 和 Billy 买了一个西瓜，称重为 <code>w</code> 千克。两人都是偶数的狂热爱好者，想把西瓜切成两部分，使<b>每一部分的重量都是偶数</b>千克；两部分不必相等，但<b>每一部分都必须为正</b>。判断他们能否做到。</p>
+<p><b>输入：</b>一行一个整数 <code>w</code>（1 ≤ w ≤ 100），表示西瓜的重量。</p>
+<p><b>输出：</b>能切分则输出 <code>YES</code>，否则输出 <code>NO</code>。</p>
 <h3>样例</h3>
 <table class="data"><tr><th>样例输入</th><th>样例输出</th></tr>
 <tr><td>8</td><td>YES</td></tr></table>
-<p>输入 8 时输出 YES，可切成 2+6 或 4+4。</p>
-<h3>自测数据</h3>
-<table class="data"><tr><th>输入 w</th><th>输出</th></tr>
-<tr><td>2</td><td>NO</td></tr>
-<tr><td>3</td><td>NO</td></tr>
-<tr><td>4</td><td>YES</td></tr>
-<tr><td>100</td><td>YES</td></tr></table>
-<p><b>评测地址：</b><a href="https://codeforces.com/problemset/problem/4/A" target="_blank" rel="noopener">https://codeforces.com/problemset/problem/4/A</a></p>
-<p>本期不给题解、不贴 editorial 链接。</p>
+<p>注：8 可以切成 2 + 6，也可以切成 4 + 4。</p>
+<h3>自测数据（提交前先在本地跑一遍）</h3>
+<table class="data"><tr><th>输入 w</th><th>期望输出</th><th>备注</th></tr>
+<tr><td>8</td><td>YES</td><td>官方样例</td></tr>
+<tr><td>6</td><td>YES</td><td>2 + 4</td></tr>
+<tr><td>5</td><td>NO</td><td>奇数</td></tr>
+<tr><td>9</td><td>NO</td><td>奇数</td></tr>
+<tr><td>100</td><td>YES</td><td>约束上限</td></tr></table>
+<p>想一想：还有哪个最小的输入最容易被想当然地答错？它不在这张表里，自己找出来并验证。</p>
+<p><a href="https://codeforces.com/problemset/problem/4/A" target="_blank" rel="noopener">去 Codeforces 提交评测 →</a></p>
+<p>评测说明：评测地址：codeforces.com/problemset/problem/4/A · 时间限制 1 秒，内存 64 MB</p>
+<h3>分级提示（先想满 25 分钟，一次只开一级）</h3>
+<details class="qa"><summary>提示 1 · 奇偶性</summary><div class="ans"><p>先只问一个问题：两个偶数相加，结果的奇偶性是什么？由此可以立刻排除掉哪一半的输入？</p></div></details>
+<details class="qa"><summary>提示 2 · 边界陷阱</summary><div class="ans"><p>“w 是偶数”就一定能切吗？把最小的偶数 w = 2 单独拿出来：它只能切成 1 + 1，而两部分都要求是正偶数。所以除了奇偶，还要再加一个下界条件。剩下的偶数为什么总能切？试着用 “2 + (w − 2)” 构造出来。</p></div></details>
 </div></details>
 <details class="sec" open><summary class="sec-head"><span class="sec-title">③ 实现题 · 从零实现缩放点积注意力与多头注意力</span><span class="sec-toggle"></span></summary><div class="sec-body">
-<p><b>任务说明：</b>只用 torch 基础算子实现 scaled_dot_product_attention(Q, K, V, mask=None) 与 MultiHeadAttention(d_model, num_heads, dropout=0.0)，不允许在实现里调用 F.scaled_dot_product_attention（它只允许出现在自测代码里作数值参照）。</p>
-<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+<p>LLM 基础 · Transformer 核心组件 · 只用基础张量运算 · 建议用时 60 分钟</p>
+<p>注意力机制是 Transformer 的心脏。这道题要求你<b>只用 PyTorch 的基础张量运算</b>（矩阵乘法、softmax、掩码填充等），亲手写出缩放点积注意力（Scaled Dot-Product Attention）和多头注意力（Multi-Head Attention），理解每一维的形状是怎么流动的。</p>
+<p><b>禁用</b> <code>nn.MultiheadAttention</code> 与 <code>F.scaled_dot_product_attention</code>——它们正是你要实现的东西（但可以用在你自己的测试脚本里做对照）。</p>
+<p>掩码约定：<code>mask</code> 中为 <code>True</code> 的位置表示<b>禁止关注</b>，该位置的注意力权重必须为 0。</p>
+<p>缩放因子、掩码加在哪一步、softmax 沿哪个维度——都由你自己推导。</p>
+<p>代码骨架（接口与签名不许改）：</p>
+<pre class="code"><button class="copybtn">复制骨架</button><span class="ln-col">1
 2
 3
 4
@@ -68,75 +80,87 @@
 21
 22
 23
-24
-25
-26
-27
-28
-29
-30</span><code>import math
+24</span><code>import math
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 
 def scaled_dot_product_attention(Q, K, V, mask=None):
     """
-    Q, K, V: (batch, num_heads, seq_len, d_k)
-    mask: (batch, 1, seq_len, seq_len) 或 (batch, 1, 1, seq_len)，
-          被遮住的位置为 0、保留的位置为 1；也可以是加性 mask（被遮住处为 -inf）。
-    返回: (attn_output, attn_weights)，形状与 V 相同 / (batch, num_heads, seq_len, seq_len)。
-    要求：自己实现缩放、mask、softmax 与加权求和，不要调用 F.scaled_dot_product_attention。
+    Q: (..., Lq, d_k)   K: (..., Lk, d_k)   V: (..., Lk, d_v)
+    mask: 可广播到 (..., Lq, Lk) 的 bool 张量,True = 禁止关注;None = 不掩码
+    返回: (out, attn_weights)
+          out: (..., Lq, d_v),attn_weights: (..., Lq, Lk)
     """
-    raise NotImplementedError
+    raise NotImplementedError  # TODO: 在这里实现
 
 
 class MultiHeadAttention(nn.Module):
-    def __init__(self, d_model, num_heads, dropout=0.0):
+    def __init__(self, d_model, num_heads):
         super().__init__()
-        # 要求：d_model 须能被 num_heads 整除；定义 Q、K、V 与输出投影四个线性层。
+        # TODO: 定义 Q / K / V / 输出 四个线性投影
         raise NotImplementedError
 
     def forward(self, x, mask=None):
-        """
-        x: (batch, seq_len, d_model)
-        mask: 透传给 scaled_dot_product_attention 的 mask（可选因果掩码）。
-        返回: (batch, seq_len, d_model)
-        """
-        raise NotImplementedError
+        """x: (batch, L, d_model) -> 返回 (batch, L, d_model)"""
+        raise NotImplementedError  # TODO: 投影 -> 分头 -> 注意力 -> 拼头 -> 输出投影
 </code></pre>
-<h3>验收标准</h3>
+<h3>验收标准（全部通过才算完成，5 条）</h3>
 <ol>
-<li><b>形状正确：</b>batch、seq_len、d_model 任意组合下输出形状与输入一致，多头拆分与合并后维度无误。</li>
-<li><b>数值正确：</b>与 torch.nn.functional.scaled_dot_product_attention 在相同输入、相同 mask 下最大绝对误差小于 1e-5。</li>
-<li><b>mask 正确：</b>padding mask 被遮住的位置注意力权重为 0；传入因果掩码时位置 i 看不到 i 之后的位置。</li>
-<li><b>缩放正确：</b>分数除以 sqrt(d_k)；去掉缩放后在较大 d_k 下 softmax 会饱和。</li>
-<li><b>梯度可流通：</b>对 Q、K、V 与各线性层参数反向传播，梯度非 None 且无 NaN；dropout（若实现）只在 train 模式生效。</li>
+<li><b>形状正确</b>：d_model = 32、num_heads = 4、batch = 2、L = 5 时，输出形状为 (2, 5, 32)，注意力权重形状为 (2, 4, 5, 5)。</li>
+<li><b>数值对齐</b>：固定随机种子，把你的 <code>scaled_dot_product_attention</code> 输出与测试脚本里的 <code>F.scaled_dot_product_attention</code> 对照，最大绝对误差 &lt; 1e-5。</li>
+<li><b>因果掩码</b>：传入上三角掩码后，attn_weights 中每个位置对未来位置的权重严格为 0，且每一行权重和为 1。</li>
+<li><b>梯度流通</b>：对输出求和后 <code>backward()</code>，x 与四个投影权重的 <code>.grad</code> 均存在且不全为 0。</li>
+<li><b>无捷径</b>：实现代码中不出现 <code>MultiheadAttention</code> 与 <code>scaled_dot_product_attention</code> 的调用。</li>
 </ol>
-<h3>提示（默认收起，需要时再点开）</h3>
-<details class="qa"><summary>提示 1</summary><div class="ans"><p>先写单头：scores = Q@K^T / sqrt(d_k)，mask 处填一个很大的负数，再 softmax 乘 V。</p></div></details>
-<details class="qa"><summary>提示 2</summary><div class="ans"><p>多头：把 d_model 拆成 num_heads × d_k，分别算注意力再拼接，最后过一个输出线性层。</p></div></details>
-<details class="qa"><summary>提示 3</summary><div class="ans"><p>因果掩码用 torch.triu 构造上三角为 -inf 的 mask；自测时拿 F.scaled_dot_product_attention 当参照比数值。</p></div></details>
+<h3>分级提示（先想满 25 分钟，一次只开一级）</h3>
+<details class="qa"><summary>提示 1 · 为什么要缩放</summary><div class="ans"><p>当 d_k 很大时，Q·K 的数值会随之变大，softmax 会被推向饱和区（梯度接近 0）。想想：两个随机向量的点积，方差随维度怎么增长？把分数除以它的标准差量级，就是缩放因子的来源。</p></div></details>
+<details class="qa"><summary>提示 2 · 掩码加在哪</summary><div class="ans"><p>掩码必须在 softmax <b>之前</b>加到注意力分数上：被禁止的位置填一个极大的负数（如 -1e9），softmax 后权重自然趋近 0。若在 softmax 之后再把权重清零，每行权重和就不再是 1 了。</p></div></details>
+<details class="qa"><summary>提示 3 · 分头与拼头</summary><div class="ans"><p>分头 = 把最后一维 d_model 切成 num_heads × d_head 后，把 head 维换到 batch 维旁边，让注意力在每个头里独立并行计算；拼头是它的逆操作。卡住时先在纸上写清每一步的形状：(B, L, D) → (B, L, H, Dh) → (B, H, L, Dh)。</p></div></details>
 </div></details>
-<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 下期预告</span><span class="sec-toggle"></span></summary><div class="sec-body">
-<p>第 2 期将于 <b>2026-12-12 周六 20:00</b> 发布，届时将公布第 1 期的参考答案，并出新一期的两道题。</p>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 难度路线</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>第 1 期：算法 CF 800 · 奇偶与边界条件 ／ 实现 注意力机制（LLM）</li>
+<li>第 2 期：算法 CF 800–900 · 字符串模拟 ／ 实现 位置编码 + Transformer Block 组装</li>
+<li>第 3 期：算法 CF 900–1000 · 贪心与排序 ／ 实现 手写反向传播的两层 MLP（不用 autograd）</li>
+<li>第 4 期：算法 CF 1000–1100 · 前缀和与二分 ／ 实现 DQN 的经验回放与目标网络（RL）</li>
+<li>后续：算法线沿 CF 难度阶梯爬向 1200 → 1400+（DP、图论、数据结构）；实现线轮转 DL / RL / LLM 经典组件：CNN、LSTM、PPO、LoRA……每期在上期基础上只加一级难度。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 往期与参考答案</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>本期是第 1 期，暂无往期。从第 2 期起，每期发布新题的同时，会在这里归档上一期的题目与参考答案（折叠收起，先做完当期再回头对答案）。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 下期预告</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p><b>第 2 期倒计时</b></p>
+<p>2026-12-12（周六）20:00 发布，同时公布第 1 期参考答案</p>
 <p>距离第 2 期发布还有：<span class="countdown" id="cd2">计算中…</span></p>
 <div class="focus-timer">
 <p>专注计时：<span class="ft-time" id="ft-time">25:00</span></p>
 <p><button type="button" data-min="15">15 分钟</button><button type="button" data-min="25" class="ft-on">25 分钟</button><button type="button" data-min="45">45 分钟</button></p>
-<p><button type="button" id="ft-start">开始</button><button type="button" id="ft-pause">暂停</button><button type="button" id="ft-reset">重置</button></p>
+<p><button type="button" id="ft-start">开始</button><button type="button" id="ft-reset">重置</button></p>
 </div>
 </div></details>
 <div class="pager">
 <a href="../coding.html">← 返回代码训练目录</a>
 </div>
-<footer>内容每周六晚 20:00 更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+<footer>Coding Training · 每周六 20:00 更新 · 算法题须附评测地址，实现题只给接口与验收标准 · <a href="https://github.com/Jocehi">GitHub</a></footer>
 </div>
 <script>
 (function(){
-  /* 下期倒计时：目标 2026-12-12 周六 20:00 +08:00 */
-  var target=new Date('2026-12-12T20:00:00+08:00').getTime();
+  /* 下期倒计时：目标为第 2 期 2026-12-12 周六 20:00。算法：先算下一个周六 20:00；若不晚于第 1 期发布时间 2026-12-05 20:00，就再加 7 天。空间原 nextIssueTime() 只算下个周六，会把 12-05 当成目标，已修。 */
+  var firstIssue=new Date('2026-12-05T20:00:00+08:00').getTime();
   var el=document.getElementById('cd2');
+  function nextSaturday(from){
+    var t=new Date(from.getTime());
+    t.setHours(20,0,0,0);
+    var add=(6-t.getDay()+7)%7;
+    if(add===0&&from.getTime()>=t.getTime()) add=7;
+    t.setDate(t.getDate()+add);
+    return t;
+  }
+  var target=nextSaturday(new Date());
+  if(target.getTime()<=firstIssue) target.setDate(target.getDate()+7);
+  target=target.getTime();
   function tick(){
     var d=target-Date.now();
     if(d<=0){el.textContent='第 2 期已发布';return;}
@@ -147,7 +171,7 @@ class MultiHeadAttention(nn.Module):
   tick(); setInterval(tick,1000);
 })();
 (function(){
-  /* 专注计时器：15 / 25 / 45 分钟三档，开始 / 暂停 / 重置 */
+  /* 专注计时器：15 / 25 / 45 分钟三档，开始 / 重置（与空间一致，无暂停按钮） */
   var display=document.getElementById('ft-time');
   var preset=25*60, remain=preset, timer=null;
   function fmt(s){var m=Math.floor(s/60),ss=s%60;return (m<10?'0':'')+m+':'+(ss<10?'0':'')+ss;}
@@ -166,18 +190,17 @@ class MultiHeadAttention(nn.Module):
     if(remain<=0){remain=preset;}
     timer=setInterval(function(){ if(remain<=0){stop();display.textContent='时间到';return;} remain--; render(); },1000);
   });
-  document.getElementById('ft-pause').addEventListener('click',stop);
   document.getElementById('ft-reset').addEventListener('click',function(){stop();remain=preset;render();});
   render();
 })();
 (function(){
-  /* 代码复制按钮：本页按任务要求不引 effects.js，复制接线放这里（逻辑同 effects.js） */
+  /* 代码复制按钮：本页不引 effects.js，复制接线放这里（逻辑同 effects.js） */
   document.addEventListener('click',function(e){
     var btn=e.target.closest?e.target.closest('.copybtn'):null;
     if(!btn) return;
     var pre=btn.parentElement, code=pre.querySelector('code');
     var txt=code?code.textContent:pre.textContent;
-    function done(ok){btn.textContent=ok?'已复制 ✓':'复制失败';if(ok&&window.sxToast)window.sxToast('已复制');setTimeout(function(){btn.textContent='复制代码';},1600);}
+    function done(ok){btn.textContent=ok?'已复制 ✓':'复制失败';if(ok&&window.sxToast)window.sxToast('已复制');setTimeout(function(){btn.textContent='复制骨架';},1600);}
     if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(function(){done(true);},function(){done(false);});}
     else{var ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{done(document.execCommand('copy'));}catch(err){done(false);}document.body.removeChild(ta);}
   });
