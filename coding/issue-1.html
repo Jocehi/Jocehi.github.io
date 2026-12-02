@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 1 期 · Codeforces 4A Watermelon + 手写注意力 · Jocehi 的代码训练</title>
+<link rel="stylesheet" href="../assets/space-coding.css?v=7384119">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html" class="active">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+<div class="wrap">
+
+<h1>第 1 期 · Codeforces 4A Watermelon + 手写注意力</h1>
+<p class="meta">第 1 期 · Coding Training 代码训练 · 2026-12-05 · 算法题 + PyTorch 实现 · 入门 · 约 60 分钟</p>
+<p class="meta">前置知识：Python 基础，PyTorch 基础张量操作</p>
+<div class="thesis">先自己想、自己写；当期不给题解与完整代码，参考答案随第 2 期公布。</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 训练守则</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>不依赖 AI：先自己想、自己写，写完再对答案。</li>
+<li>当期不给题解与完整代码，也不贴 editorial 链接。</li>
+<li>参考答案随下期（第 2 期，2026-12-12）公布。</li>
+<li>每周六晚 8:00 更新一期，难度由易到难递进。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 算法题 · Codeforces 4A Watermelon</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>Rating 800 · 标签 brute force、math · 时限 1 秒 · 内存 64 MB</p>
+<h3>题面</h3>
+<p>炎热夏日的一天，Pete 和他的朋友 Billy 决定买一个西瓜，称重为 w 公斤。他们想把西瓜切成两块，每块重量都是偶数公斤（两块不必相等），每块重量必须为正。能否做到？</p>
+<p><b>输入：</b>一个整数 w（1 ≤ w ≤ 100）。</p>
+<p><b>输出：</b>如果能切成两块偶数重量的瓜就输出 YES，否则输出 NO。</p>
+<h3>样例</h3>
+<table class="data"><tr><th>样例输入</th><th>样例输出</th></tr>
+<tr><td>8</td><td>YES</td></tr></table>
+<p>输入 8 时输出 YES，可切成 2+6 或 4+4。</p>
+<h3>自测数据</h3>
+<table class="data"><tr><th>输入 w</th><th>输出</th></tr>
+<tr><td>2</td><td>NO</td></tr>
+<tr><td>3</td><td>NO</td></tr>
+<tr><td>4</td><td>YES</td></tr>
+<tr><td>100</td><td>YES</td></tr></table>
+<p><b>评测地址：</b><a href="https://codeforces.com/problemset/problem/4/A" target="_blank" rel="noopener">https://codeforces.com/problemset/problem/4/A</a></p>
+<p>本期不给题解、不贴 editorial 链接。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 实现题 · 从零实现缩放点积注意力与多头注意力</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p><b>任务说明：</b>只用 torch 基础算子实现 scaled_dot_product_attention(Q, K, V, mask=None) 与 MultiHeadAttention(d_model, num_heads, dropout=0.0)，不允许在实现里调用 F.scaled_dot_product_attention（它只允许出现在自测代码里作数值参照）。</p>
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30</span><code>import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+def scaled_dot_product_attention(Q, K, V, mask=None):
+    """
+    Q, K, V: (batch, num_heads, seq_len, d_k)
+    mask: (batch, 1, seq_len, seq_len) 或 (batch, 1, 1, seq_len)，
+          被遮住的位置为 0、保留的位置为 1；也可以是加性 mask（被遮住处为 -inf）。
+    返回: (attn_output, attn_weights)，形状与 V 相同 / (batch, num_heads, seq_len, seq_len)。
+    要求：自己实现缩放、mask、softmax 与加权求和，不要调用 F.scaled_dot_product_attention。
+    """
+    raise NotImplementedError
+
+
+class MultiHeadAttention(nn.Module):
+    def __init__(self, d_model, num_heads, dropout=0.0):
+        super().__init__()
+        # 要求：d_model 须能被 num_heads 整除；定义 Q、K、V 与输出投影四个线性层。
+        raise NotImplementedError
+
+    def forward(self, x, mask=None):
+        """
+        x: (batch, seq_len, d_model)
+        mask: 透传给 scaled_dot_product_attention 的 mask（可选因果掩码）。
+        返回: (batch, seq_len, d_model)
+        """
+        raise NotImplementedError
+</code></pre>
+<h3>验收标准</h3>
+<ol>
+<li><b>形状正确：</b>batch、seq_len、d_model 任意组合下输出形状与输入一致，多头拆分与合并后维度无误。</li>
+<li><b>数值正确：</b>与 torch.nn.functional.scaled_dot_product_attention 在相同输入、相同 mask 下最大绝对误差小于 1e-5。</li>
+<li><b>mask 正确：</b>padding mask 被遮住的位置注意力权重为 0；传入因果掩码时位置 i 看不到 i 之后的位置。</li>
+<li><b>缩放正确：</b>分数除以 sqrt(d_k)；去掉缩放后在较大 d_k 下 softmax 会饱和。</li>
+<li><b>梯度可流通：</b>对 Q、K、V 与各线性层参数反向传播，梯度非 None 且无 NaN；dropout（若实现）只在 train 模式生效。</li>
+</ol>
+<h3>提示（默认收起，需要时再点开）</h3>
+<details class="qa"><summary>提示 1</summary><div class="ans"><p>先写单头：scores = Q@K^T / sqrt(d_k)，mask 处填一个很大的负数，再 softmax 乘 V。</p></div></details>
+<details class="qa"><summary>提示 2</summary><div class="ans"><p>多头：把 d_model 拆成 num_heads × d_k，分别算注意力再拼接，最后过一个输出线性层。</p></div></details>
+<details class="qa"><summary>提示 3</summary><div class="ans"><p>因果掩码用 torch.triu 构造上三角为 -inf 的 mask；自测时拿 F.scaled_dot_product_attention 当参照比数值。</p></div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 下期预告</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>第 2 期将于 <b>2026-12-12 周六 20:00</b> 发布，届时将公布第 1 期的参考答案，并出新一期的两道题。</p>
+<p>距离第 2 期发布还有：<span class="countdown" id="cd2">计算中…</span></p>
+<div class="focus-timer">
+<p>专注计时：<span class="ft-time" id="ft-time">25:00</span></p>
+<p><button type="button" data-min="15">15 分钟</button><button type="button" data-min="25" class="ft-on">25 分钟</button><button type="button" data-min="45">45 分钟</button></p>
+<p><button type="button" id="ft-start">开始</button><button type="button" id="ft-pause">暂停</button><button type="button" id="ft-reset">重置</button></p>
+</div>
+</div></details>
+<div class="pager">
+<a href="../coding.html">← 返回代码训练目录</a>
+</div>
+<footer>内容每周六晚 20:00 更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script>
+(function(){
+  /* 下期倒计时：目标 2026-12-12 周六 20:00 +08:00 */
+  var target=new Date('2026-12-12T20:00:00+08:00').getTime();
+  var el=document.getElementById('cd2');
+  function tick(){
+    var d=target-Date.now();
+    if(d<=0){el.textContent='第 2 期已发布';return;}
+    var s=Math.floor(d/1000);
+    var dd=Math.floor(s/86400),hh=Math.floor(s%86400/3600),mm=Math.floor(s%3600/60),ss=s%60;
+    el.textContent=dd+' 天 '+hh+' 小时 '+mm+' 分 '+ss+' 秒';
+  }
+  tick(); setInterval(tick,1000);
+})();
+(function(){
+  /* 专注计时器：15 / 25 / 45 分钟三档，开始 / 暂停 / 重置 */
+  var display=document.getElementById('ft-time');
+  var preset=25*60, remain=preset, timer=null;
+  function fmt(s){var m=Math.floor(s/60),ss=s%60;return (m<10?'0':'')+m+':'+(ss<10?'0':'')+ss;}
+  function render(){display.textContent=fmt(remain);}
+  function stop(){if(timer){clearInterval(timer);timer=null;}}
+  document.querySelectorAll('.focus-timer [data-min]').forEach(function(b){
+    b.addEventListener('click',function(){
+      stop();
+      document.querySelectorAll('.focus-timer [data-min]').forEach(function(x){x.classList.remove('ft-on');});
+      b.classList.add('ft-on');
+      preset=parseInt(b.getAttribute('data-min'),10)*60; remain=preset; render();
+    });
+  });
+  document.getElementById('ft-start').addEventListener('click',function(){
+    if(timer) return;
+    if(remain<=0){remain=preset;}
+    timer=setInterval(function(){ if(remain<=0){stop();display.textContent='时间到';return;} remain--; render(); },1000);
+  });
+  document.getElementById('ft-pause').addEventListener('click',stop);
+  document.getElementById('ft-reset').addEventListener('click',function(){stop();remain=preset;render();});
+  render();
+})();
+(function(){
+  /* 代码复制按钮：本页按任务要求不引 effects.js，复制接线放这里（逻辑同 effects.js） */
+  document.addEventListener('click',function(e){
+    var btn=e.target.closest?e.target.closest('.copybtn'):null;
+    if(!btn) return;
+    var pre=btn.parentElement, code=pre.querySelector('code');
+    var txt=code?code.textContent:pre.textContent;
+    function done(ok){btn.textContent=ok?'已复制 ✓':'复制失败';if(ok&&window.sxToast)window.sxToast('已复制');setTimeout(function(){btn.textContent='复制代码';},1600);}
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(function(){done(true);},function(){done(false);});}
+    else{var ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{done(document.execCommand('copy'));}catch(err){done(false);}document.body.removeChild(ta);}
+  });
+})();
+</script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=71a9aa3"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
