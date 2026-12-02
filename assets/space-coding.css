@@ -1,0 +1,354 @@
+/* ============================================================
+   Coding Training · 代码训练样式
+   由 space-rl.css 改品牌粉而来（强调色由琥珀 #d97706 改为品牌粉 #e0528a）。
+   仅供 coding/issue-*.html 与 coding.html 使用，不影响首页与 RL 页。
+   ============================================================ */
+:root{
+  --bg:#faf8f3;
+  --surface:#ffffff;
+  --surface2:#f3efe6;
+  --text:#1a2332;
+  --dim:#5b6472;
+  --border:#e3ded2;
+  --accent:#e0528a;
+  --accent2:#0f766e;
+  --code-bg:#1a2332;
+  --code-text:#e8e6df;
+  --radius:12px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:"Source Serif 4","Songti SC","Noto Serif SC",Georgia,serif;
+  font-size:16px;
+  line-height:1.75;
+}
+a{color:var(--accent2);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:48rem;margin:0 auto;padding:0 1rem 4rem}
+.wrap.wide{max-width:64rem}
+.site-nav.wide .nav-inner{max-width:64rem}
+#sakura{display:none}
+
+/* ---- 顶栏：Dissolve 式细高毛玻璃通栏（2026-11-23 改版） ---- */
+.site-nav{position:sticky;top:12px;z-index:50;width:min(48rem,calc(100% - 32px));margin:12px auto 0;
+  background:rgba(255,255,255,.82);backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);
+  border:1px solid #f1e3e6;border-radius:999px;
+  box-shadow:0 8px 24px rgba(26,35,50,.10),0 1px 2px rgba(26,35,50,.05)}
+.site-nav.wide{width:min(64rem,calc(100% - 32px))}
+.nav-inner{max-width:48rem;margin:0 auto;padding:0 1rem;height:60px;
+  display:flex;align-items:center;gap:1.5rem}
+.brand{display:flex;align-items:center;gap:.55rem;color:var(--text);flex:0 0 auto}
+.brand:hover{text-decoration:none}
+.brand img{width:30px;height:30px;border-radius:50%;object-fit:cover;
+  border:2px solid #fdf0f5;box-shadow:0 2px 10px rgba(224,82,138,.42)}
+.brand span{font-family:'Water Brush','Yuji Boku',cursive;font-size:1.5rem;line-height:1;font-weight:400;color:#141414}
+.nav-links{display:flex;gap:.15rem;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
+.nav-links::-webkit-scrollbar{display:none}
+.nav-links a{padding:.42rem .8rem;border-radius:999px;color:var(--dim);
+  font-weight:600;font-size:.92rem;white-space:nowrap}
+.nav-links a:hover{color:var(--accent);background:rgba(224,82,138,.09);text-decoration:none}
+.nav-links a.active{color:var(--accent);background:transparent;box-shadow:none;font-weight:700}
+@media (max-width:640px){.nav-inner{gap:.9rem;padding:0 .9rem}.nav-links{mask-image:linear-gradient(90deg,#000 82%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent)}.nav-links a{padding:.42rem .6rem}}
+
+/* ---- 标题 / 元信息 / 直觉句 ---- */
+h1{font-family:"Source Serif 4","Songti SC","Noto Serif SC",Georgia,serif;font-size:1.9rem;
+  line-height:1.35;margin:1.6rem 0 .5rem;font-weight:900}
+.meta{color:var(--dim);font-size:.88rem;line-height:1.6;margin:.3rem 0}
+.thesis{font-style:italic;border-left:3px solid var(--accent);
+  padding:.35rem 0 .35rem 1rem;margin:1.25rem 0;color:var(--text)}
+
+/* ---- 可折叠小节 ---- */
+.sec{border-top:1px solid var(--border);margin-top:1.6rem}
+.sec-head{list-style:none;display:flex;justify-content:space-between;align-items:baseline;
+  gap:1rem;cursor:pointer;padding:.95rem 0 .2rem;user-select:none}
+.sec-head::-webkit-details-marker{display:none}
+.sec-title{font-family:"Source Serif 4","Songti SC","Noto Serif SC",Georgia,serif;
+  font-weight:700;font-size:18px;line-height:1.4;color:var(--text)}
+.sec-toggle{flex:0 0 auto;color:var(--dim);font-size:1.15rem;line-height:1}
+.sec-toggle::before{content:"\2212"}
+.sec:not([open]) .sec-toggle::before{content:"+"}
+.sec-body{padding:.35rem 0 .6rem}
+
+/* ---- 正文 ---- */
+p{margin:.7rem 0}
+ul,ol{margin:.7rem 0;padding-left:1.35rem}
+li{margin:.35rem 0}
+li::marker{color:var(--accent)}
+h3{font-family:"Source Serif 4","Songti SC","Noto Serif SC",Georgia,serif;font-size:1.12rem;margin:1.2rem 0 .4rem}
+h4{font-family:"Source Serif 4","Songti SC","Noto Serif SC",Georgia,serif}
+.katex{font-size:1.04em}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.88em;
+  background:var(--surface2);padding:.1em .35em;border-radius:6px}
+
+/* ---- 流程图 Agent↔Environment ---- */
+.agent-env{margin:1.1rem 0}
+.agent-env svg{width:100%;height:auto;display:block}
+
+/* ---- 学习流程：步骤 + 种类徽章 ---- */
+ol.flow{list-style:none;padding:0;margin:1rem 0}
+ol.flow li{padding:.6rem 0;border-bottom:1px dashed var(--border);line-height:1.7}
+ol.flow li:last-child{border-bottom:0}
+.chip{display:inline-block;font-size:11px;line-height:1;font-weight:700;
+  padding:.24rem .5rem;border-radius:999px;margin-right:.55rem;vertical-align:.12em;white-space:nowrap}
+.kind-observe{background:#e0f2fe;color:#0369a1}
+.kind-decide{background:#fef3c7;color:#b45309}
+.kind-act{background:#dbeafe;color:#1d4ed8}
+.kind-feedback{background:#ffe4e6;color:#be123c}
+.kind-compute{background:#ccfbf1;color:#0f766e}
+.kind-update{background:#d1fae5;color:#047857}
+.kind-loop{background:#e7e5e4;color:#57534e}
+
+/* ---- 公式卡 ---- */
+.formula-card{background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;padding:1.1rem 1.25rem;margin:1rem 0}
+.formula-card h4{margin:0 0 .65rem;font-size:.85rem;font-weight:700;
+  letter-spacing:.05em;color:var(--accent)}
+.formula-card>div{background:var(--surface2);border-radius:12px;
+  padding:.85rem 1rem;overflow-x:auto;text-align:center}
+.formula-card>div .katex{font-size:1.04em}
+.formula-card p{font-size:.95rem}
+.formula-card ul{display:grid;grid-template-columns:1fr 1fr;gap:.3rem 1.5rem;
+  list-style:none;padding:0;margin:.8rem 0 0;font-size:.92rem}
+.formula-card ul li{margin:0}
+.formula-card ul li::marker{content:""}
+.formula-card ul li .katex{color:var(--accent2)}
+
+/* ---- 数学推导：数字圆点 + 脊线 ---- */
+ol.mathnotes{list-style:none;counter-reset:deriv;position:relative;
+  padding-left:2.3rem;margin:1rem 0}
+ol.mathnotes::before{content:"";position:absolute;left:.85rem;top:.6rem;bottom:.6rem;
+  width:2px;background:var(--border)}
+ol.mathnotes li{counter-increment:deriv;position:relative;margin:1rem 0}
+ol.mathnotes li::before{content:counter(deriv);
+  position:absolute;left:-2.3rem;top:.05rem;width:1.7rem;height:1.7rem;border-radius:50%;
+  background:var(--surface);border:2px solid var(--accent);color:var(--accent);
+  font-weight:700;font-size:.85rem;display:flex;align-items:center;justify-content:center}
+ol.mathnotes li p{margin:0}
+
+/* ---- 伪代码：浅色卡片 + 面2 标题栏 + 琥珀数字圆点 ---- */
+.pseudo{background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius);overflow:hidden;margin:1rem 0}
+.pseudo h4{margin:0;background:var(--surface2);padding:.6rem 1rem;
+  font-size:.95rem;border-bottom:1px solid var(--border)}
+.pseudo .step{display:flex;gap:.6rem;align-items:baseline;
+  padding:.42rem 1rem;line-height:1.7}
+.pseudo .step .stepnum{flex:0 0 1.35rem;height:1.35rem;border-radius:50%;
+  background:var(--accent);color:#fff;font-size:.78rem;font-weight:700;
+  display:inline-flex;align-items:center;justify-content:center;transform:translateY(.18rem)}
+.pseudo .step .katex{font-size:1em}
+
+/* ---- Python 代码：深色块 + 行号 + One-Dark 配色 ---- */
+pre.code{position:relative;background:var(--code-bg);color:var(--code-text);
+  border-radius:12px;padding:1rem 1rem 1rem 3.4rem;overflow-x:auto;
+  font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  font-size:.85rem;line-height:1.65;margin:1rem 0}
+pre.code code{display:block;white-space:pre;background:transparent;padding:0;
+  border-radius:0;font-size:inherit;color:inherit}
+pre.code .ln-col{position:absolute;left:0;top:1rem;width:2.6rem;text-align:right;
+  color:#5c6370;user-select:none;white-space:pre;line-height:inherit;
+  font-family:inherit;font-size:inherit;pointer-events:none}
+.tok-kw{color:#f97583}
+.tok-str{color:#98c379}
+.tok-num{color:#d19a66}
+.tok-fn{color:#61afef}
+.tok-bi{color:#56b6c2}
+.tok-com{color:#7f848e;font-style:italic}
+.copybtn{position:absolute;top:.55rem;right:.55rem;z-index:2;
+  background:rgba(255,255,255,.08);color:var(--code-text);
+  border:1px solid rgba(255,255,255,.22);border-radius:8px;
+  padding:.28rem .65rem;font-size:.75rem;cursor:pointer}
+.copybtn:hover{background:rgba(255,255,255,.16)}
+
+/* ---- 超参数表 ---- */
+table.data{width:100%;border-collapse:collapse;font-size:.92rem;margin:1rem 0;
+  background:var(--surface)}
+table.data th,table.data td{border:1px solid var(--border);
+  padding:.5rem .7rem;text-align:left;vertical-align:top}
+table.data th{background:var(--surface2)}
+
+/* ---- 练习题：折叠答案 ---- */
+details.qa{border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--surface);padding:.8rem 1rem;margin:.8rem 0}
+details.qa summary{cursor:pointer;font-weight:700;color:var(--accent2);
+  list-style:none;user-select:none}
+details.qa summary::-webkit-details-marker{display:none}
+details.qa summary::after{content:" +"}
+details.qa[open ] summary::after{content:" \2212"}
+.qa-q{margin:.8rem 0 .2rem;font-weight:600}
+.ans{background:var(--surface2);border-radius:12px;padding:.9rem 1.1rem;margin:.7rem 0}
+.ans p{margin:0}
+
+/* ---- 分页 / 页脚 ---- */
+.pager{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;
+  margin:2.5rem 0 1rem;padding-top:1.25rem;border-top:1px solid var(--border)}
+.pager a{color:var(--accent2);font-weight:600}
+footer{color:var(--dim);font-size:.85rem;text-align:center;padding:1.5rem 0 0}
+
+/* ---- 窄屏 ---- */
+@media (max-width:640px){
+  h1{font-size:1.6rem}
+  .formula-card ul{grid-template-columns:1fr}
+  pre.code{font-size:.8rem}
+}
+
+/* ---- 归档列表页（rl.html）：分类 tabs + 课程卡片 ---- */
+.tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.1rem 0 1.4rem}
+.tabs a{display:inline-block;padding:.35rem 1rem;border:1px solid var(--border);
+  border-radius:999px;font-size:.9rem;color:var(--text);background:var(--surface)}
+.tabs a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.tabs a.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.lesson-list{display:flex;flex-direction:column;gap:1rem;margin:1rem 0}
+.lesson-card{background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius);padding:1.15rem 1.25rem}
+.lesson-card h2{font-family:"Source Serif 4","Songti SC","Noto Serif SC",Georgia,serif;
+  font-size:1.25rem;line-height:1.4;margin:.35rem 0 .3rem}
+.lesson-card h2 a{color:var(--text)}
+.lesson-card h2 a:hover{color:var(--accent)}
+.lesson-card .meta{margin:.2rem 0 .5rem}
+.lesson-card .date{font-variant-numeric:tabular-nums}
+.lesson-card .note{margin:.4rem 0 0;line-height:1.8}
+.lesson-card .badge{display:inline-block;background:var(--accent);color:#fff;
+  font-size:.75rem;font-weight:700;border-radius:999px;padding:.15rem .6rem}
+.small{color:var(--dim);font-size:.88rem}
+
+/* ============================================================
+   质感升级 · Peekdesign 做法，翻成 RL 页调子（2026-11-19）
+   只加纸纹、细线、分层柔影与轻微悬停；颜色、字号、
+   版式与空间样式一律不动。
+   ============================================================ */
+body::before{content:"";position:fixed;inset:0;z-index:70;pointer-events:none;opacity:.03;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E")}
+h1{letter-spacing:-.015em}
+.lesson-card{box-shadow:0 1px 2px rgba(26,35,50,.04),0 8px 22px rgba(26,35,50,.06);
+  transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.lesson-card:hover{transform:translateY(-2px);border-color:#d8d0bd;
+  box-shadow:0 1px 2px rgba(26,35,50,.05),0 14px 30px rgba(26,35,50,.09)}
+.lesson-card h2{letter-spacing:-.01em}
+.formula-card{box-shadow:0 1px 2px rgba(26,35,50,.04),0 8px 22px rgba(26,35,50,.05)}
+pre.code{border:1px solid #2a3040;
+  box-shadow:0 1px 2px rgba(26,35,50,.10),0 10px 26px rgba(26,35,50,.14)}
+figure{padding:.55rem;box-shadow:0 1px 2px rgba(26,35,50,.04),0 8px 22px rgba(26,35,50,.06)}
+.tabs a{transition:transform .15s ease,border-color .15s ease}
+.tabs a:hover{transform:translateY(-1px)}
+@media (hover:none){.lesson-card:hover{transform:none}}
+
+/* ============================================================
+   质感升级第 2 轮 · Peek 详情页 / Launch 筛选 / Plugin 终端（2026-11-19）
+   ============================================================ */
+.dots{width:96px;height:28px;opacity:.35;
+  background-image:radial-gradient(circle,#e0528a 1.4px,transparent 1.5px);
+  background-size:14px 14px;background-repeat:repeat}
+.filter-bar{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;
+  background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  padding:.4rem;margin:1.2rem 0 .4rem}
+.filter-pill{border:0;background:transparent;color:var(--dim);cursor:pointer;
+  font:inherit;font-size:.9rem;font-weight:600;border-radius:10px;
+  padding:.45rem .9rem;height:36px;transition:background .15s ease,color .15s ease}
+.filter-pill:hover{color:var(--text)}
+.filter-pill.active{background:var(--surface2);color:var(--text)}
+.filter-search{flex:1;min-width:150px;height:36px;border:0;
+  border-radius:10px;padding:.3rem .8rem;font:inherit;font-size:.9rem;
+  background:transparent;color:var(--text)}
+.filter-search:focus{border-color:var(--accent);outline:none;
+  box-shadow:0 0 0 3px rgba(224,82,138,.18)}
+.filter-count{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11px;letter-spacing:.08em;color:var(--dim);margin:.5rem 0 0}
+.filter-empty{color:var(--dim);font-size:.95rem}
+/* 规格卡：正文上方，mono 键值行 + 深色全宽复制按钮 */
+.spec-card{background:var(--surface);border:1px solid var(--border);
+  border-radius:14px;padding:1rem 1.1rem;margin:1.25rem 0;
+  box-shadow:0 1px 2px rgba(26,35,50,.04),0 8px 22px rgba(26,35,50,.05)}
+.spec-head{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--accent);margin:0 0 .6rem}
+.spec-card dl{margin:0}
+.spec-row{display:flex;gap:.8rem;padding:.45rem 0;border-top:1px solid var(--border);
+  font-size:.9rem;line-height:1.5}
+.spec-row:first-child{border-top:0}
+.spec-row dt{flex:0 0 5rem;color:var(--dim);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding-top:.15rem}
+.spec-row dd{margin:0;min-width:0;overflow-wrap:break-word}
+.spec-copy{display:block;width:100%;margin-top:.8rem;background:#1a2332;color:#fff;
+  border:0;border-radius:999px;padding:.55rem 1rem;font:inherit;font-size:.9rem;
+  font-weight:700;cursor:pointer;transition:transform .15s ease,background .15s ease}
+.spec-copy:hover{transform:translateY(-1px);background:#000}
+.spec-copy:active{transform:scale(.98)}
+/* 讲解视频时长 pill：黑底白字等宽 */
+.dur{display:inline-block;background:#1a2332;color:#fff;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11px;font-weight:700;border-radius:6px;padding:.1rem .45rem;margin-left:.4rem}
+/* 代码块终端顶栏：三色圆点 + python 标签，复制按钮正好落在顶栏里 */
+pre.code{padding:2.7rem 1rem 1rem 3.4rem}
+pre.code::before{content:"";position:absolute;top:0;left:0;right:0;height:2.1rem;
+  background-color:#262a38;border-bottom:1px solid #343a4d;border-radius:12px 12px 0 0;
+  background-image:radial-gradient(circle at 18px 50%,#ff5f57 5px,transparent 5.5px),
+    radial-gradient(circle at 38px 50%,#febc2e 5px,transparent 5.5px),
+    radial-gradient(circle at 58px 50%,#28c840 5px,transparent 5.5px);
+  background-repeat:no-repeat}
+pre.code::after{content:"python";position:absolute;top:.55rem;left:78px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:12px;color:#8b93a7}
+pre.code .ln-col{top:2.7rem}
+/* 分页改成卡片 */
+.pager a{border-radius:14px;padding:.9rem 1.1rem;
+  box-shadow:0 1px 2px rgba(26,35,50,.04),0 8px 22px rgba(26,35,50,.05);
+  transition:transform .18s ease,box-shadow .18s ease}
+.pager a:hover{transform:translateY(-2px);text-decoration:none;
+  box-shadow:0 1px 2px rgba(26,35,50,.05),0 14px 30px rgba(26,35,50,.09)}
+
+/* ---- dissolve 改造（2026-11-23）：SegmentedControl 筛选 pill / ProgressSteps 点亮 / 折叠淡入 / Glossy 按钮 / 点按回缩 ---- */
+.filter-bar{position:relative}
+.filter-indicator{position:absolute;top:.4rem;left:0;height:36px;width:0;background:#fff;border-radius:10px;box-shadow:0 1px 3px rgba(26,35,50,.14),0 6px 16px rgba(26,35,50,.10);opacity:0;transition:transform .35s cubic-bezier(.4,0,.2,1),width .35s cubic-bezier(.4,0,.2,1),opacity .2s ease;z-index:0;pointer-events:none}
+.filter-pill{position:relative;z-index:1}
+.filter-pill.active{background:transparent;color:var(--text);font-weight:700}
+.filter-pill:active{transform:scale(.97)}
+@keyframes sx-filter-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.lesson-card.sx-filter-in{animation:sx-filter-in .35s ease both}
+/* ProgressSteps：编号小节左侧圆点脊线，滚到哪节点亮哪节 */
+.sec{position:relative}
+.sec-head{position:relative;padding:.95rem 0 .2rem 1.5rem}
+.sec-head::before{content:"";position:absolute;left:2px;top:1.4rem;width:11px;height:11px;border-radius:50%;border:2px solid #d8d2c4;background:var(--surface);transition:background .3s ease,border-color .3s ease,box-shadow .3s ease}
+.sec:not(:last-of-type)::before{content:"";position:absolute;left:7px;top:2.15rem;bottom:-.4rem;width:2px;background:var(--border)}
+.sec-body{padding:.35rem 0 .6rem 1.5rem}
+.sec.lit .sec-head::before{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px rgba(224,82,138,.18)}
+.sec.lit .sec-toggle{color:var(--accent)}
+/* 折叠内容打开时淡入下滑 */
+details.sec[open ] .sec-body{animation:sx-sec-in .3s ease}
+details.qa[open ] .ans{animation:sx-sec-in .3s ease}
+@keyframes sx-sec-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+/* Glossy 按钮：内高光 + 外环 + 柔影，按下回缩（无渐变背景） */
+.spec-copy{box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 1px 2px rgba(26,35,50,.25),0 6px 16px rgba(26,35,50,.14)}
+.spec-copy:active{transform:scale(.97)}
+.copybtn{transition:background .15s ease,transform .15s ease}
+.copybtn:active{transform:scale(.94)}
+.actions button:active{transform:scale(.97)}
+@media (prefers-reduced-motion: reduce){
+  .filter-indicator,.lesson-card.sx-filter-in,details.sec[open ] .sec-body,details.qa[open ] .ans{transition:none;animation:none}
+}
+
+/* ---- dissolve 改造第三轮（2026-11-24）：导航栏 SegmentedControl ---- */
+.site-nav .nav-inner{position:relative}
+.site-nav .brand,.site-nav .nav-links{position:relative;z-index:1}
+.sx-nav-pill{position:absolute;left:0;top:0;border-radius:999px;pointer-events:none;z-index:0;
+  transition:left .35s cubic-bezier(.4,0,.2,1),top .35s cubic-bezier(.4,0,.2,1),width .35s cubic-bezier(.4,0,.2,1),height .35s cubic-bezier(.4,0,.2,1),opacity .25s ease}
+@media (prefers-reduced-motion: reduce){.sx-nav-pill{transition:none}}
+
+/* 长公式横向滚动，不撑破正文列 */
+.katex-display{overflow-x:auto;overflow-y:hidden;max-width:100%;scrollbar-width:thin}
+
+/* ---- 代码训练页小组件：下期倒计时 + 专注计时器 ---- */
+.countdown{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:1.05rem;font-weight:700;color:var(--accent)}
+.focus-timer{margin:1rem 0}
+.focus-timer .ft-time{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:1.6rem;font-weight:700}
+.focus-timer button{border:1px solid var(--border);background:var(--surface);
+  color:var(--text);border-radius:999px;padding:.4rem 1rem;font:inherit;
+  font-size:.9rem;font-weight:600;cursor:pointer;margin:.2rem .3rem .2rem 0}
+.focus-timer button:hover{border-color:var(--accent);color:var(--accent)}
+.focus-timer button.ft-on{background:var(--accent);border-color:var(--accent);color:#fff}
