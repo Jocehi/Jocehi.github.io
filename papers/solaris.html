@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multiplayer Interactive World Models with Representation Autoencoders · 第 17 篇 · Jocehi 的论文精读</title>
+<link rel="stylesheet" href="../assets/space-papers.css?v=aa0a2f4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<div class="wrap">
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html" class="active">论文精读</a><a href="../rl.html">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+
+<header class="space-header"><p class="eyebrow">每日精读 · INTERACTIVE WORLD MODELS</p><nav class="day-pills"><a href="world-models.html">Day 1 · World Models</a><a href="planet.html">Day 2 · PlaNet</a><a href="dreamer.html">Day 3 · Dreamer</a><a href="muzero.html">Day 4 · MuZero</a><a href="dreamerv2.html">Day 5 · DreamerV2</a><a href="iris.html">Day 6 · IRIS</a><a href="dreamerv3.html">Day 7 · DreamerV3</a><a href="tdmpc2.html">Day 8 · TD-MPC2</a><a href="gaia-1.html">Day 9 · GAIA-1</a><a href="genie.html">Day 10 · Genie</a><a href="diamond.html">Day 11 · DIAMOND</a><a href="gamengen.html">Day 12 · GameNGen</a><a href="multigen.html">Day 13 · MultiGen</a><a href="matrix-game-2.html">Day 14 · Matrix-Game 2.0</a><a href="gamma-world.html">Day 15 · Gamma-World</a><a href="matrix-game-3.html">Day 16 · Matrix-Game 3.0</a><a href="solaris.html" class="active">Day 17 · Solaris</a></nav></header>
+<div class="layout"><article class="article">
+<h1>Multiplayer Interactive World Models with Representation Autoencoders</h1>
+<p class="meta">Interactive World Model 论文精读 · 第 17 篇 · 2026 年 12 月 2 日<br>原论文：Anthony Hu, Václav Volhejn, Adrien Ramanana Rahary, Chris Mulder, Aditya Makkar, Alyx Liao, Amélie Royer, Manu Orsini, Adam Jelley, Eloi Alonso, Florian Laurent, Fredrik Norén, James Swingos, Jan Hünermann, Kent Rollins, Lucas Hosseini, Matthieu Le Cauchois, Maxim Peter, Pim de Witte, Tim Brown, Vincent Micheli, Moritz Böhle, Gabriel de Marmiesse, Viktoriia Sharmanska, Lucia Specia, Michael Black, Patrick Pérez，2026 年 · arXiv:<a href="https://arxiv.org/abs/2607.05352">2607.05352</a> · 阅读约 25 分钟</p>
+<div class="actions"><button class="btn-done" type="button">标记读完</button><button class="btn-bookmark" type="button">☆ 收藏</button><a href="https://arxiv.org/abs/2607.05352">arXiv 原文</a><a href="https://arxiv.org/pdf/2607.05352">PDF</a></div>
+
+<div class="thesis"><span class="thesis-label">核心论点</span>首个多人交互世界模型 MIRA：用冻结 DINOv3 的表征自编码器把四名玩家的视角压进同一语义潜空间，再以潜扩散（流匹配加扩散强迫）联合建模四路动作流，在单张 B200 上实时生成 20 fps 的《火箭联盟》2v2 对局，rollout 在 5 分钟量测 horizon 内不漂移；它证明了多人世界建模的关键不在更大的模型，而在共享世界的联合条件与为预测优化的潜空间。注：arXiv 未提供本文的 HTML 全文版（摘要页仅列 PDF 入口，/html/2607.05352v2 返回 404），本精读依据 arXiv 摘要页与论文 PDF 全文撰写；所附 3 张原图取自 alphaXiv 全文渲染与作者官方博客，已逐一核对图号。</div>
+<details class="abstract"><summary>原论文摘要 · English Abstract</summary><p>We introduce the first multiplayer world model for highly dynamic environments governed by complex physical interactions. Whereas single-player world models treat the other agents as part of the environment, ours conditions on the action streams of multiple agents, learning to attribute changes in the scene to the correct player and to stay coherent under arbitrary combinations of their actions. We study this problem in the game of Rocket League, where players compete and cooperate under fast, tightly coupled dynamics. Trained on 10,000 hours of gameplay collected with publicly available bots, our 5-billion-parameter latent diffusion model generates four-player matches in real time, producing 20 frames per second on a single Nvidia B200 GPU. Although trained only on short clips, its rollouts stay stable far beyond the training horizon: distributional quality holds steady out to five minutes, the longest horizon we measure, and in practice we observe rollouts continuing for hours with no sign of collapse. We systematically investigate the central design choices: the video codec, the generative objective, and the multiplayer conditioning scheme. In addition, we characterize how behavior changes with model and data scale, including the capabilities that emerge and the failure modes that persist. We further develop targeted evaluations that probe the model's physical understanding rather than visual appearance alone. To support continued research on multiplayer world models, we release our dataset, our full training and inference codebase, and a live demo.</p></details>
+<div class="flow5"><div class="fstep"><span class="n">1</span><h5>多人联合建模：一次建模整个共享世界</h5><p>不要为每个玩家各建一个世界，而要为所有玩家联合建一个共享世界：模型定义全部玩家下一潜帧的联合分布，条件项里同时出现四名玩家的动作流，场景的每一次变化都能归因到具体的人，而不是被当成环境的随机噪声</p></div><div class="fstep"><span class="n">2</span><h5>四视角拼成一张网格，空间注意力跨视角</h5><p>四路视角沿高度方向拼成一张网格联合预测，空间注意力一次扫过全部四个视角，同一辆车在四个画面里互相印证，跨视角一致性不是事后对齐的，而是架构内生的</p></div><div class="fstep"><span class="n">3</span><h5>动作经 AdaLN 广播到全部潜位置</h5><p>每个玩家的视角都以全部四人的动作为条件，条件向量经 AdaLN 进入每一个潜位置，模型自己学会谁的动作影响我这个画面、谁的不影响，而不是由人工指定映射</p></div><div class="fstep"><span class="n">4</span><h5>在冻结 DINOv3 的表征潜空间里预测</h5><p>不在像素里预测，而在表征自编码器的潜空间里预测：冻结的 DINOv3 特征语义平滑，相邻状态映射到相邻潜向量，小的预测误差仍落在有效流形上，可以被吸收而不是逐帧放大</p></div><div class="fstep"><span class="n">5</span><h5>RAE 编解码器：约 192 倍压缩，潜帧率 10 Hz</h5><p>冻结 DINOv3-L/16 聚合若干中间层特征，再由可学习的线性瓶颈把通道从 1024 压到 32、空间再降 2 倍、时间降 2 倍，每个潜 token 覆盖 32×32 像素，相对原始 RGB 约 192 倍压缩，解码器是时空因果 ViT</p></div></div>
+<h2 class="sec-num">问题与动机</h2>
+<p>世界模型要成为可训练、可评估智能体的“模拟器”，必须忠实——不仅画面像，还要在干预下反应正确。过去的交互世界模型几乎全是单智能体视角：把其他智能体当成环境的一部分来建模。MIRA 指出这在多人环境里是不够的：真实世界本质上是多智能体的，涉及自博弈强化学习、多智能体训练、反事实策略评估、人机交互，都需要模型能同时接受多个参与者的动作流，并把场景变化正确归因到每一个人身上。</p>
+<p>论文选了《火箭联盟》2v2 作为试验场：四辆车、一颗球，高速、强耦合、竞争与合作并存，动作 15 Hz、物理 120 Hz。单视角模型在这里的典型失败是“隐藏原因”问题：一辆车离开画面后去向不明，模型只能凭空想象其他三名玩家在做什么，归因错误直接表现为幻觉——车消失、车与球融为一体。多人建模把这个问题从“猜测看不见的智能体”变成“在给定全部输入下学习物理映射”。</p>
+<p>动机还来自工程现实：要做成可玩的实时演示，模型必须在单张 B200 上跑到 20 fps、长 rollout 不崩溃。于是“多人一致性”与“长时稳定性”成为全文的两条主线，方法部分的三个关键选择（表征编解码器、扩散强迫、四人联合条件）都围绕这两点展开。</p>
+<ul><li>单智能体世界模型把其他智能体当环境，无法显式归因与控制多人</li><li>多人环境需要同时接受四路动作流，并在任意动作组合下保持一致</li><li>《火箭联盟》2v2：高速、强耦合物理，是检验多人建模的苛刻试验场</li><li>目标不仅是好看，还要实时可玩、长时不崩、物理上可信</li></ul>
+<h2 class="sec-num">核心思想</h2>
+<p>核心主张一句话：不要为每个玩家各建一个世界，而要为所有玩家联合建一个共享世界。模型定义的是全部玩家下一潜帧的联合分布：</p>
+<p>$$p_\theta\left(z_{t+1}^{1:P} \mid z_{\le t}^{1:P}, a_{1:P}\right)$$</p>
+<p>其中 $P = 4$，$z_t^p$ 是玩家 $p$ 在时刻 $t$ 的潜帧，$a_{1:P}$ 是四名玩家的动作流。关键在条件项里同时出现全部动作：场景的每一次变化都能被归因到具体的某个人，而不是被当成环境的随机噪声。</p>
+<p>实现这个主张需要两个结构选择。第一，四路视角拼成一张网格（沿高度方向拼接），空间注意力一次扫过全部四个视角，模型在单次前向里就渲染出同一世界的四个视角，跨视角一致性不是事后对齐的，而是架构内生的。第二，动作条件通过 AdaLN 广播到每一个潜位置：每个玩家的视角都以全部四人的动作为条件，模型自己学会“谁的动作影响我这个画面、谁的不影响”，而不是由人工指定映射。</p>
+<p>另一个核心思想是“预测空间决定稳定性”：不在像素里预测，而在表征自编码器（RAE）的潜空间里预测。编码器是冻结的预训练 DINOv3，潜空间天生语义平滑——相邻状态映射到相邻潜向量，小的预测误差仍落在有效流形上，可以被吸收而不是逐帧放大。这是长 rollout 不崩的第一个根源；第二个根源是训练目标 diffusion forcing（见第 4 节）。</p>
+<ul><li>联合分布 $p_\theta\left(z_{t+1}^{1:P} \mid z_{\le t}^{1:P}, a_{1:P}\right)$：一次建模整个共享世界</li><li>四视角拼成一张网格，空间注意力跨视角工作，一致性内生于架构</li><li>动作经 AdaLN 广播到全部潜位置，归因关系由模型自己学</li><li>预测放在冻结 DINOv3 的表征潜空间里，语义平滑吸收小误差</li></ul>
+<figure><img src="../assets/solaris-fig1.jpg" alt="论文原图 · 图 2：方法总览——四名玩家的视角先经表征自编码器压进共享潜空间，再由潜扩散世界模型按四路动作流联合预测，解码回四路 20 fps 视频。重点看从左到右的三段：编解码器、潜世界模型、滚动" loading="lazy"><figcaption>论文原图 · 图 2：方法总览——四名玩家的视角先经表征自编码器压进共享潜空间，再由潜扩散世界模型按四路动作流联合预测，解码回四路 20 fps 视频。重点看从左到右的三段：编解码器、潜世界模型、滚动前推（roll forward），以及 10 Hz 潜帧如何解码成 20 fps 视频。来源：arXiv:2607.05352</figcaption></figure>
+<h2 class="sec-num">模型结构与关键机制</h2>
+<p>编解码器（RAE）：编码器是冻结的 DINOv3-L/16，对每帧提取特征，并按 RAEv2 的做法聚合若干中间层：</p>
+<p>$$\bar{f} = \frac{1}{|S|} \sum_{\ell \in S} f_\ell + f_{\ell_{\max}}$$</p>
+<p>其中 $f_\ell$ 是第 $\ell$ 个块的 patch 特征，$S$ 为选中的层集合，$\ell_{\max} = \max S$。浅层保留空间细节、深层保留语义，二者相加。随后一个可学习的线性瓶颈（2×2×2 步长卷积）把通道从 1024 压到 32，空间再降 2 倍、时间降 2 倍：每个潜 token 覆盖 $32 \times 32$ 像素，潜帧率 10 Hz，相对原始 RGB 约 192 倍压缩。解码器是时空因果 ViT：先由 unpatchify 层把潜网格上采样回 16×16 的特征网格再做注意力（这一位置选择对重建质量很关键），时间上采样只放在最后、每潜帧展开为两帧视频。</p>
+<p>编解码器的训练目标是</p>
+<p>$$\mathcal{L} = \lVert x - \hat{x} \rVert_1 + \lambda_p \mathrm{LPIPS}(x, \hat{x}) + \lambda_d \lVert \varphi(x) - \varphi(\hat{x}) \rVert_2^2$$</p>
+<p>其中 $x$ 是原帧，$\hat{x}$ 是重建帧，$\varphi$ 是冻结 DINOv3-L 在多层上的特征堆叠，$\lambda_p$ 与 $\lambda_d$ 是两个感知损失的权重。两个权重按 VQ-GAN 的梯度范数平衡规则自适应设定：每步把感知损失的梯度幅值缩放到与重建损失在解码器最后一层的梯度幅值相当，使其既不被淹没也不主导训练。刻意缺席的两样东西同样重要：没有对抗损失（GAN），也没有潜变量噪声或 KL 正则——潜空间是确定性的，靠线性瓶颈与特征一致性损失保持可逆。</p>
+<p>世界模型本体是 50 亿参数的流匹配 DiT：每潜向量一个 token（patch size 为 1），位置编码用分解式 RoPE（空间二维轴向编码加按秒计的时间编码），注意力在每个块内分两步——空间层在帧内双向注意，时间层在同一空间位置上因果地注意过去帧；另有分组查询注意力、QK 归一化、注意力输出门控、SwiGLU 前馈与可学习的空间/时间 register token。动作与流时间的条件以 AdaLN 进入每个块：</p>
+<p>$$\mathrm{AdaLN}(x, c) = (1 + \gamma(c))\,\mathrm{LN}(x) + \beta(c)$$</p>
+<p>其中条件向量 $c$ 是流时间嵌入 $\mathrm{emb}(\tau)$ 与全部玩家动作嵌入 $\mathrm{emb}(a^{1:P})$ 之和，$\gamma$ 与 $\beta$ 是由 $c$ 线性预测的缩放与平移，$\mathrm{LN}$ 为层归一化。由于动作按视频帧记录（速率是潜帧的两倍），一个可学习线性层把每潜帧跨越的两帧动作池化为一个动作嵌入。</p>
+<p>多人条件（4.5 节）有三个机制：①拼视图（tiled views）：四路潜视角沿高度拼成一张网格联合预测；②每玩家动作：每路按键先各自嵌入、再按固定顺序拼接进条件向量，顺序与视图拼接顺序对齐，从而把动作流绑定到对应的玩家；③动作 dropout：训练时随机把某玩家的动作嵌入替换为一个可学习的缺失 token，迫使模型仅凭场景预测该玩家，推理时即可由世界模型自己“代打”无人控制的玩家——一种有限的心智理论，不需要另训策略。</p>
+<ul><li>RAE：冻结 DINOv3-L/16 加多层特征聚合加线性瓶颈，约 192 倍压缩</li><li>瓶颈：1024 通道 → 32 通道，空间 2 倍、时间 2 倍下采样，潜帧率 10 Hz</li><li>解码器：时空因果 ViT-XL（28 层、宽 1152，约 0.45B 参数），先上采样再注意力</li><li>损失：L1 + LPIPS + P-DINO 特征一致性，权重按梯度范数自适应平衡，无 GAN、无 KL</li><li>世界模型：5B 参数流匹配 DiT，分解式 RoPE，空间双向加时间因果注意力</li><li>多人条件：四视角拼网格、每玩家动作拼接、动作 dropout 实现自动代打</li></ul>
+<h2 class="sec-num">训练与推理流程</h2>
+<p>训练分两阶段。先单独训编解码器（只做视频重建，完全不接触动作），训好后冻结；世界模型完全在它的潜空间里训练。世界模型本身也是两段式：先在单玩家视角上预训练，再从单玩家 checkpoint 热启动，继续在四视角联合数据上训练。消融表明，在固定预算下直接训多人会崩溃，热启动是关键配方（6.6 节）。训练目标是流匹配：对目标潜帧 $z_1$ 与高斯噪声 $z_0$，在流时间 $\tau \in [0, 1]$ 上插值</p>
+<p>$$z_\tau = \tau z_1 + (1 - \tau) z_0$$</p>
+<p>回归从噪声到数据的速度：</p>
+<p>$$\mathcal{L} = \mathbb{E}_{\tau, z_0, z_1}\left\lVert v_\theta(z_\tau, \tau) - (z_1 - z_0)\right\rVert_2^2$$</p>
+<p>其中 $v_\theta$ 是速度网络，期望取遍流时间、噪声与数据。</p>
+<p>关键在于 diffusion forcing：训练片段里的每一帧各自独立抽一个 $\tau$，同一片段同时混有干净帧、轻噪帧与重噪帧。模型因此在训练时就见过“带噪的过去”，恰好就是推理时它要面对的东西——自己上一帧不完美的预测。这弥合了 teacher forcing 的训练-推理鸿沟：后者只在干净上下文上训练，推理时一旦自产帧带误差，误差逐帧放大。论文的消融给出数量级差异（见第 5 节）。为把采样压到实时，模型还用渐进自蒸馏（PSD）：速度网络额外以步长 $\Delta$ 为条件，$v_\theta(z_s, s, \Delta)$ 预测概率流 ODE 在区间 $[s, s+\Delta]$ 上的平均速度；用一个大步对两个半步做 stop-gradient 回归，使一两次前向就能完成原来多步积分的采样。PSD 只在随机 10% 的更新步上混入训练。</p>
+<p>推理是流式自回归：模型持有固定 $T = 20$ 个潜帧的滚动窗口（2 秒记忆），每步追加一个新噪声潜帧并去噪成下一帧，最旧的滑出窗口；KV 缓存使每帧成本恒定，不随对局进行而增长。解码器只看最近 3 个潜帧。一次完整步（世界模型更新加解码）约 70 毫秒，产出两帧视频（约 35 毫秒/帧），低于 20 fps 对应的 50 毫秒预算。生产与显示解耦为生产者/消费者：生产者在 GPU 线程推进模型、把解码帧拷回主机并 JPEG 编码后推入有界队列，发送端按固定节奏取帧；队列满时生产者阻塞，形成反压，使生成速度与显示速度对齐。再加上 TorchInductor 算子融合、CUDA 图、空间注意力用 CuDNN、解码阶段时间注意力用定制 Triton 核，最终在单张 Nvidia B200 上跑到 20 fps。推理开局用一段真实比赛片段预热（prefill）填充缓存，再进入纯生成。</p>
+<ul><li>两阶段：编解码器先训后冻结；世界模型单玩家预训练 → 四玩家热启动</li><li>流匹配目标加 diffusion forcing：每帧独立抽 $\tau$，训练时见过带噪上下文</li><li>PSD 自蒸馏：一步顶两步，1–2 次前向完成采样，推理才跟得上实时</li><li>推理：$T = 20$ 潜帧滚动窗口加流式 KV 缓存，每步约 70 毫秒产两帧</li><li>系统优化：TorchInductor、CUDA 图、CuDNN/Triton 分工，单张 B200 跑 20 fps</li></ul>
+<h2 class="sec-num">实验与结果</h2>
+<p>评估分五轴：分布距离（gFID/gFVD/gFDD，生成帧分布与真实比赛的距离，沿 rollout 时间追踪漂移）、像素与感知距离（PSNR/SSIM/LPIPS/P-DINO，只用于编解码器重建）、游戏状态探针（从世界模型激活中线性读出球与车的 50 维物理状态）、可控性 ARR（动作可恢复率），以及人类偏好（贝叶斯 Elo）。ARR 的定义是</p>
+<p>$$\mathrm{ARR}(a) = \frac{\mathrm{AP}_{\mathrm{gen}}(a)}{\mathrm{AP}_{\mathrm{recon}}(a)}$$</p>
+<p>其中 $\mathrm{AP}$ 是动作探针（冻结 DINOv3-B 加注意力池化头，在 8 帧即 0.4 秒窗口内检测九个按键是否被按下）在真实动作上的平均精度，分子是生成视频上的 AP，分母是同一片段编解码器重建上的 AP。重建是可达上限：ARR 为 1 意味着动作从生成视频里和从忠实重建里一样容易恢复。探针在真实留出视频上达到 0.84 的平均 AP，且 ARR 与人类动作服从偏好高度相关（Pearson $r = 0.84$，Spearman $\rho = 0.93$）。</p>
+<p>三个核心消融的数字（均为 4 秒处的生成距离，越低越好）。潜空间对像素空间：潜模型 gFID 为 10.7，两个像素空间基线分别是 104.9（plain）与 81.0（JiT 配方），差了一个数量级；可控性 ARR 潜模型为 0.91，像素基线只有 0.61 与 0.49。特征提取器：冻结 DINOv3-L 的 gFID 为 10.7，从头训练的提取器重建更锐利（PSNR 32.2 对 29.7）但生成 gFID 恶化到 22.5，加 DINO 蒸馏回升到 15.7；五分钟 rollout 里，从头训练与蒸馏版的漂移分别是预训练基线的 1.7 倍与 1.3 倍。训练目标：teacher forcing 的 gFID 为 32.5、gFVD 为 944.1，diffusion forcing 是 10.7 与 163.1；五分钟尺度上 teacher forcing 的 gFID 约为 diffusion forcing 的 10 倍。</p>
+<p>多人与规模。固定预算（160 万玩家视角、10 万单玩家步）下，直接训多人会崩溃；先单玩家预训练再转多人可恢复大部分差距，适度的单玩家份额最好；把预算翻倍到 320 万玩家视角后，直接训多人也能训出来（gFID 9.9），而 75% 多人加 25% 单玩家的混合更好（9.4）。规模上模型从 100M 到 5B（100M、300M、1B、2.5B、5B），生成质量单调提升、收敛更快，但 2.5B 之后收益递减；球位置探针误差从 100M 时的 2130（Unreal 单位，L2）单调降到 5B 时的 1448。数据规模上，固定算力下独特数据低于约 50 小时时 gFID 与 ARR 双双崩溃；超过后 gFID 饱和、ARR 继续爬升——更多独特数据买的是动作保真度，而不是画面。</p>
+<ul><li>五轴评估：分布距离、像素距离、物理状态探针、ARR、人类 Elo</li><li>潜空间 vs 像素：gFID 10.7 vs 104.9/81.0，ARR 0.91 vs 0.61/0.49</li><li>冻结 DINOv3-L：gFID 10.7，从头训练 22.5、蒸馏 15.7；漂移 1.7 倍与 1.3 倍</li><li>diffusion forcing vs teacher forcing：gFID 10.7 vs 32.5，长 rollout 约 10 倍差距</li><li>多人热启动是关键配方；预算翻倍后直接训多人 gFID 9.9，混合 9.4</li><li>规模：100M→5B 单调提升，2.5B 后递减；球位置探针误差 2130→1448</li></ul>
+<h2 class="sec-num">实验结果 · 数据</h2>
+<h3>潜空间 vs 像素空间：4 秒处 gFID（越低越好）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>潜扩散（本篇）</td><td>10.7 gFID</td></tr>
+<tr><td>像素空间 plain</td><td>104.9 gFID</td></tr>
+<tr><td>像素空间 JiT 配方</td><td>81 gFID</td></tr>
+</tbody></table>
+<div class="bar-row hl"><span class="lbl">潜扩散（本篇）</span><span class="bar" style="width:10.2%"></span><span class="val">10.7 gFID</span></div>
+<div class="bar-row"><span class="lbl">像素空间 plain</span><span class="bar" style="width:100.0%"></span><span class="val">104.9 gFID</span></div>
+<div class="bar-row"><span class="lbl">像素空间 JiT 配方</span><span class="bar" style="width:77.2%"></span><span class="val">81 gFID</span></div>
+<h3>训练目标：4 秒处 gFID（越低越好）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>扩散强迫（本篇）</td><td>10.7 gFID</td></tr>
+<tr><td>Teacher forcing</td><td>32.5 gFID</td></tr>
+</tbody></table>
+<div class="bar-row hl"><span class="lbl">扩散强迫（本篇）</span><span class="bar" style="width:32.9%"></span><span class="val">10.7 gFID</span></div>
+<div class="bar-row"><span class="lbl">Teacher forcing</span><span class="bar" style="width:100.0%"></span><span class="val">32.5 gFID</span></div>
+<h3>编解码器特征提取器：4 秒处 gFID（越低越好）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>冻结 DINOv3-L（本篇）</td><td>10.7 gFID</td></tr>
+<tr><td>从头训练</td><td>22.5 gFID</td></tr>
+<tr><td>从头训练 + DINO 蒸馏</td><td>15.7 gFID</td></tr>
+</tbody></table>
+<div class="bar-row hl"><span class="lbl">冻结 DINOv3-L（本篇）</span><span class="bar" style="width:47.6%"></span><span class="val">10.7 gFID</span></div>
+<div class="bar-row"><span class="lbl">从头训练</span><span class="bar" style="width:100.0%"></span><span class="val">22.5 gFID</span></div>
+<div class="bar-row"><span class="lbl">从头训练 + DINO 蒸馏</span><span class="bar" style="width:69.8%"></span><span class="val">15.7 gFID</span></div>
+<p>三组数字讲的是同一件事：决定生成质量的不是参数量，而是预测空间与训练分布。潜模型对像素基线是数量级的碾压（$\mathrm{gFID}$ 10.7 对 104.9/81.0），且可控性 $\mathrm{ARR}$ 同时从 0.61/0.49 升到 0.91，说明潜空间不仅让画面更好看，也让动作更容易被执行——这是“世界模型能否当模拟器”的关键。特征提取器的对比更尖锐：从头训练重建更锐利（PSNR 32.2 对 29.7），生成却差一倍多（$\mathrm{gFID}$ 22.5 对 10.7），蒸馏只能追回一半（15.7）；重建分数与生成质量在此是反向的。</p>
+<p>训练目标的数字揭示了长时稳定性的来源：4 秒处 diffusion forcing 的 $\mathrm{gFID}$ 只有 teacher forcing 的三分之一（10.7 对 32.5），而在 5 分钟尺度上差距拉大到约 10 倍。这说明 teacher forcing 的崩溃不是渐进劣化，而是训练 horizon 之外的分布外推失效；diffusion forcing 把推理时面对的带噪上下文写进训练分布，稳定性随之从 4 秒外推到 5 分钟以上。值得注意的是，论文定量测到的最长 horizon 就是 5 分钟，“数小时不崩溃”是实践观察而非同等严格的测量，引用时应区分。</p>
+<p>也要看到数字的水分与边界：$\mathrm{gFID}$/$\mathrm{gFVD}$ 的骨干是在自然图像上训练的 Inception 与 I3D，迁移到《火箭联盟》合成画面上有系统偏差，论文用 DINO 特征空间的 $\mathrm{gFDD}$ 对冲，但三者仍是分布距离，只回答“像不像真实比赛”，不回答“物理对不对”——后者要靠 $\mathrm{ARR}$（0.91）与球位置探针误差（100M 时 2130 → 5B 时 1448）来补。所有消融用的都是 1B 世界模型与 100k 步预算，旗舰 5B 模型的数字未必与消融排序一一对应；且全部结论都建立在单一游戏、单一机器人策略的数据上，迁移到开放世界或真实环境仍是未验证的外推。</p>
+<figure><img src="../assets/solaris-fig2.png" alt="论文原图 · 图 7：长时漂移——三名编解码器在 5 分钟 rollout 上的 gFID（对数时间轴）。重点看冻结 DINOv3-L 的曲线在 5 分钟内基本走平，而从零训练版一路走高、蒸馏版居中，" loading="lazy"><figcaption>论文原图 · 图 7：长时漂移——三名编解码器在 5 分钟 rollout 上的 gFID（对数时间轴）。重点看冻结 DINOv3-L 的曲线在 5 分钟内基本走平，而从零训练版一路走高、蒸馏版居中，这是“潜空间 + 扩散强迫能稳住长时 rollout”的直接证据。来源：arXiv:2607.05352</figcaption></figure>
+<figure><img src="../assets/solaris-fig3.jpg" alt="论文原图 · 图 14：单人与多人训练的预算分配——固定预算下 4 秒处 gFID 随单人预训练占比的变化。重点看从零做多人直接崩掉，单人预训练暖启动能救回来，适中的单人占比最优。来源：arXiv:2" loading="lazy"><figcaption>论文原图 · 图 14：单人与多人训练的预算分配——固定预算下 4 秒处 gFID 随单人预训练占比的变化。重点看从零做多人直接崩掉，单人预训练暖启动能救回来，适中的单人占比最优。来源：arXiv:2607.05352</figcaption></figure>
+<h2 class="sec-num">局限与争议</h2>
+<p>最根本的局限是数据的窄：全部 1 万小时都来自同一个机器人策略 Nexto 的自我对弈，三张固定地图，环境几乎确定——给定四人动作，游戏近乎确定性。于是模型继承的是“一种打法”，而不是人类策略的全部光谱；它在分布外行为上仍有盲区，例如把车停在自家球门里这种机器人从不做的事，会让某个视角一度失同步、退化成噪声（随后又能自己恢复）。把这套方法搬到随机性更强、场景开放的真实环境，结论未必成立。</p>
+<p>其次是记忆太短：推理窗口只有 $T = 20$ 个潜帧（2 秒），训练片段也只有 4 秒。需要跨越整场比赛的状态——比分、时钟、进球回放——都装不下。后果是具体的：静止的球会被模型“推”着加速滚向球门（因为训练数据里静止的球几乎不存在）；约 40 分钟人类游玩（约 48,000 帧）里数到约 80 次无指令加速与 30 次无指令跳跃，开球时尤其明显（机器人几乎每局都加速冲球）；时钟会在 5 秒真实 rollout 里只走 4:54 → 4:53 → 4:53 → 4:52 → 4:54 → 4:53，甚至往回走；进球回放永远对不上刚进的那个球，多人模型下回放还会直接在视觉上崩掉。</p>
+<p>争议点在于“稳定数小时”的表述：论文定量测到的最长 horizon 是 5 分钟，“数小时不崩溃”是实践中观察到的现象，没有同等严格的度量。此外 FID/FVD 的骨干网络是在自然图像上训练的，迁移到《火箭联盟》的合成画面上有偏差，论文为此补了 DINO 特征空间的 FDD，但分布距离终究只衡量“像不像真实比赛”，不衡量“对不对”——这正是 ARR 与物理探针存在的理由。最后，20 fps 占用一整张顶级数据中心 GPU，代价不低；作者也承认，方法目前只被证明适用于“有界复杂度”的环境。</p>
+<ul><li>数据窄：单一机器人策略、三张固定图、近乎确定性的环境</li><li>记忆短：$T = 20$ 潜帧（2 秒）窗口装不下比分、时钟与回放</li><li>静止球自加速、约 80 次无指令加速 / 30 次跳跃（40 分钟人类游玩）</li><li>时钟漂移、回放对不上、多人回放视觉崩溃</li><li>“数小时稳定”是观察而非定量测量；FID 骨干迁移到合成画面有偏差</li></ul>
+<h2 class="sec-num">为什么今天还重要</h2>
+<p>这篇论文把交互世界模型的轴线从“一个人控制一个世界”转到了“多个人共同控制一个共享世界”。这是从游戏 demo 通向物理 AI 的关键一步：自动驾驶、机器人、任何多智能体系统，本质上都是共享世界里的多人交互；一个只能建模单智能体的世界模型，无法用于自博弈强化学习、多智能体训练与反事实评估。MIRA 给出了第一个可实时运行的、定量可复现的多人世界模型，并开源了数据集（Rocket Science，4,000 小时切片）、全部训练与推理代码与在线 demo，使这条线可以被复现与接力。</p>
+<p>方法论上的遗产可能比 demo 更持久：第一，潜空间的选择比模型本身更重要——冻结预训练表征带来的语义平滑，是长 rollout 稳定的第一性原理，胜过堆参数；第二，训练目标要与推理时面对的分布一致，diffusion forcing 把“在自己错误上继续预测”写进训练，是自回归生成模型的一条通用教训；第三，评估必须超越“画面像不像”，ARR 与物理状态探针把“动作是否被执行、物理是否被遵守”变成可度量的指标，这对“世界模型能否当模拟器用”的争论提供了可检验的标尺。</p>
+<p>对本系列而言，它与上一篇 Matrix-Game 3.0 构成互补：上一篇把单人开放世界推向实时、高清与长程记忆，这一篇把同一技术栈转向多人共享世界的归因与一致性；两篇合起来，交互世界模型的版图从“看得久、跑得快”扩展到“多人同场、互不干扰”。下一步的悬念也很清楚：更长的记忆、更像人的行为多样性、以及走出单一游戏、走向真实环境的随机世界。</p>
+<ul><li>首次把多人交互世界模型做到实时、可复现、可开源</li><li>潜空间选择与训练-推理分布一致，是两条可迁移的方法论教训</li><li>ARR 与物理探针让“世界模型能否当模拟器”变得可度量</li><li>与 Matrix-Game 3.0 互补：从单人开放世界到多人共享世界</li></ul>
+<h2>关键术语</h2>
+<dl class="kv"><dt>表征自编码器（RAE）</dt><dd>编码器直接用冻结的预训练自监督特征提取器（如 DINOv3），潜空间继承语义表征而非从头学出，利于生成与长时稳定。</dd><dt>扩散强迫（Diffusion Forcing）</dt><dd>训练时给片段中每一帧独立抽取不同的流时间噪声水平，让模型在带噪上下文上学习，弥合自回归推理时的训练-推理分布鸿沟。</dd><dt>流匹配（Flow Matching）</dt><dd>把生成建模为从高斯噪声到数据的直线插值路径，训练速度网络回归路径速度，推理时沿速度积分采样。</dd><dt>动作可恢复率（ARR）</dt><dd>用动作探针衡量生成视频里各按键的可恢复程度，再除以编解码器重建的上限，度量世界模型对动作的服从程度。</dd><dt>多人条件（Multiplayer Conditioning）</dt><dd>四路视角拼网格、四路动作流拼接进 AdaLN，使模型联合建模共享世界并把场景变化归因到正确的玩家。</dd><dt>动作 Dropout（Action Dropout）</dt><dd>训练时随机遮掉某玩家的动作嵌入，迫使模型仅凭场景预测该玩家，推理时可由模型代打无人控制的玩家。</dd></dl>
+<h2>思考题</h2>
+<p class="qa-q">思考题 1：为什么单视角世界模型会在多人环境中“丢车”、甚至把车并进球里，而四视角联合建模能避免？请用“隐藏原因”解释。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>单视角模型只能看到一名玩家的画面，其他三辆车一旦离开视野就成了“隐藏原因”：模型既不知道它们的位置，也不知道它们下一步会怎么动，只能凭空想象；当被遮挡的车重新进入画面，模型手头没有它的任何踪迹，只好让它消失，或与球融为一体。四视角联合建模把四路画面拼进同一张网格、空间注意力一次扫过全部视角，同一辆车在四个画面里互相印证，球与车的空间关系有了跨视角的冗余证据；再加上四路动作流全部作为条件，场景变化几乎都有明确的输入可归因，模型不必再猜测看不见的智能体。论文的跨视角注意力图（图 17）直接显示了这一机制：对一辆车的查询会在其他视角的同一辆车上激活。代价是单步要处理约 4 倍的视角，固定预算下多人训练步数相应减少，这正是需要单玩家预训练热启动的原因。</p></div></details>
+<p class="qa-q">思考题 2：冻结的 DINOv3 编解码器重建指标反而更差（PSNR 29.7 对 32.2），为什么它生成的世界却更稳定？这说明“重建好”与“好生成”之间是什么关系？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>因为重建指标衡量的是“像素还原得像不像”，而世界模型需要的是“潜空间好不好预测”。从头训练的提取器可以把重建 PSNR 推到 32.2，但它学出的潜空间是为重建优化的、崎岖而不平滑：预测稍有偏差就落到流形之外，误差逐帧放大，五分钟 rollout 的漂移是预训练基线的 1.7 倍。冻结 DINOv3 的特征是自监督预训练在大量图像上学到的语义表征，相邻状态映射到相邻潜向量，小误差仍落在有效流形上、会被吸收；代价是重建 PSNR 只有 29.7。这正是论文 6.3 节的中心结论：评判编解码器要看它上面训出的世界模型，而不是重建分数本身。更一般地，表征学习里“保真”与“可预测”是两个目标，世界模型的潜空间应该为后者优化。</p></div></details>
+<p class="qa-q">思考题 3：Diffusion forcing 与 teacher forcing 的差别，仅仅是训练时加不加噪声吗？为什么前者在 4 秒训练窗外仍能稳定 5 分钟，而后者会崩溃约 10 倍？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>不只是加噪声，而是改变了训练分布与推理分布的关系。Teacher forcing 只在完全干净的真实上下文上训练：每一步模型看到的都是真实的前序帧，从未见过带误差的过去；推理时它却必须以自己上一帧不完美的预测为条件，一步的误差成为下一步的输入，分布外推导致误差放大——4 秒训练窗一过，gFID 就从 10.7 量级恶化到 32.5，5 分钟尺度上约为 diffusion forcing 的 10 倍。Diffusion forcing 让片段中每一帧独立抽取流时间，同一训练片段里混有干净、轻噪与重噪帧，模型在训练时就学会了“在不可靠的过去上继续预测”；推理时的自产误差落在它见过的噪声分布之内，不再是分布外事件。这也解释了为什么它能把稳定性从训练 horizon 外推两个数量级：稳定性不是来自更长的训练片段，而是来自训练分布对推理分布的覆盖。</p></div></details>
+<h2>谱系与位置</h2>
+<p>在本系列的 interactive world model 脉络里，这篇（系列代号 Solaris，论文自名 MIRA）是继 Matrix-Game 3.0 之后的下一篇，承继的是同一条“可交互、可实时游玩的游戏世界模型”主线：从 Genie 的单智能体可控视频生成、GameNGen 的实时神经游戏引擎、Matrix-Game 系列的开放世界实时交互，一路走到多人共享世界。分歧在于轴线变了：Matrix-Game 3.0 追求的是单人开放世界的广度——更高分辨率、更快帧率、更长的记忆；而 MIRA 放弃开放世界，选了一个更窄但更深的试验场（《火箭联盟》2v2、三张固定地图），把火力集中在前人没有解决的问题上：多个智能体同时控制同一个共享世界时的归因、一致性与长时稳定性。方法上它也标志着一次转向：从像素空间或通用视频潜空间的生成，转向表征自编码器（RAE）的潜空间加潜扩散，并把 diffusion forcing、动作 dropout 与四视角拼接作为多人建模的标配。它同时接续了两条更早的线：Ha &amp; Schmidhuber、Dreamer 家族“世界模型服务于控制”的传统（本篇用 ARR 与物理探针把“可控、物理可信”变成可度量指标），以及 RAE/RAEv2“用冻结自监督表征做生成潜空间”的路线。读完上一篇再读这篇，关键对比是：单人世界模型的瓶颈是记忆与画质，多人世界模型的瓶颈是归因与一致性。</p>
+<section class="notes"><h2>我的笔记</h2><textarea id="paper-notes" placeholder="写下你的想法、疑问或灵感……"></textarea><div><button id="save-notes" type="button">保存笔记</button><span class="saved" id="notes-saved"></span></div></section>
+
+<div class="pager"><a href="matrix-game-3.html">← 上一篇：Matrix-Game 3.0</a><a href="../papers.html">全部精读</a><span></span></div>
+<footer>Jocehi 的论文精读 · Interactive World Model 系列</footer>
+</article>
+<aside class="sidebar"><h3>全部精读</h3><ol><li><a href="solaris.html" class="active"><span class="daynum">Day 17</span>Multiplayer Interactive World Models with Representation Autoencoders <span class="badge">最新</span></a></li><li><a href="matrix-game-3.html"><span class="daynum">Day 16</span>Matrix-Game 3.0: Real-Time and Streaming Interactive World Model with Long-Horizon Memory</a></li><li><a href="gamma-world.html"><span class="daynum">Day 15</span>Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players</a></li><li><a href="matrix-game-2.html"><span class="daynum">Day 14</span>Matrix-game 2.0: An open-source, real-time, and streaming interactive world model</a></li><li><a href="multigen.html"><span class="daynum">Day 13</span>MultiGen: Level-Design for Editable Multiplayer Worlds in Diffusion Game Engines</a></li><li><a href="gamengen.html"><span class="daynum">Day 12</span>Diffusion Models Are Real-Time Game Engines</a></li><li><a href="diamond.html"><span class="daynum">Day 11</span>Diffusion for World Modeling: Visual Details Matter in Atari</a></li><li><a href="genie.html"><span class="daynum">Day 10</span>Genie: Generative Interactive Environments</a></li><li><a href="gaia-1.html"><span class="daynum">Day 9</span>GAIA-1: A Generative World Model for Autonomous Driving</a></li><li><a href="tdmpc2.html"><span class="daynum">Day 8</span>TD-MPC2: Scalable, Robust World Models for Continuous Control</a></li><li><a href="dreamerv3.html"><span class="daynum">Day 7</span>Mastering Diverse Domains through World Models</a></li><li><a href="iris.html"><span class="daynum">Day 6</span>Transformers are Sample-Efficient World Models</a></li><li><a href="dreamerv2.html"><span class="daynum">Day 5</span>Mastering Atari with Discrete World Models</a></li><li><a href="muzero.html"><span class="daynum">Day 4</span>Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model</a></li><li><a href="dreamer.html"><span class="daynum">Day 3</span>Dream to Control: Learning Behaviors by Latent Imagination</a></li><li><a href="planet.html"><span class="daynum">Day 2</span>Learning Latent Dynamics for Planning from Pixels</a></li><li><a href="world-models.html"><span class="daynum">Day 1</span>World Models</a></li></ol></aside>
+</div>
+</div>
+<script>(function(){var K='jocehi-paper-notes-17';var D='jocehi-paper-done-17';var B='jocehi-paper-bookmark-17';var ta=document.getElementById('paper-notes');try{ta.value=localStorage.getItem(K)||''}catch(e){}document.getElementById('save-notes').addEventListener('click',function(){try{localStorage.setItem(K,ta.value);document.getElementById('notes-saved').textContent='已保存 ✓'}catch(e){}});var done=document.querySelector('.btn-done'),bm=document.querySelector('.btn-bookmark');function paint(){var d=false,b=false;try{d=localStorage.getItem(D)==='1';b=localStorage.getItem(B)==='1'}catch(e){}done.textContent=d?'✓ 已读完':'标记读完';done.classList.toggle('done',d);bm.textContent=b?'★ 已收藏':'☆ 收藏';bm.classList.toggle('on',b)}done.addEventListener('click',function(){try{localStorage.setItem(D,localStorage.getItem(D)==='1'?'0':'1')}catch(e){}paint()});bm.addEventListener('click',function(){try{localStorage.setItem(B,localStorage.getItem(B)==='1'?'0':'1')}catch(e){}paint()});paint();})();</script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=5d73800"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
