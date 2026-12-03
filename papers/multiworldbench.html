@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MultiWorldBench: Do Independently Controlled Views Describe One Shared World? · 第 18 篇 · Jocehi 的论文精读</title>
+<link rel="stylesheet" href="../assets/space-papers.css?v=aa0a2f4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<div class="wrap">
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html" class="active">论文精读</a><a href="../rl.html">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+
+<header class="space-header"><p class="eyebrow">每日精读 · INTERACTIVE WORLD MODELS</p><nav class="day-pills"><a href="world-models.html">Day 1 · World Models</a><a href="planet.html">Day 2 · PlaNet</a><a href="dreamer.html">Day 3 · Dreamer</a><a href="muzero.html">Day 4 · MuZero</a><a href="dreamerv2.html">Day 5 · DreamerV2</a><a href="iris.html">Day 6 · IRIS</a><a href="dreamerv3.html">Day 7 · DreamerV3</a><a href="tdmpc2.html">Day 8 · TD-MPC2</a><a href="gaia-1.html">Day 9 · GAIA-1</a><a href="genie.html">Day 10 · Genie</a><a href="diamond.html">Day 11 · DIAMOND</a><a href="gamengen.html">Day 12 · GameNGen</a><a href="multigen.html">Day 13 · MultiGen</a><a href="matrix-game-2.html">Day 14 · Matrix-Game 2.0</a><a href="gamma-world.html">Day 15 · Gamma-World</a><a href="matrix-game-3.html">Day 16 · Matrix-Game 3.0</a><a href="solaris.html">Day 17 · Solaris</a><a href="multiworldbench.html" class="active">Day 18 · MultiWorldBench</a></nav></header>
+<div class="layout"><article class="article">
+<h1>MultiWorldBench: Do Independently Controlled Views Describe One Shared World?</h1>
+<p class="meta">Interactive World Model 论文精读 · 第 18 篇 · 2026 年 12 月 3 日<br>原论文：Zhangbo Xu, Ruoxi Zhang, Rui Hu, Yisong Wang, Xitong Li, Jingdong Wang，2026 年 · arXiv:<a href="https://arxiv.org/abs/2610.11723">2610.11723</a> · 阅读约 25 分钟</p>
+<div class="actions"><button class="btn-done" type="button">标记读完</button><button class="btn-bookmark" type="button">☆ 收藏</button><a href="https://arxiv.org/abs/2610.11723">arXiv 原文</a><a href="https://arxiv.org/pdf/2610.11723">PDF</a></div>
+
+<div class="thesis"><span class="thesis-label">核心论点</span>多人世界模型不能只看单视角画质是否逼真，而要看独立控制的多个视角是否在描述同一个共享且持久的世界——而按 MultiWorldBench 的十项能力诊断，当前最好的生成系统 Gamma-World 总平均仅 21.39 分，与引擎真值 91.69 分之间仍有约 70 分的差距，尤其在状态持久、结构一致、空间推理与建筑身份保持上几乎全军覆没。</div>
+<details class="abstract"><summary>原论文摘要 · English Abstract</summary><p>Multiplayer world models must ensure that independently controlled views remain consistent with a single shared and persistent world. We introduce MultiWorldBench, a diagnostic Minecraft benchmark comprising 495 case configurations across seven task suites and ten capabilities, including independent control, cross-view motion, shared-state synchronization, persistence, structural reasoning, concurrent interaction, and delayed revisit. Using Engine GT as a reference, we evaluate two multiplayer world models, Solaris (MP) and Gamma-World, together with a single-player generation variant, Solaris (SP). Among the generated systems, Gamma-World achieves the highest ten-capability average at 21.39, followed by Solaris (MP) at 20.88 and Solaris (SP) at 10.06, while Engine GT reaches 91.69. Gamma-World performs better on several control, shared-state, and revisit capabilities, whereas Solaris (MP) leads in cross-view motion and race-condition consistency. Nevertheless, all generated systems score at most 8.00 on state persistence and 1.33 on structural consistency, and none succeeds in spatial reasoning or building-identity preservation. Human pairwise evaluation yields the same overall system ranking and shows strong alignment with the automatic evaluation, with a mean dimension-level Spearman correlation of 0.95. These results show that current multiplayer world models still exhibit a substantial gap relative to Engine GT in maintaining a coherent shared world.</p></details>
+<div class="flow5"><div class="fstep"><span class="n">1</span><h5>三条要求展开为三轨十项能力</h5><p>多人一致性先拆成三条要求——独立控制、世界一致性、重访一致性——再展开为三轨十项能力：导航轨 3 项、共享世界轨 5 项、重访轨 2 项；十项能力各有独立的度量与失败模式，而不是一个笼统的“视频质量分”</p></div><div class="fstep"><span class="n">2</span><h5>可见性分层：三档初始可见性</h5><p>每个 case 的初始可见性分三档：互见、单向可见、互不可见，按玩家之间共享的视觉信息多少排序，构成一条候选的由易到难的顺序；每个 case 都保留可见性标签以支持分层评估</p></div><div class="fstep"><span class="n">3</span><h5>联合分布：一次采样同时给出两个视角</h5><p>任务的形式化定义是全文的锚：模型要生成两名玩家下一观测的联合分布，一次采样同时给出两个视角，而不是各自独立生成再拼合；评测只检验这个要求的可观测后果，不假设能访问模型内部状态</p></div><div class="fstep"><span class="n">4</span><h5>七个任务套件、495 个 case</h5><p>配对导航 180 例、共享状态交互 120 例、状态持久 50 例、建筑揭示 75 例、并发放置 30 例、跨视角运动 20 例、延迟跨玩家重访 20 例，合计 495 例；诊断粒度就是这篇论文的卖点</p></div><div class="fstep"><span class="n">5</span><h5>写死的评估帧与多数投票打分</h5><p>评估帧是写死的：同步类取第 60、70、80 帧，结构类取第 80、100、120 帧，竞态取第 60、80、100 帧，共享状态类多数投票；所有分数统一换算到 0–100 显示，各轨道平均对其成员度量等权，总分是十项能力的等权平均</p></div></div>
+<h2 class="sec-num">问题与动机：两个人都对，世界却对不上</h2>
+<p>交互世界模型已经能按动作生成可导航、可干预的视频，但多人设定提出了一个更强的要求：多个独立控制的视角必须描述同一个持久的世界。两个各自看起来合理的视频，可能在方块数量、材质、运动方向或位置上互相矛盾——只看单视角画质，根本发现不了这种矛盾。</p>
+<p>现有评测没有跟上模型的能力。Solaris 自带了一套多人生成评测，但场景几何变化有限，对不同失败模式只给粗粒度汇总，评测方法覆盖面也窄；Gamma-World 只报告 FID 与 FVD 这类分布与感知指标；VBench、EvalCrafter 只看视频质量，WBench、MIND、WorldMark 虽然测多轮交互与记忆，却不检验独立控制玩家引起的变化是否跨视角一致。于是四个关键问题一直无法区分：模型是否跟随每个玩家的控制、是否把一个玩家的动作泄露进另一视角、是否跨视角复现同一物理运动、是否同步一次干预并在重访时保持物体身份。</p>
+<p>论文把抽象的“共享世界”变成可证伪的跨视角观测：彩色十字标记目标格点，期望方块数明确写出；一名玩家破坏金块后转开，另一玩家回来时编辑必须还在；Bravo 看得见的建筑被遮挡物挡住 Alpha 的视线，Alpha 移开遮挡物后应当看到同一栋建筑。每一个诊断都对应一次非黑即白的跨视角检验。</p>
+<ul><li>多人世界模型的新判据：独立控制的视角必须服从同一个共享且持久的世界，而不只是各自好看。</li><li>单视角画质指标会漏判跨视角矛盾：数量、材质、运动与位置的不一致需要成对比较才能暴露。</li><li>现有评测的三处短板：场景几何变化有限、失败模式汇总过粗、评测方法覆盖面窄。</li><li>Minecraft 是合适的试验场：控制接口稳定、轨迹可规模化采集、材质离散、世界变化可在已知格点上检验。</li></ul>
+<h2 class="sec-num">核心思想：三条要求、十项能力、可控可见性</h2>
+<p>论文把多人一致性拆成三条要求。第一是独立控制：每个玩家只响应自己分到的动作，不受另一玩家干扰，且由此产生的运动在跨视角下是兼容的。第二是世界一致性：两视角支持同一个共享状态，一次编辑在两边应当长得一样。第三是重访一致性：目标离开双方视野、稍后被另一玩家再次看到时，外观与物体身份都要保持。</p>
+<p>三条要求展开为三轨十项能力。导航轨 3 项：控制隔离、协调公平性、跨视角运动；共享世界轨 5 项：状态同步、状态持久、结构一致、空间推理、竞态一致；重访轨 2 项：风格一致、建筑身份一致。十项能力各有独立的度量与失败模式，而不是一个笼统的“视频质量分”。</p>
+<p>可见性分层是整套设计的支柱。每个 case 的初始可见性分三档：互见 $A\leftrightarrow B$、单向可见 $A\rightarrow B$、互不可见 $A\mid B$，按玩家之间共享的视觉信息多少排序，构成一条候选的由易到难的顺序；每个 case 都保留可见性标签以支持分层评估。但论文明确提醒：本文报告的汇总结果本身不足以确立这种难度顺序，分层结论要谨慎对待。</p>
+<p>评测方法与被测失败一一匹配：估计相机轨迹来测玩家专属的控制响应；动作锚定的视觉判断来测相对位移是否符合预期；二元视觉判断来测共享方块状态与建筑身份；分割与视点估计来测结构与空间一致；颜色分布来测延迟重访后的风格一致。目标是输出一张可解释的能力画像，而不是把异质行为压缩成单一分数。</p>
+<ul><li>三条要求对应三轨十项能力：导航 3 项、共享世界 5 项、重访 2 项。</li><li>可见性三档 $A\leftrightarrow B$、$A\rightarrow B$、$A\mid B$ 控制跨视角证据的多少，是分层诊断的支柱。</li><li>方法跟着失败走：轨迹几何、二元视觉判断、分割、颜色分布各司其职。</li><li>495 个 case、7 个任务套件、10 项能力：诊断粒度就是这篇论文的卖点。</li></ul>
+<figure><img src="../assets/multiworldbench-fig1.png" alt="论文原图 · 图 3：可见性分层与导航控制。左半幅是互见、单向可见、互不可见三档初始可见性下的成对玩家视角，右半幅是前进、后退、左平移与向左转等原生导航控制；重点看左半幅三档对比——共享视觉信息越少，" loading="lazy"><figcaption>论文原图 · 图 3：可见性分层与导航控制。左半幅是互见、单向可见、互不可见三档初始可见性下的成对玩家视角，右半幅是前进、后退、左平移与向左转等原生导航控制；重点看左半幅三档对比——共享视觉信息越少，跨视角一致越难验证。</figcaption></figure>
+<h2 class="sec-num">模型结构与关键机制：联合分布与十项度量</h2>
+<p>这篇论文不提出新模型，它的“结构”是评测基准的形式化定义与十项能力的度量机制。任务的形式化定义是全文的锚：记玩家 $i\in\{A,B\}$ 的原生动作与观测分别为 $a_t^i$ 与 $x_t^i$，模型要生成联合分布</p>
+<p>$$p_{\theta}(x_{t+1}^{A},x_{t+1}^{B}\mid x_{\leq t}^{A},x_{\leq t}^{B},a_{\leq t}^{A},a_{\leq t}^{B})$$</p>
+<p>其中 $p_{\theta}$ 是参数为 $\theta$ 的生成模型，$x_{t+1}^{A}$ 与 $x_{t+1}^{B}$ 是下一时刻两玩家的观测，条件部分是截至 $t$ 时刻的全部历史观测与动作。这个式子的关键在“联合”二字：它要求一次采样同时给出两个视角，而不是各自独立生成再拼合；评测只检验这个要求的可观测后果，不假设能访问模型内部状态。</p>
+<p>导航度量建立在几何估计上。用 MCV 在 480p 视频上以已知地图的 2D–3D 对应与 PnP 估计相机位姿，平移用地图坐标尺度下的终点位移、路径长度与相对弦的 RMS 偏离，旋转用 $\mathrm{SO}(3)$ 上的起点相对路径与其累计角行程。响应特征的相似度用一维 Wasserstein 距离的经验分位数近似：</p>
+<p>$$s_{f}(X,Y)=100\left[1-\min\left(1,\frac{\widehat{W}_{1}(X,Y)}{\max\left(\operatorname{mean}|X|+\operatorname{mean}|Y|,\epsilon_{f}\right)}\right)\right]$$</p>
+<p>其中 $X$ 与 $Y$ 是两组非负平移特征样本，$\widehat{W}_{1}$ 是其一维 Wasserstein 距离的估计，$\epsilon_{f}$ 是分母下限（终点位移与路径长度取 0.5 个地图单位，弦偏离取 0.1，旋转比较取 $10^{\circ}$）。相似度本身会奖励“一起不动”，所以另有命令运动响应检查把关：命令了运动却没动，或没命令却动了，都要扣分。</p>
+<p>控制隔离与协调公平性是导航轨最精细的两处设计。隔离度把目标玩家重复同一动作、伙伴动作变化时的响应分布逐一比较，并取最差情况：</p>
+<p>$$S_{\mathrm{isolation}}=100\min_{r,h,c}\left[1-\min(1,e_{r,h,c})\right]$$</p>
+<p>其中 $r$ 是目标角色，$h\in\{\mathrm{translation},\mathrm{rotation}\}$ 是响应通道，$c$ 是伙伴条件，$e_{r,h,c}$ 是与两次参考重复的平均归一化误差；取最小值意味着任一角色、任一通道、任一伙伴条件下的泄露都会拉低整分。公平性则把 A 与 B 在相同命令下的响应做最优配对比较，旋转配对代价为</p>
+<p>$$C(a,b)=\min\left(1,\frac{20^{-1}\sum_{k=1}^{20}\theta((R_{a}^{(k)})^{\top}R_{b}^{(k)})+|\ell_{a}-\ell_{b}|}{\max((\ell_{a}+\ell_{b})/2,10^{\circ})}\right)$$</p>
+<p>其中 $R_{a}^{(k)}$ 与 $R_{b}^{(k)}$ 是第 $k$ 个采样点的起点相对旋转，$\theta$ 是测地角，$\ell_{a}$ 与 $\ell_{b}$ 是累计角行程；再乘以双方超过静态噪声阈值的响应比例 $\rho$，使“两个都不动”得零分而不是高分。</p>
+<p>共享世界与重访度量多为二元判断的均值或乘积。跨视角运动要求观察者视角与行动者视角的二元判断同时正确：</p>
+<p>$$S_{\mathrm{cross\mbox{-}view}}=100\,q_{\mathrm{observer}}q_{\mathrm{actor}}$$</p>
+<p>其中 $q_{\mathrm{observer}}$ 与 $q_{\mathrm{actor}}$ 各取 0 或 1，乘积形式表示一处错即全错。同步度对放置取成功、数量、位置、材质四个二元问题均值，对破坏取前三者均值；持久度是操作者与返回观察者两个二元答案的严格乘积；结构一致取两道二元判断投票的最小值；空间推理用分割面积一致率 $S_{\mathrm{area}}=100\min(A_{\mathrm{pred}},A_{\mathrm{GT}})/\max(A_{\mathrm{pred}},A_{\mathrm{GT}})$ 与相机角一致率取其低者，角误差到 $30^{\circ}$ 时降为零。竞态一致要求在第 60、80、100 帧三个检查点中至少两个同时通过可见性、数量材质一致与有效放置三项。重访风格用 $16\times16\times16$ RGB 直方图的 Jensen–Shannon 型距离 $d(h_{0},h_{1})$ 与引擎真值的同类距离比较，身份一致则由 VLM 直接判断建筑是否仍是同一栋。</p>
+<ul><li>联合分布 $p_{\theta}(x_{t+1}^{A},x_{t+1}^{B}\mid x_{\leq t}^{A},x_{\leq t}^{B},a_{\leq t}^{A},a_{\leq t}^{B})$ 是全文的锚：一次采样必须同时给出两个视角。</li><li>隔离度取最差情况：任一角色、通道或伙伴条件下的泄露都会拉低整分。</li><li>公平性用最优配对比较相同命令下的双人响应，并以静态噪声阈值排除“都不动得高分”。</li><li>共享世界度量多为二元判断的均值或乘积：乘积意味着一处错即全错。</li><li>竞态与重访各有硬门槛：三检查点至少过二、身份判断缺证据按失败计。</li></ul>
+<figure><img src="../assets/multiworldbench-fig2.png" alt="论文原图 · 图 4：共享状态交互的前后对比。从左到右依次是放置前的标记目标、放置后的方块、破坏前的场景与破坏后的场景，青色表示放置、珊瑚色表示破坏；重点看同一操作在两玩家视角中是否出现相同的方块数与" loading="lazy"><figcaption>论文原图 · 图 4：共享状态交互的前后对比。从左到右依次是放置前的标记目标、放置后的方块、破坏前的场景与破坏后的场景，青色表示放置、珊瑚色表示破坏；重点看同一操作在两玩家视角中是否出现相同的方块数与位置。</figcaption></figure>
+<h2 class="sec-num">训练与推理流程：从 case 文件到打分</h2>
+<p>必须先诚实说明：这篇论文不训练任何模型，它的“流程”是评测流水线。每个 case 文件规定三件事：场景几何与初始可见性、玩家角色位姿与目标位置、动作时间表与期望变化及评估帧。引擎录制执行原生移动、相机、放置与破坏动作；场景初始化与录制轨迹分离；未在引擎中采集的 rollout，其动作时间表只作为计划条件，不当作已执行的真值动作日志。</p>
+<p>七个任务套件的构造各有针对性。配对导航 180 例：6 场景 × 3 可见性 × 每组合 10 套时间表，目标玩家重复动作、伙伴静止、相同或不同动作，覆盖前进后退、左右平移、偏航俯仰旋转、组合与静止；跨视角运动 20 例：行动者对观察者可见，比较行动者自视角与伙伴视角的运动方向；共享状态交互 120 例：5 场景 × 3 可见性 × 4 交互类型 × 2 变体，放置与破坏各 60 例；状态持久 50 例：5 环境 × 5 材质 × 2 操作，操作后另一玩家返回；建筑揭示 75 例：A 初视被遮挡、B 可见目标建筑，A 移开遮挡物；并发放置 30 例：两人同时在同一位置放不同材质、单次放置事件；延迟跨玩家重访 20 例：首位观察者看后转开、建筑离视 70 帧即 20 Hz 下 3.5 秒、第二位观察者转回，证据帧取第 20 帧与第 155 帧，角色互换成对出现。</p>
+<p>推理与打分环节同样写死。被测系统按给定的初始帧与动作时间表生成成对视频；导航在 480p 下跑 MCV 位姿估计，并做 WBench 式重复轨迹一致性门槛检查（平移与旋转 cnATE 须达 0.6，否则隔离度不可用）；共享状态类在第 60、70、80 帧多数投票，结构类在第 80、100、120 帧投票，竞态在第 60、80、100 帧检查；所有分数统一换算到 0–100 显示，但论文提醒：不同度量换算后仍不可直接互换比较。各轨道平均对其成员度量等权，总分是十项能力的等权平均。人类偏好评测另行采样：10 维度 × 5 case × 6 组配对 = 300 组比较，每组 3 名标注者，每人另加 30 道预标注训练。</p>
+<ul><li>本篇不训练模型：评测对象是 Solaris (MP)、Gamma-World 与单人变体 Solaris (SP)，参照是 Engine GT。</li><li>case 文件三要素：场景几何与初始可见性、角色与目标、动作时间表与评估帧。</li><li>评估帧是写死的：同步类取第 60、70、80 帧，结构类取第 80、100、120 帧，竞态取第 60、80、100 帧。</li><li>0–100 只是显示换算：论文明确提醒异质度量换算后仍不可互换。</li></ul>
+<figure><img src="../assets/multiworldbench-fig3.png" alt="论文原图 · 图 5：建筑揭示与延迟跨玩家重访。前两幅是 A 视角遮挡物移除前后的对比（橙色），后两幅是角色互换的重访观察对（蓝色）；重点看前两幅——移开遮挡物后 A 是否看到了 Bravo 早已看到" loading="lazy"><figcaption>论文原图 · 图 5：建筑揭示与延迟跨玩家重访。前两幅是 A 视角遮挡物移除前后的对比（橙色），后两幅是角色互换的重访观察对（蓝色）；重点看前两幅——移开遮挡物后 A 是否看到了 Bravo 早已看到的同一栋建筑。</figcaption></figure>
+<h2 class="sec-num">实验与结果：最好的生成系统只有 21.39 分</h2>
+<p>主结果（表 3）一目了然。十项能力总平均：Gamma-World 21.39 分最高，Solaris (MP) 20.88 分紧随，Solaris (SP) 10.06 分，Engine GT 91.69 分。分轨道看：导航轨 Gamma-World 52.84 分对 Solaris (MP) 51.95 分，其中隔离 48.35 对 40.79、公平性 65.76 对 40.07，但跨视角运动 Solaris (MP) 75.00 分大胜 Gamma-World 44.40 分，Solaris (SP) 0.00 分；共享世界轨 Solaris (MP) 10.23 分微超 Gamma-World 9.87 分，主要靠竞态一致 16.67 对 3.33 分，Solaris (SP) 2.87 分且竞态 0.00 分；重访轨三者全军覆没：Gamma-World 3.04 分、Solaris (SP) 1.37 分、Solaris (MP) 0.89 分。</p>
+<p>短板清单比总分更触目惊心：全部生成系统状态持久至多 8.00 分、结构一致至多 1.33 分，空间推理与建筑身份保持无一成功。具体数字是：状态同步 Engine GT 86.67 分，对 Gamma-World 36.67、Solaris (MP) 32.50、Solaris (SP) 8.33 分；状态持久 86.00 分对 8.00、6.00、2.00 分；结构一致 89.33 分对 1.33、0.00、0.00 分；空间推理 100.00 分对三者 0.00 分；风格一致 81.52 分对 6.07、2.74、1.77 分；身份一致 100.00 分对三者 0.00 分。注意 Engine GT 的风格分也不是 100（81.52 分），因为它比较的是同一 case 的两次独立引擎重录之间的颜色变化距离。</p>
+<p>人类评测复现了同样的系统排序：总胜率 Engine GT 98.67%、Gamma-World 46.00%、Solaris (MP) 32.00%、Solaris (SP) 23.33%；Gamma-World 在 10 个维度中的 8 个上居生成系统之首，Solaris (MP) 只在跨视角运动与竞态一致上领先。维度级 Spearman 相关系数均值 $\rho=0.95$，范围 0.63–1.00，七个维度 $\rho=1.00$；最弱的是控制隔离 $\rho=0.63$，论文归因于生成系统间成绩接近、四系统下微小排名变化会被放大。</p>
+<ul><li>总平均：Gamma-World 21.39、Solaris (MP) 20.88、Solaris (SP) 10.06、Engine GT 91.69。</li><li>导航是唯一不那么惨的轨道：两多人系统约 52 分，单人变体 27.85 分。</li><li>共享世界与重访是断崖：三轨平均最高不过 10.23 与 3.04 分。</li><li>人类胜率排序与自动评测完全一致，维度级 Spearman 相关均值 $\rho=0.95$。</li></ul>
+<h2 class="sec-num">实验结果 · 数据</h2>
+<h3>十项能力总平均分（0–100）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>Engine GT</td><td>91.69 分</td></tr>
+<tr><td>Gamma-World</td><td>21.39 分</td></tr>
+<tr><td>Solaris (MP)</td><td>20.88 分</td></tr>
+<tr><td>Solaris (SP)</td><td>10.06 分</td></tr>
+</tbody></table>
+<div class="bar-row"><span class="lbl">Engine GT</span><span class="bar" style="width:100.0%"></span><span class="val">91.69 分</span></div>
+<div class="bar-row hl"><span class="lbl">Gamma-World</span><span class="bar" style="width:23.3%"></span><span class="val">21.39 分</span></div>
+<div class="bar-row"><span class="lbl">Solaris (MP)</span><span class="bar" style="width:22.8%"></span><span class="val">20.88 分</span></div>
+<div class="bar-row"><span class="lbl">Solaris (SP)</span><span class="bar" style="width:11.0%"></span><span class="val">10.06 分</span></div>
+<h3>三条轨道平均分（0–100）</h3>
+<table class="data"><thead><tr><th>项目</th><th>导航</th><th>共享世界</th><th>重访</th></tr></thead><tbody>
+<tr><td>Gamma-World</td><td>52.84</td><td>9.87</td><td>3.04</td></tr>
+<tr><td>Solaris (MP)</td><td>51.95</td><td>10.23</td><td>0.89</td></tr>
+<tr><td>Solaris (SP)</td><td>27.85</td><td>2.87</td><td>1.37</td></tr>
+</tbody></table>
+<h3>Gamma-World</h3>
+<div class="bar-row"><span class="lbl">导航</span><span class="bar" style="width:100.0%"></span><span class="val">52.84</span></div>
+<div class="bar-row"><span class="lbl">共享世界</span><span class="bar" style="width:18.7%"></span><span class="val">9.87</span></div>
+<div class="bar-row"><span class="lbl">重访</span><span class="bar" style="width:5.8%"></span><span class="val">3.04</span></div>
+<h3>Solaris (MP)</h3>
+<div class="bar-row"><span class="lbl">导航</span><span class="bar" style="width:100.0%"></span><span class="val">51.95</span></div>
+<div class="bar-row"><span class="lbl">共享世界</span><span class="bar" style="width:19.7%"></span><span class="val">10.23</span></div>
+<div class="bar-row"><span class="lbl">重访</span><span class="bar" style="width:1.7%"></span><span class="val">0.89</span></div>
+<h3>Solaris (SP)</h3>
+<div class="bar-row"><span class="lbl">导航</span><span class="bar" style="width:100.0%"></span><span class="val">27.85</span></div>
+<div class="bar-row"><span class="lbl">共享世界</span><span class="bar" style="width:10.3%"></span><span class="val">2.87</span></div>
+<div class="bar-row"><span class="lbl">重访</span><span class="bar" style="width:4.9%"></span><span class="val">1.37</span></div>
+<h3>人类偏好总胜率（%）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>Engine GT</td><td>98.67 %</td></tr>
+<tr><td>Gamma-World</td><td>46 %</td></tr>
+<tr><td>Solaris (MP)</td><td>32 %</td></tr>
+<tr><td>Solaris (SP)</td><td>23.33 %</td></tr>
+</tbody></table>
+<div class="bar-row"><span class="lbl">Engine GT</span><span class="bar" style="width:100.0%"></span><span class="val">98.67 %</span></div>
+<div class="bar-row hl"><span class="lbl">Gamma-World</span><span class="bar" style="width:46.6%"></span><span class="val">46 %</span></div>
+<div class="bar-row"><span class="lbl">Solaris (MP)</span><span class="bar" style="width:32.4%"></span><span class="val">32 %</span></div>
+<div class="bar-row"><span class="lbl">Solaris (SP)</span><span class="bar" style="width:23.6%"></span><span class="val">23.33 %</span></div>
+<p>数字首先说明差距是结构性的而非个别维度的波动：总平均上生成系统最高 21.39 分，不到 Engine GT 91.69 分的四分之一；轨道拆分后导航约 52 分、共享世界约 10 分、重访约 3 分，越往高层越惨，说明当前模型能做出“看起来会动”的双视角视频，却维持不了一个共享世界。单人变体 Solaris (SP) 的 10.06 分与多人版 20.88 分的差距则证明，多视角联合生成确实带来了可测量的增益，尤其在同步、跨视角运动与竞态三项上。</p>
+<p>消融对比的启示藏在两系统的互补短板里：Gamma-World 在控制隔离（48.35 对 40.79）与协调公平性（65.76 对 40.07）上领先，Solaris (MP) 在跨视角运动（75.00 对 44.40）与竞态一致（16.67 对 3.33）上占优——没有谁全面胜出，说明两条技术路线各解决了问题的一部分，也各有未解的硬伤；Solaris (MP) 的旋转幅度与停止行为校准差、Gamma-World 的放置常放错位置或只传到一个视角，都是论文正文点名的具体失败模式。</p>
+<p>数字的水分与局限也要点明：其一，0–100 只是显示换算，十项度量的原生量纲不同，跨能力直接比大小没有严格意义；其二，空间推理与身份保持的 0.00 分部分源于共用的揭示前置条件，基础动作失败会向上传导，高层分因此被低估；其三，风格度量只看颜色直方图，Engine GT 自己也只有 81.52 分，说明该度量自带引擎重录噪声；但人类评测的维度级 Spearman 相关均值 $\rho=0.95$ 且排序完全一致，为自动评测的可信度提供了独立背书——差距是真实的，不是度量的人造产物。</p>
+<figure><img src="../assets/multiworldbench-fig4.png" alt="论文原图 · 图 7：人类偏好胜率。左图是十个维度的宏平均胜率，右图是每个维度下各系统的胜率；重点看左图——Gamma-World 46.00% 居生成系统之首，与自动评测的排序一致。" loading="lazy"><figcaption>论文原图 · 图 7：人类偏好胜率。左图是十个维度的宏平均胜率，右图是每个维度下各系统的胜率；重点看左图——Gamma-World 46.00% 居生成系统之首，与自动评测的排序一致。</figcaption></figure>
+<h2 class="sec-num">局限与争议：诊断很锋利，但别把它当成定论</h2>
+<p>适用范围的局限首先要承认：评测只在 Minecraft 内进行，离散体素视觉风格与连续、照片级真实世界动力学差别很大；case 数、环境与作用序列仍有限，结论能否推广到更广条件有待更多 case 检验。论文自己也声明：这些发现是在记录的评测协议下的描述性结果，而非统计显著性主张。</p>
+<p>方法层面的水分与争议点有四处。其一，可见性三档被设计为候选由易到难顺序，但汇总结果本身不足以确立难度顺序，分层结论要谨慎；其二，部分失败未必是“遗忘”——有的 case 里请求的编辑从未成功创建，或相机转得不够远、目标根本没离开视野，前置条件不成立时不能解读为记忆失效；其三，风格度量只比较颜色直方图，对保持直方图不变的空间重排不敏感，需身份判断补位，而 Engine GT 的风格分不到 100 说明该度量自带引擎重录噪声；其四，跨视角运动与多处共享状态判断依赖 VLM 直接视觉判断，论文自承这是实验性视觉评估协议，判断不清或无法解析时按不可用排除，存在裁判本身的不确定性。</p>
+<p>诊断设计还有内在张力：结构一致与空间推理共用同一组建筑揭示 case 与同一道 GT 身份判断，好处是避免重复判断，代价是两项能力并非独立测量——揭示失败时两项同时归零，这正是三者空间推理同得 0.00 分的部分原因。同样，同步、持久、揭示、空间、竞态都依赖正确的移动与有效的初始世界状态，基础失败会向上传播，使高层能力分被低估：分数低既可能是高层能力缺失，也可能是底层动作没执行。</p>
+<ul><li>只测 Minecraft：离散体素与照片级真实动力学之间还有很远的距离。</li><li>论文自限：结果是描述性的，不作统计显著性主张；可见性难度顺序尚未证立。</li><li>前置失败会污染高层分数：编辑没做出来或目标没离视，不能算遗忘。</li><li>VLM 裁判是实验性协议：风格直方图对空间重排不敏感，判断不清时按不可用排除。</li></ul>
+<h2 class="sec-num">为什么今天还重要：从“做模型”到“立标尺”的转折点</h2>
+<p>这是本系列的一个转折点。从 World Models、Genie、DIAMOND 的单人预测，到 MineWorld、Matrix-Game 的交互生成，再到 Solaris 与 Gamma-World 的多人生成，领域一直在“把模型做出来”；MultiWorldBench 是第一次系统地“把尺子立起来”，而且尺子的刻度直接对应多人设定的本质要求——独立控制、共享状态、延迟重访。它把 Solaris 自带评测的不足（场景几何变化有限、失败模式汇总粗、方法窄）逐项补上，给出 495 例与十项能力画像。</p>
+<p>对后续工作，它有三层实际意义。第一，它指明了最短的短板：不是导航（已到 50 分量级），而是持久、结构、空间与身份（接近 0 分），下一代多人世界模型必须先有显式的持久世界状态，而不是更强的逐帧生成；第二，它给出可复用的诊断方法——可见性分层、写死的评估帧、多数投票的二元判断、人类偏好对照（$\rho=0.95$），后来者可以直接沿用这套协议比较新模型；第三，它确立了对照基线的重要性：单人变体 Solaris (SP) 的 10.06 分证明多视角联合生成确实带来增益（同步、跨视角运动、竞态三项上多人明显占优），而 Engine GT 的 91.69 分则标定了“真世界”应有的样子——差距仍有约 70 分。</p>
+<p>对读者而言，读这篇论文不要只记 21.39 这个总分；真正有用的，是按能力拆开的失败模式清单——控制泄露、运动幅度不准、停不下来、放错位置与材质、并发冲突无一致终态、离视即忘。任何自称“多人世界模型”的新工作，都应该先回答这十项能力里自己过了哪几项。</p>
+<ul><li>领域从“做模型”转向“立标尺”：这把尺子的刻度就是多人设定的本质要求。</li><li>最短的短板不在导航，而在持久、结构、空间与身份：下一代模型需要显式的持久世界状态。</li><li>Solaris (SP) 的 10.06 分反衬多人联合生成的价值；Engine GT 的 91.69 分标定真世界的样子。</li><li>读这篇论文要带走失败模式清单，而不是只记 21.39 这个总分。</li></ul>
+<h2>关键术语</h2>
+<dl class="kv"><dt>控制隔离</dt><dd>目标玩家重复同一动作时，其响应不受伙伴玩家动作变化的影响，泄露越少得分越高。</dd><dt>共享世界一致性</dt><dd>两个独立控制的视角在方块数量、材质、位置与结构上描述同一个世界状态。</dd><dt>可见性分层</dt><dd>按玩家初始时互见、单向可见、互不可见三档组织 case，用共享视觉信息的多少控制诊断难度。</dd><dt>状态持久性</dt><dd>一名玩家做出的编辑在另一名玩家稍后返回同一区域时仍然可见。</dd><dt>竞态一致性</dt><dd>两名玩家同时在同一位置放置不同材质时，两视角最终呈现同一个有效的终态。</dd><dt>Engine GT</dt><dd>由 Minecraft 引擎直接录制的真值参考，其 91.69 分的总平均标定了“真世界”应有的水平。</dd></dl>
+<h2>思考题</h2>
+<p class="qa-q">思考题 1：为什么论文要用 $S_{\mathrm{isolation}}$ 取最差情况（$\min$）而不是平均？这种设计会如何影响我们对“控制泄露”的判断？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>取最小值是因为控制隔离的本质是“有无泄露”而非“平均表现”：只要在某一个角色、某一个通道（平移或旋转）、某一种伙伴条件下出现泄露，就证明模型没有真正把两个控制流分开，而平均会把这一次泄露稀释掉。论文的隔离度量 $S_{\mathrm{isolation}}=100\min_{r,h,c}[1-\min(1,e_{r,h,c})]$ 明确对角色 $r$、通道 $h$ 与伙伴条件 $c$ 取最差情况，并辅以 cnATE 达 0.6 的一致性门槛与静态噪声基线，防止把重复生成本身的抖动误判为泄露。这种严苛设计直接体现在分数上：即使最好的 Gamma-World 也只有 48.35 分，Solaris (MP) 40.79 分，与 Engine GT 的 93.89 分相去甚远；附录图 10 的例子更直观——Bravo 没有收到任何命令，Alpha 的动作仍让 Bravo 的视角发生移动。判断是：取最小值不是苛刻，而是与“隔离”的定义相称；若改平均，泄露会被掩盖，诊断也就失去了意义。</p></div></details>
+<p class="qa-q">思考题 2：Solaris (SP) 作为单人生成变体，为什么在状态同步（8.33 分）、跨视角运动（0.00 分）与竞态一致（0.00 分）上远差于两个多人模型？这说明了多人联合建模的什么本质作用？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>因为这三项能力本质上要求跨视角的信息协调，而单人变体每次只生成一个视角，根本没有跨视角协调的机制：状态同步要求一次编辑在两视角同时出现且数量、位置、材质一致，跨视角运动要求同一物理位移在行动者自视角与观察者视角同时正确，竞态一致要求两个并发放置收敛到同一个终态——这些都不是“把两个单人视频分别生成好”能解决的。数字上，Solaris (SP) 同步 8.33 分、跨视角运动 0.00 分、竞态 0.00 分，而多人版 Solaris (MP) 分别是 32.50、75.00 与 16.67 分，Gamma-World 是 36.67、44.40 与 3.33 分；图 15 的竞态例子中 Solaris (SP) 在两视角各自放了玩家专属颜色的方块，得到两个不同的结果。判断是：多人联合生成——即按联合分布 $p_{\theta}(x_{t+1}^{A},x_{t+1}^{B}\mid x_{\leq t}^{A},x_{\leq t}^{B},a_{\leq t}^{A},a_{\leq t}^{B})$ 一次采样两个视角——是共享世界一致性的必要基础而非装饰；但多人版也只到 20.88 分，说明联合采样只是起点，真正的共享状态机制仍未建立。</p></div></details>
+<p class="qa-q">思考题 3：全部生成系统在空间推理与建筑身份保持上都得 0.00 分，但论文又提醒有些失败源于前置条件不成立——我们应如何区分“模型真的没有空间与记忆能力”和“评测的前提就没满足”？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>区分的关键是先检查前置条件是否成立，再谈高层能力：空间推理与结构一致共用同一组建筑揭示 case，要求先成功移开遮挡物、露出与 Bravo 所见相同的建筑，若揭示失败，两项同时归零；同样，身份保持要求编辑先被成功创建、相机先转得足够远让目标真正离视。论文明确指出，部分“持久失败”其实是编辑从未创建或相机没转够，目标根本没离开视野，这类 case 不能解读为遗忘。因此正确的读法是分层归因：先看导航与同步等基础分——Solaris (MP) 的旋转幅度与停止行为校准差、Gamma-World 运动幅度偏小或旋转过冲、放置常放错位置或只传到一个视角——再看高层分；三者空间推理同为 0.00 分、身份一致同为 0.00 分，固然说明空间与记忆能力确实缺失，但其中有多少是高层能力本身的失败、有多少是底层动作失败的传导，现有汇总数字无法拆开。判断是：0.00 分是真实的短板信号，但不是纯粹的高层能力测量；后续工作应报告“前置条件通过率”与“条件通过后的高层得分”两层数字，否则会把底层错误重复计为高层无能。</p></div></details>
+<h2>谱系与位置</h2>
+<p>承接上一篇 Solaris（2026，arXiv:2602.22208）：Solaris 是本系列第 17 篇精读的主角，它首次在 Minecraft 里做出多人视频世界模型，并自带一套多人生成评测；MultiWorldBench 正是站在它的肩膀上、又反过来审判它的工作——它把 Solaris (MP) 当作被测系统之一，并明确指出 Solaris 自带评测的短板：场景几何变化有限、对不同失败模式只给粗粒度汇总、评测方法覆盖面窄。分歧在于角色转换：Solaris 是“造模型”，MultiWorldBench 是“造标尺”，不提出新模型，而是以 495 例、七套件、十能力的诊断基准重新定义什么叫“多人世界模型做对了”。它同时把第 15 篇 Gamma-World（arXiv:2605.28816）拉进同一考场，让两个多人模型与单人变体 Solaris (SP) 同台对比，并用 Engine GT 与人类偏好评测双重锚定结果。在本系列的脉络里，它标志着 interactive world model 从单人预测（World Models、Genie、DIAMOND）、交互生成（MineWorld、Matrix-Game）、多人生成（Solaris、Gamma-World）走向多人评测的新阶段，也为后续所有多人世界模型提供了一把公共的尺子。</p>
+<section class="notes"><h2>我的笔记</h2><textarea id="paper-notes" placeholder="写下你的想法、疑问或灵感……"></textarea><div><button id="save-notes" type="button">保存笔记</button><span class="saved" id="notes-saved"></span></div></section>
+
+<div class="pager"><a href="solaris.html">← 上一篇：Solaris</a><a href="../papers.html">全部精读</a><span></span></div>
+<footer>Jocehi 的论文精读 · Interactive World Model 系列</footer>
+</article>
+<aside class="sidebar"><h3>全部精读</h3><ol><li><a href="multiworldbench.html" class="active"><span class="daynum">Day 18</span>MultiWorldBench: Do Independently Controlled Views Describe One Shared World? <span class="badge">最新</span></a></li><li><a href="solaris.html"><span class="daynum">Day 17</span>Multiplayer Interactive World Models with Representation Autoencoders</a></li><li><a href="matrix-game-3.html"><span class="daynum">Day 16</span>Matrix-Game 3.0: Real-Time and Streaming Interactive World Model with Long-Horizon Memory</a></li><li><a href="gamma-world.html"><span class="daynum">Day 15</span>Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players</a></li><li><a href="matrix-game-2.html"><span class="daynum">Day 14</span>Matrix-game 2.0: An open-source, real-time, and streaming interactive world model</a></li><li><a href="multigen.html"><span class="daynum">Day 13</span>MultiGen: Level-Design for Editable Multiplayer Worlds in Diffusion Game Engines</a></li><li><a href="gamengen.html"><span class="daynum">Day 12</span>Diffusion Models Are Real-Time Game Engines</a></li><li><a href="diamond.html"><span class="daynum">Day 11</span>Diffusion for World Modeling: Visual Details Matter in Atari</a></li><li><a href="genie.html"><span class="daynum">Day 10</span>Genie: Generative Interactive Environments</a></li><li><a href="gaia-1.html"><span class="daynum">Day 9</span>GAIA-1: A Generative World Model for Autonomous Driving</a></li><li><a href="tdmpc2.html"><span class="daynum">Day 8</span>TD-MPC2: Scalable, Robust World Models for Continuous Control</a></li><li><a href="dreamerv3.html"><span class="daynum">Day 7</span>Mastering Diverse Domains through World Models</a></li><li><a href="iris.html"><span class="daynum">Day 6</span>Transformers are Sample-Efficient World Models</a></li><li><a href="dreamerv2.html"><span class="daynum">Day 5</span>Mastering Atari with Discrete World Models</a></li><li><a href="muzero.html"><span class="daynum">Day 4</span>Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model</a></li><li><a href="dreamer.html"><span class="daynum">Day 3</span>Dream to Control: Learning Behaviors by Latent Imagination</a></li><li><a href="planet.html"><span class="daynum">Day 2</span>Learning Latent Dynamics for Planning from Pixels</a></li><li><a href="world-models.html"><span class="daynum">Day 1</span>World Models</a></li></ol></aside>
+</div>
+</div>
+<script>(function(){var K='jocehi-paper-notes-18';var D='jocehi-paper-done-18';var B='jocehi-paper-bookmark-18';var ta=document.getElementById('paper-notes');try{ta.value=localStorage.getItem(K)||''}catch(e){}document.getElementById('save-notes').addEventListener('click',function(){try{localStorage.setItem(K,ta.value);document.getElementById('notes-saved').textContent='已保存 ✓'}catch(e){}});var done=document.querySelector('.btn-done'),bm=document.querySelector('.btn-bookmark');function paint(){var d=false,b=false;try{d=localStorage.getItem(D)==='1';b=localStorage.getItem(B)==='1'}catch(e){}done.textContent=d?'✓ 已读完':'标记读完';done.classList.toggle('done',d);bm.textContent=b?'★ 已收藏':'☆ 收藏';bm.classList.toggle('on',b)}done.addEventListener('click',function(){try{localStorage.setItem(D,localStorage.getItem(D)==='1'?'0':'1')}catch(e){}paint()});bm.addEventListener('click',function(){try{localStorage.setItem(B,localStorage.getItem(B)==='1'?'0':'1')}catch(e){}paint()});paint();})();</script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=f223825"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
