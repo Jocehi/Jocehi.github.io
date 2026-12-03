@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 19 课 · Rainbow DQN · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+<div class="wrap">
+<h1>第 19 课 · Rainbow DQN</h1>
+<p class="meta">第 19 课 · Rainbow DQN · RL 算法每日精讲 · 2026 年 12 月 3 日 · 深度值函数 · 高级 · 约 40 分钟</p>
+<p class="meta">前置知识：DQN 全系列改进</p>
+<div class="thesis">把六项改进合而为一，学得更稳更快。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · Rainbow DQN · 40 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>Rainbow DQN 要解决的是离散动作、高维观测下的最优值函数学习问题：智能体在未知环境中与环境交互，只能看到当前状态 $s$、采取动作 $a$ 后获得奖励 $r$ 并转移到下一状态 $s'$，目标是学到能最大化长期折扣回报的最优动作价值函数 $Q^*(s,a)$，并据此得到贪心策略。经典 DQN 虽然能用深度网络拟合 $Q$，但存在高估偏差、样本利用率低、探索不足、奖励传播慢、对回报不确定性建模粗糙等问题，在 Atari 等复杂任务上训练不稳定、收敛慢。Rainbow 把此前多项改进整合到同一算法中，适用于动作离散、状态可用图像或向量表示、奖励可延迟或稀疏、需要高效利用历史数据的任务，如 Atari 游戏、棋盘类游戏、离散控制与仿真决策。输入为状态观测、离散动作集与奖励信号，输出为学到的 $Q$ 网络及其对应的贪心策略；它不直接适用于连续动作控制，这一点与 DDPG、TD3 和 SAC 不同。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>双重 $Q$ 学习解耦动作选择与价值评估：用在线网络选择 $a^*$，用目标网络评估其 $Q$ 值，从而抑制 $Q$ 的系统性高估。</li>
+<li>对决网络把 $Q(s,a)$ 分解为状态价值 $V(s)$ 与优势函数 $A(s,a)$ 之和，让网络分别学习状态好坏与动作相对优劣，提高泛化与学习效率。</li>
+<li>优先经验回放按时序差分误差 $|\delta|$ 的大小为样本赋予优先级 $p_i$，并用重要性采样权重 $w_i$ 纠正偏差，让难学样本被更频繁地复用。</li>
+<li>多步回报用 $n$ 步累积奖励 $R_t^{(n)}$ 构造目标，加快奖励向早期状态传播，在单步目标的低方差与蒙特卡洛目标的低偏差之间取得折中。</li>
+<li>分布强化学习不再只学 $Q$ 的期望，而是学习回报分布 $Z(s,a)$，用 $51$ 个原子表示其分布并做投影更新，从而保留回报的不确定性与多峰信息。</li>
+<li>噪声网络在网络权重中加入可学习的参数噪声，替代 $\epsilon$ 贪心探索，使探索强度随状态与训练进程自适应变化，并在训练后期自动减弱。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第 16 至 18 课的 DDPG、TD3、SAC 相比，Rainbow 仍属于离散动作的值函数方法，不学显式策略网络，也不适用于连续动作控制，而后三者是面向连续动作的 Actor-Critic 方法，SAC 还用熵正则鼓励探索。与原始 DQN 相比，Rainbow 同时解决 $Q$ 值高估、样本低效、探索不足、奖励传播慢与只建模期望回报的问题，在 Atari 上显著更强更稳。代价是实现复杂度与调参负担大幅上升：六种改进相互耦合，超参数、分布支撑、优先级与噪声尺度都需仔细设置，计算与内存开销更大，调试更困难，单项改进的收益也难以单独归因。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>初始化与观察</b>初始化在线网络 $Q(\cdot,\cdot;\theta)$ 与目标网络 $Q(\cdot,\cdot;\theta^-)$，令 $\theta^-=\theta$，建立容量为 $N$ 的优先回放池 $\mathcal{D}$，并观测初始状态 $s_t$。</li>
+<li><span class="chip kind-decide">决策</span><b>噪声选动作</b>每步重新采样噪声网络参数，得到含噪在线网络，再按 $a_t=\arg\max_a Q(s_t,a;\theta)$ 选择当前最优动作。</li>
+<li><span class="chip kind-act">行动</span><b>执行动作</b>在环境中执行 $a_t$，得到奖励 $r_t$、下一状态 $s_{t+1}$ 与终止标志 $d_t$，为后续构造 $n$ 步转移做准备。</li>
+<li><span class="chip kind-feedback">反馈</span><b>环境反馈存入</b>把 $n$ 步转移 $(s_t,a_t,R_t^{(n)},s_{t+n},d_{t+n})$ 存入 $\mathcal{D}$，其中 $R_t^{(n)}=\sum_{k=0}^{n-1}\gamma^k r_{t+k}$，并按 $p_t=|\delta_t|+\eta$ 赋予初始优先级。</li>
+<li><span class="chip kind-compute">计算</span><b>优先采样小批量</b>按 $P(i)=p_i^\alpha/\sum_j p_j^\alpha$ 从 $\mathcal{D}$ 中采样 $B$ 条转移，并计算重要性采样权重 $w_i=(NP(i))^{-\beta}$ 后归一化，用于纠正采样偏差。</li>
+<li><span class="chip kind-compute">计算</span><b>计算分布目标</b>用在线网络选 $a^*=\arg\max_a \sum_i z_i p_i(s_{t+n},a;\theta)$，用目标网络评估其分布，计算 $Tz_j=\text{clip}(R_t^{(n)}+\gamma^n z_j,V_{\min},V_{\max})$ 并投影得到目标概率 $m_i$。</li>
+<li><span class="chip kind-update">更新</span><b>加权更新网络</b>计算交叉熵损失 $L(\theta)=-\sum_i m_i \log p_i(s_t,a_t;\theta)$，用 $w_i$ 加权后对 $\theta$ 做梯度下降，并用新的 $|\delta_i|$ 更新各样本的优先级 $p_i$。</li>
+<li><span class="chip kind-loop">循环</span><b>更新目标与循环</b>每 $C$ 步令 $\theta^-\leftarrow\theta$ 或做软更新，检查回合是否结束；若未结束，令 $t\leftarrow t+1$ 并回到观察状态继续下一轮，否则开始新回合。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>对决网络分解</h4>
+<div>$$Q(s,a) = V(s) + A(s,a) - \frac{1}{|\mathcal{A}|} \sum_{a' \in \mathcal{A}} A(s,a')$$</div>
+<p>对决网络把 $Q(s,a)$ 拆成共有的 $V(s)$ 与相对的 $A(s,a)$ 之和，并减去 $A(s,a)$ 在全部动作上的均值以消除分解的不唯一性。这样网络可以先学会某个状态本身是好是坏，再学会各动作的相对优劣；当不同动作对结果影响很小时，共享的 $V(s)$ 能更快泛化。</p>
+<ul>
+<li>$Q(s,a)$：在状态 $s$ 采取动作 $a$ 的动作价值</li>
+<li>$V(s)$：状态 $s$ 本身的好坏，与具体动作无关</li>
+<li>$A(s,a)$：动作 $a$ 相对该状态下平均动作的优势</li>
+<li>$|\mathcal{A}|$：离散动作集合 $\mathcal{A}$ 的动作总数</li>
+<li>$a'$：求和遍历的任一候选动作</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>双重多步分布目标支撑</h4>
+<div>$$Tz_j = \text{clip}\left( R_t^{(n)} + \gamma^n z_j, V_{\min}, V_{\max} \right)$$</div>
+<p>先用在线网络选出 $a^*$，再用目标网络评估该动作的分布，得到 $Tz_j$；$R_t^{(n)}$ 把未来 $n$ 步的真实奖励直接带入目标，使奖励更快向早期状态传播。$\gamma^n z_j$ 是 $n$ 步后回报分布原子的折扣延续，$\text{clip}$ 则把目标限制在 $[V_{\min},V_{\max}]$ 内，避免超出 $51$ 个原子的支撑范围。</p>
+<ul>
+<li>$Tz_j$：第 $j$ 个原子的多步分布目标支撑点</li>
+<li>$R_t^{(n)}$：$n$ 步累积折扣奖励</li>
+<li>$\gamma$：折扣因子，衡量未来奖励相对当前奖励的重要性</li>
+<li>$n$：多步回报的步数</li>
+<li>$z_j$：第 $j$ 个原子的支撑值</li>
+<li>$V_{\min}$：价值分布支撑区间的下界</li>
+<li>$V_{\max}$：价值分布支撑区间的上界</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>分布强化学习交叉熵损失</h4>
+<div>$$L(\theta) = -\sum_{i=0}^{N_{\text{atoms}}-1} m_i \log p_i(s_t, a_t; \theta)$$</div>
+<p>分布学习不只拟合 $Q(s,a)$ 的期望，而是让预测分布 $p_i(s_t,a_t;\theta)$ 去逼近投影后的目标分布 $m_i$，交叉熵衡量两者差异。最小化 $L(\theta)$ 会同时调整分布的均值、方差与形状，从而保留回报的多峰与不确定性信息。</p>
+<ul>
+<li>$L(\theta)$：在线网络参数 $\theta$ 下的分布损失</li>
+<li>$m_i$：投影后目标分布在第 $i$ 个原子上的概率</li>
+<li>$p_i(s_t, a_t; \theta)$：在线网络预测的当前回报分布在第 $i$ 个原子上的概率</li>
+<li>$N_{\text{atoms}}$：原子总数，本课取 $51$</li>
+<li>$i$：原子编号，取值范围为 $i=0,\dots,N_{\text{atoms}}-1$</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>优先经验回放采样概率</h4>
+<div>$$P(i) = \frac{p_i^{\alpha}}{\sum_j p_j^{\alpha}}$$</div>
+<p>采样概率与优先级 $p_i$ 的 $\alpha$ 次幂成正比，$|\delta_i|$ 大的样本更常被复用，学习重点自动集中在难学转移上。仅按 $P(i)$ 采样会改变数据分布，因此训练时还需用重要性采样权重 $w_i=(NP(i))^{-\beta}$ 加权损失来纠正偏差，其中 $N$ 为回放池容量，$\beta$ 控制纠正强度。</p>
+<ul>
+<li>$P(i)$：从回放池中抽到第 $i$ 条样本的概率</li>
+<li>$p_i$：第 $i$ 条样本的优先级，取 $p_i=|\delta_i|+\eta$</li>
+<li>$\alpha$：控制优先级强弱的指数，$\alpha=0$ 时退化为均匀采样</li>
+<li>$\delta_i$：第 $i$ 条样本的时序差分误差，其绝对值越大样本越难学</li>
+<li>$\eta$：保证每条样本都有非零采样概率的小常数</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>先从最优动作价值 $Q^*(s,a)$ 的定义出发：它是在状态 $s$ 采取动作 $a$ 后，按最优策略继续行动所能获得的期望折扣回报。</p>
+</li>
+<li>
+<p>对 $Q^*(s,a)$ 应用贝尔曼最优性原理，下一状态的最优价值由下一动作的最大 $Q$ 值决定，得到单步目标的递推关系。</p>
+<div>$$Q^*(s,a) = \mathbb{E}\left[ r + \gamma \max_{a'} Q^*(s',a') \mid s,a \right]$$</div>
+</li>
+<li>
+<p>经典 $Q$ 学习用同一个网络既选 $\max_{a'}$ 的动作又评估它的价值，网络的随机高估会被 $\max$ 操作系统性放大，因此双重 $Q$ 学习把两者解耦。</p>
+</li>
+<li>
+<p>用在线网络选动作 $a^*=\arg\max_{a'} Q(s',a';\theta)$，再用目标网络评估该动作，即 $y=r+\gamma Q(s',a^*;\theta^-)$，高估的动作不再自动获得高估的评估值。</p>
+</li>
+<li>
+<p>对决网络进一步把价值拆开：状态本身的好坏由 $V(s)$ 承担，动作的相对优劣由 $A(s,a)$ 承担，减去优势均值后分解唯一，网络不必为每个动作重复学习状态价值。</p>
+</li>
+<li>
+<p>把单步奖励换成 $n$ 步累积奖励 $R_t^{(n)}=\sum_{k=0}^{n-1}\gamma^k r_{t+k}$，目标变为 $R_t^{(n)}+\gamma^n \max_{a'} Q(s_{t+n},a')$，真实奖励更快传回早期状态，同时仍保留自举带来的低方差。</p>
+</li>
+<li>
+<p>分布版本不再只预测期望，而是预测回报随机变量 $Z(s,a)$ 的分布：用 $51$ 个等距原子 $z_i$ 表示支撑点，网络输出每个原子的概率 $p_i(s,a;\theta)$，其期望 $\sum_i z_i p_i(s,a;\theta)$ 即为 $Q(s,a)$。</p>
+<div>$$Tz_j = \text{clip}\left( R_t^{(n)} + \gamma^n z_j, V_{\min}, V_{\max} \right)$$</div>
+</li>
+<li>
+<p>把每个目标支撑点 $Tz_j$ 按与相邻原子 $z_l$ 和 $z_u$ 的距离成比例地分配概率，累加得到目标分布 $m_i$，再用交叉熵 $L(\theta)=-\sum_i m_i \log p_i(s_t,a_t;\theta)$ 拉近预测分布与目标分布。</p>
+</li>
+<li>
+<p>优先回放按 $p_i=|\delta_i|+\eta$ 排序难学样本，按 $P(i)=p_i^\alpha/\sum_j p_j^\alpha$ 采样，并用 $w_i=(NP(i))^{-\beta}$ 纠偏；噪声网络则在权重中加入可学习噪声，使探索随训练自适应减弱，替代固定的 $\epsilon$ 贪心。</p>
+</li>
+<li>
+<p>数值例子：取 $\gamma=0.9$，$n=3$，奖励 $r_t=1$，$r_{t+1}=0$，$r_{t+2}=1$，则 $R_t^{(3)}=1+0.9\times 0+0.9^2\times 1=1.81$。</p>
+</li>
+<li>
+<p>若某个目标原子 $z_j=2$，则 $R_t^{(3)}+\gamma^3 z_j=1.81+0.729\times 2=3.268$，未超出 $[V_{\min},V_{\max}]=[-10,10]$，故 $Tz_j=3.268$。</p>
+</li>
+<li>
+<p>若此时 $V(s)=1.0$，某动作的优势 $A(s,a)=0.4$，而全部动作的优势均值为 $0.1$，则 $Q(s,a)=1.0+0.4-0.1=1.3$，直观展示了对决分解如何合成动作价值。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>初始化在线网络 $Q(\cdot,\cdot;\theta)$ 与目标网络 $Q(\cdot,\cdot;\theta^-)$，令 $\theta^- \leftarrow \theta$</h4>
+<div class="step"><span class="stepnum">·</span> 初始化优先经验回放池 $\mathcal{D}$，容量为 $N$</div>
+<div class="step"><span class="stepnum">·</span> 设定折扣因子 $\gamma$、多步步数 $n$、批量大小 $B$、原子数 $N_{\text{atoms}}=51$</div>
+<div class="step"><span class="stepnum">·</span> 设定价值分布支撑区间 $[V_{\min},V_{\max}]$ 与原子间距 $\Delta z=(V_{\max}-V_{\min})/(N_{\text{atoms}}-1)$</div>
+<div class="step"><span class="stepnum">·</span> 设定原子支撑点 $z_i=V_{\min}+i\Delta z$，其中 $i=0,\dots,N_{\text{atoms}}-1$</div>
+</div>
+<div class="pseudo">
+<h4>对每一回合 $e=1,2,\dots$ 执行以下步骤</h4>
+<div class="step"><span class="stepnum">·</span> 在每一步重新采样噪声网络参数，得到含噪在线网络 $Q(\cdot,\cdot;\theta,\epsilon_{\text{noise}})$</div>
+<div class="step"><span class="stepnum">·</span> 观测当前状态 $s_t$，按 $a_t=\arg\max_a Q(s_t,a;\theta)$ 选择动作</div>
+<div class="step"><span class="stepnum">·</span> 执行动作 $a_t$，观测奖励 $r_t$ 与下一状态 $s_{t+1}$，并记录终止标志 $d_t$</div>
+<div class="step"><span class="stepnum">·</span> 将 $n$ 步转移 $(s_t,a_t,R_t^{(n)},s_{t+n},d_{t+n})$ 存入 $\mathcal{D}$，其中 $R_t^{(n)}=\sum_{k=0}^{n-1}\gamma^k r_{t+k}$</div>
+<div class="step"><span class="stepnum">·</span> 为新样本设置初始优先级 $p_t=|\delta_t|+\eta$</div>
+</div>
+<div class="pseudo">
+<h4>从 $\mathcal{D}$ 按 $P(i)=p_i^\alpha/\sum_j p_j^\alpha$ 采样小批量 $B$ 条转移</h4>
+<div class="step"><span class="stepnum">·</span> 对每条样本计算重要性采样权重 $w_i=(NP(i))^{-\beta}$，并归一化 $w_i \leftarrow w_i/\max_j w_j$</div>
+</div>
+<div class="pseudo">
+<h4>用在线网络选择下一动作 $a^*=\arg\max_a \sum_i z_i p_i(s_{t+n},a;\theta)$</h4>
+<div class="step"><span class="stepnum">·</span> 用目标网络得到下一状态分布 $p_i(s_{t+n},a^*;\theta^-)$</div>
+<div class="step"><span class="stepnum">·</span> 计算多步目标支撑 $Tz_j=\text{clip}(R_t^{(n)}+\gamma^n z_j,V_{\min},V_{\max})$，其中 $j=0,\dots,N_{\text{atoms}}-1$</div>
+<div class="step"><span class="stepnum">·</span> 将每个 $Tz_j$ 按距离分配到相邻原子 $z_l$ 与 $z_u$，按 $p_j(s_{t+n},a^*;\theta^-)$ 加权累加得到目标概率 $m_l$ 与 $m_u$</div>
+<div class="step"><span class="stepnum">·</span> 若 $s_{t+n}$ 为终止状态，则目标分布退化为 $R_t^{(n)}$ 处的一点分布</div>
+</div>
+<div class="pseudo">
+<h4>计算交叉熵损失 $L(\theta)=-\sum_i m_i \log p_i(s_t,a_t;\theta)$</h4>
+<div class="step"><span class="stepnum">·</span> 用重要性采样加权损失 $\sum_i w_i L_i(\theta)$ 对 $\theta$ 做梯度下降更新</div>
+<div class="step"><span class="stepnum">·</span> 用新的时序差分误差绝对值 $|\delta_i|$ 更新样本优先级 $p_i \leftarrow |\delta_i|+\eta$</div>
+<div class="step"><span class="stepnum">·</span> 每 $C$ 步令 $\theta^- \leftarrow \theta$，或做软更新 $\theta^- \leftarrow \tau\theta+(1-\tau)\theta^-$</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77</span><code><span class="tok-kw">import</span> random, numpy <span class="tok-kw">as</span> np, torch
+<span class="tok-kw">import</span> torch.nn <span class="tok-kw">as</span> nn, torch.nn.functional <span class="tok-kw">as</span> F
+<span class="tok-kw">import</span> gymnasium <span class="tok-kw">as</span> gym
+<span class="tok-kw">from</span> collections <span class="tok-kw">import</span> deque
+<span class="tok-com"># 超参数：$51$ 个原子、$n=3$ 步回报、$\gamma=0.99$、PER 的 $\alpha,\beta$</span>
+N_ATOMS, V_MIN, V_MAX, N_STEP, GAMMA = <span class="tok-num">51</span>, -<span class="tok-num">10</span>., <span class="tok-num">10</span>., <span class="tok-num">3</span>, <span class="tok-num">0.99</span>
+ALPHA, BETA, BATCH, LR, TAU = <span class="tok-num">0.6</span>, <span class="tok-num">0.4</span>, <span class="tok-num">32</span>, <span class="tok-num">1</span>e-<span class="tok-num">3</span>, <span class="tok-num">0.005</span>
+SUPPORT = torch.<span class="tok-fn">linspace</span>(V_MIN, V_MAX, N_ATOMS)  <span class="tok-com"># 原子支撑 $z_i$，间距 $\Delta z=(V_{\max}-V_{\min})/50$</span>
+DZ = (V_MAX - V_MIN) / (N_ATOMS - <span class="tok-num">1</span>)
+<span class="tok-kw">class</span> <span class="tok-fn">NoisyLinear</span>(nn.Module):  <span class="tok-com"># 噪声层：用可学习噪声扰动权重，替代 $\epsilon$ 贪心</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, in_f, out_f):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>(); s = in_f ** -<span class="tok-num">0.5</span>
+        self.w_mu = nn.<span class="tok-fn">Parameter</span>(torch.<span class="tok-fn">empty</span>(out_f, in_f).<span class="tok-fn">uniform_</span>(-s, s)); self.w_sigma = nn.<span class="tok-fn">Parameter</span>(torch.<span class="tok-fn">full</span>((out_f, in_f), <span class="tok-num">0.5</span> * s))
+        self.b_mu = nn.<span class="tok-fn">Parameter</span>(torch.<span class="tok-fn">zeros</span>(out_f)); self.b_sigma = nn.<span class="tok-fn">Parameter</span>(torch.<span class="tok-fn">full</span>((out_f,), <span class="tok-num">0.5</span> * s))
+        self.<span class="tok-fn">register_buffer</span>(<span class="tok-str">"w_eps"</span>, torch.<span class="tok-fn">zeros</span>(out_f, in_f)); self.<span class="tok-fn">register_buffer</span>(<span class="tok-str">"b_eps"</span>, torch.<span class="tok-fn">zeros</span>(out_f))
+    <span class="tok-kw">def</span> <span class="tok-fn">reset_noise</span>(self): self.w_eps.<span class="tok-fn">normal_</span>(); self.b_eps.<span class="tok-fn">normal_</span>()  <span class="tok-com"># 每步重采样</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, x): <span class="tok-kw">return</span> F.<span class="tok-fn">linear</span>(x, self.w_mu + self.w_sigma * self.w_eps, self.b_mu + self.b_sigma * self.b_eps)
+<span class="tok-kw">class</span> <span class="tok-fn">RainbowNet</span>(nn.Module):  <span class="tok-com"># 对决分布网络：$Q(s,a)$ 由 $V(s)+A(s,a)-\bar A$ 的分布表示</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, s_dim, a_dim):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>(); self.a_dim = a_dim; self.feat = nn.<span class="tok-fn">Sequential</span>(nn.<span class="tok-fn">Linear</span>(s_dim, <span class="tok-num">128</span>), nn.<span class="tok-fn">ReLU</span>())
+        self.v = nn.<span class="tok-fn">Sequential</span>(<span class="tok-fn">NoisyLinear</span>(<span class="tok-num">128</span>, <span class="tok-num">64</span>), nn.<span class="tok-fn">ReLU</span>(), <span class="tok-fn">NoisyLinear</span>(<span class="tok-num">64</span>, N_ATOMS))
+        self.a = nn.<span class="tok-fn">Sequential</span>(<span class="tok-fn">NoisyLinear</span>(<span class="tok-num">128</span>, <span class="tok-num">64</span>), nn.<span class="tok-fn">ReLU</span>(), <span class="tok-fn">NoisyLinear</span>(<span class="tok-num">64</span>, a_dim * N_ATOMS))
+    <span class="tok-kw">def</span> <span class="tok-fn">reset_noise</span>(self):
+        <span class="tok-kw">for</span> m <span class="tok-kw">in</span> self.<span class="tok-fn">modules</span>():
+            <span class="tok-kw">if</span> <span class="tok-bi">isinstance</span>(m, NoisyLinear): m.<span class="tok-fn">reset_noise</span>()
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, x):
+        h = self.<span class="tok-fn">feat</span>(x); v = self.<span class="tok-fn">v</span>(h).<span class="tok-fn">view</span>(-<span class="tok-num">1</span>, <span class="tok-num">1</span>, N_ATOMS); a = self.<span class="tok-fn">a</span>(h).<span class="tok-fn">view</span>(-<span class="tok-num">1</span>, self.a_dim, N_ATOMS)
+        <span class="tok-kw">return</span> F.<span class="tok-fn">softmax</span>(v + a - a.<span class="tok-fn">mean</span>(<span class="tok-num">1</span>, keepdim=<span class="tok-kw">True</span>), dim=<span class="tok-num">2</span>)  <span class="tok-com"># 分布 $p_i(s,a)$</span>
+<span class="tok-kw">class</span> PER:  <span class="tok-com"># 优先经验回放：按 $|\delta|$ 采样，用 $w_i$ 纠正偏差</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, cap=<span class="tok-num">10000</span>): self.cap, self.data, self.prio, self.pos, self.size = cap, [], np.<span class="tok-fn">zeros</span>(cap), <span class="tok-num">0</span>, <span class="tok-num">0</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">add</span>(self, t):
+        p = self.prio.<span class="tok-bi">max</span>() <span class="tok-kw">if</span> self.size <span class="tok-kw">else</span> <span class="tok-num">1.0</span>  <span class="tok-com"># 新样本给最大优先级</span>
+        <span class="tok-kw">if</span> self.size &lt; self.cap: self.data.<span class="tok-fn">append</span>(t)
+        <span class="tok-kw">else</span>: self.data[self.pos] = t
+        self.prio[self.pos] = p; self.pos = (self.pos + <span class="tok-num">1</span>) % self.cap; self.size = <span class="tok-bi">min</span>(self.size + <span class="tok-num">1</span>, self.cap)
+    <span class="tok-kw">def</span> <span class="tok-fn">sample</span>(self, n):
+        p = self.prio[:self.size] ** ALPHA; prob = p / p.<span class="tok-bi">sum</span>(); idx = np.random.<span class="tok-fn">choice</span>(self.size, n, p=prob)
+        w = (self.size * prob[idx]) ** -BETA; w /= w.<span class="tok-bi">max</span>()  <span class="tok-com"># $P(i)=p_i^\alpha/\sum_j p_j^\alpha$，$w_i=(NP(i))^{-\beta}$</span>
+        <span class="tok-kw">return</span> idx, [self.data[i] <span class="tok-kw">for</span> i <span class="tok-kw">in</span> idx], torch.<span class="tok-fn">tensor</span>(w, dtype=torch.float32)
+    <span class="tok-kw">def</span> <span class="tok-fn">update</span>(self, idx, td): self.prio[idx] = np.<span class="tok-bi">abs</span>(td) + <span class="tok-num">1</span>e-<span class="tok-num">3</span>  <span class="tok-com"># $p_i \leftarrow |\delta_i|+\eta$</span>
+<span class="tok-kw">def</span> <span class="tok-fn">learn</span>(online, target, opt, buf):
+    idx, batch, w = buf.<span class="tok-fn">sample</span>(BATCH)
+    s = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>([b[<span class="tok-num">0</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> batch]), dtype=torch.float32); a = torch.<span class="tok-fn">tensor</span>([b[<span class="tok-num">1</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> batch])
+    r = torch.<span class="tok-fn">tensor</span>([b[<span class="tok-num">2</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> batch], dtype=torch.float32); ns = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>([b[<span class="tok-num">3</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> batch]), dtype=torch.float32)
+    d = torch.<span class="tok-fn">tensor</span>([b[<span class="tok-num">4</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> batch], dtype=torch.float32); online.<span class="tok-fn">reset_noise</span>(); target.<span class="tok-fn">reset_noise</span>()
+    dist = <span class="tok-fn">online</span>(s)[torch.<span class="tok-fn">arange</span>(BATCH), a]  <span class="tok-com"># 当前分布 $p_i(s_t,a_t;\theta)$</span>
+    <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():  <span class="tok-com"># 双重 $Q$：在线网选 $a^*$，目标网评估其分布</span>
+        a_star = (<span class="tok-fn">online</span>(ns) * SUPPORT).<span class="tok-bi">sum</span>(<span class="tok-num">2</span>).<span class="tok-fn">argmax</span>(<span class="tok-num">1</span>); tgt = <span class="tok-fn">target</span>(ns)[torch.<span class="tok-fn">arange</span>(BATCH), a_star]
+        tz = torch.<span class="tok-fn">clamp</span>(r[:, <span class="tok-kw">None</span>] + (<span class="tok-num">1</span> - d[:, <span class="tok-kw">None</span>]) * GAMMA ** N_STEP * SUPPORT, V_MIN, V_MAX)  <span class="tok-com"># $Tz_j$</span>
+        b = (tz - V_MIN) / DZ; lo, hi = b.<span class="tok-fn">floor</span>().<span class="tok-fn">long</span>(), b.<span class="tok-fn">ceil</span>().<span class="tok-fn">long</span>(); m = torch.<span class="tok-fn">zeros</span>(BATCH, N_ATOMS)
+        ml = tgt * (hi.<span class="tok-bi">float</span>() - b + (lo == hi).<span class="tok-bi">float</span>()); mu = tgt * (b - lo.<span class="tok-bi">float</span>())  <span class="tok-com"># 投影到相邻原子 $z_l,z_u$</span>
+        off = torch.<span class="tok-fn">arange</span>(BATCH)[:, <span class="tok-kw">None</span>] * N_ATOMS
+        m.<span class="tok-fn">view</span>(-<span class="tok-num">1</span>).<span class="tok-fn">index_add_</span>(<span class="tok-num">0</span>, (off + lo).<span class="tok-fn">view</span>(-<span class="tok-num">1</span>), ml.<span class="tok-fn">view</span>(-<span class="tok-num">1</span>)); m.<span class="tok-fn">view</span>(-<span class="tok-num">1</span>).<span class="tok-fn">index_add_</span>(<span class="tok-num">0</span>, (off + hi).<span class="tok-fn">view</span>(-<span class="tok-num">1</span>), mu.<span class="tok-fn">view</span>(-<span class="tok-num">1</span>))
+    loss = -(m * torch.<span class="tok-fn">log</span>(dist + <span class="tok-num">1</span>e-<span class="tok-num">8</span>)).<span class="tok-bi">sum</span>(<span class="tok-num">1</span>)  <span class="tok-com"># 交叉熵 $L(\theta)=-\sum_i m_i\log p_i$</span>
+    (w * loss).<span class="tok-fn">mean</span>().<span class="tok-fn">backward</span>(); opt.<span class="tok-fn">step</span>(); opt.<span class="tok-fn">zero_grad</span>()  <span class="tok-com"># $w_i$ 加权梯度更新</span>
+    buf.<span class="tok-fn">update</span>(idx, ((m * SUPPORT).<span class="tok-bi">sum</span>(<span class="tok-num">1</span>) - (dist * SUPPORT).<span class="tok-bi">sum</span>(<span class="tok-num">1</span>)).<span class="tok-fn">detach</span>().<span class="tok-fn">numpy</span>())  <span class="tok-com"># 用 $|\delta|$ 更新优先级</span>
+    <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():  <span class="tok-com"># 软更新 $\theta^- \leftarrow \tau\theta+(1-\tau)\theta^-$</span>
+        <span class="tok-kw">for</span> tp, op <span class="tok-kw">in</span> <span class="tok-bi">zip</span>(target.<span class="tok-fn">parameters</span>(), online.<span class="tok-fn">parameters</span>()): tp.<span class="tok-fn">mul_</span>(<span class="tok-num">1</span> - TAU); tp.<span class="tok-fn">add_</span>(TAU * op)
+<span class="tok-kw">def</span> <span class="tok-fn">main</span>():
+    random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>); np.random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>); torch.<span class="tok-fn">manual_seed</span>(<span class="tok-num">0</span>); env = gym.<span class="tok-fn">make</span>(<span class="tok-str">"CartPole-v1"</span>)
+    online = <span class="tok-fn">RainbowNet</span>(env.observation_space.shape[<span class="tok-num">0</span>], env.action_space.n); target = <span class="tok-fn">RainbowNet</span>(env.observation_space.shape[<span class="tok-num">0</span>], env.action_space.n)
+    target.<span class="tok-fn">load_state_dict</span>(online.<span class="tok-fn">state_dict</span>()); opt = torch.optim.<span class="tok-fn">Adam</span>(online.<span class="tok-fn">parameters</span>(), lr=LR); buf, rew = <span class="tok-fn">PER</span>(), <span class="tok-fn">deque</span>(maxlen=<span class="tok-num">100</span>)
+    <span class="tok-kw">for</span> ep <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">200</span>):
+        s, _ = env.<span class="tok-fn">reset</span>(seed=ep); done, ep_r = <span class="tok-kw">False</span>, <span class="tok-num">0</span>.; nbuf = <span class="tok-fn">deque</span>(maxlen=N_STEP)
+        <span class="tok-kw">while</span> <span class="tok-kw">not</span> done:
+            online.<span class="tok-fn">reset_noise</span>()  <span class="tok-com"># 噪声探索，无 $\epsilon$ 贪心</span>
+            <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>(): act = <span class="tok-bi">int</span>((<span class="tok-fn">online</span>(torch.<span class="tok-fn">tensor</span>(s, dtype=torch.float32).<span class="tok-fn">unsqueeze</span>(<span class="tok-num">0</span>)) * SUPPORT).<span class="tok-bi">sum</span>(<span class="tok-num">2</span>).<span class="tok-fn">argmax</span>())
+            ns, r, term, trunc, _ = env.<span class="tok-fn">step</span>(act); done = term <span class="tok-kw">or</span> trunc; ep_r += r; nbuf.<span class="tok-fn">append</span>((s, act, r, ns, done))
+            <span class="tok-kw">if</span> <span class="tok-bi">len</span>(nbuf) == N_STEP <span class="tok-kw">or</span> done:  <span class="tok-com"># 构造 $n$ 步回报 $R_t^{(n)}=\sum_{k=0}^{n-1}\gamma^k r_{t+k}$</span>
+                buf.<span class="tok-fn">add</span>((nbuf[<span class="tok-num">0</span>][<span class="tok-num">0</span>], nbuf[<span class="tok-num">0</span>][<span class="tok-num">1</span>], <span class="tok-bi">sum</span>(GAMMA ** k * t[<span class="tok-num">2</span>] <span class="tok-kw">for</span> k, t <span class="tok-kw">in</span> <span class="tok-bi">enumerate</span>(nbuf)), nbuf[-<span class="tok-num">1</span>][<span class="tok-num">3</span>], nbuf[-<span class="tok-num">1</span>][<span class="tok-num">4</span>]))
+            s = ns
+            <span class="tok-kw">if</span> buf.size &gt;= BATCH: <span class="tok-fn">learn</span>(online, target, opt, buf)
+        <span class="tok-kw">while</span> <span class="tok-bi">len</span>(nbuf) &gt; <span class="tok-num">1</span>: nbuf.<span class="tok-fn">popleft</span>(); R = <span class="tok-bi">sum</span>(GAMMA ** k * t[<span class="tok-num">2</span>] <span class="tok-kw">for</span> k, t <span class="tok-kw">in</span> <span class="tok-bi">enumerate</span>(nbuf)); buf.<span class="tok-fn">add</span>((nbuf[<span class="tok-num">0</span>][<span class="tok-num">0</span>], nbuf[<span class="tok-num">0</span>][<span class="tok-num">1</span>], R, nbuf[-<span class="tok-num">1</span>][<span class="tok-num">3</span>], nbuf[-<span class="tok-num">1</span>][<span class="tok-num">4</span>]))  <span class="tok-com"># 排空剩余 $n$ 步转移</span>
+        rew.<span class="tok-fn">append</span>(ep_r)
+        <span class="tok-kw">if</span> (ep + <span class="tok-num">1</span>) % <span class="tok-num">50</span> == <span class="tok-num">0</span>: <span class="tok-bi">print</span>(f<span class="tok-str">"回合 {ep+1}: 近100回合平均奖励 {np.mean(rew):.1f}"</span>)
+    env.<span class="tok-fn">close</span>()
+<span class="tok-kw">if</span> __name__ == <span class="tok-str">"__main__"</span>: <span class="tok-fn">main</span>()</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>超参数与原子支撑：代码先固定分布强化学习的核心设定，原子数 $N=51$，支撑范围为 $[V_{\min},V_{\max}]=[-10,10]$，相邻原子间距为 $\Delta z=(V_{\max}-V_{\min})/50$，多步步数为 $n=3$，折扣因子为 $\gamma=0.99$，优先经验回放参数为 $\alpha=0.6$ 与 $\beta=0.4$，批量大小为 $B=32$，学习率为 $10^{-3}$，软更新系数为 $\tau=0.005$。用 $\text{linspace}$ 生成的支撑 $z_i$ 把回报分布 $Z(s,a)$ 离散化为 $51$ 个固定位置上的概率 $p_i(s,a)$，后续所有目标都要先投影回这组原子上。</li>
+<li>噪声线性层：NoisyLinear 把普通线性层的权重拆为可学习的均值 $W_\mu$ 与标准差 $W_\sigma$，前向计算使用 $W_\mu+W_\sigma\epsilon_W$，偏置同理使用 $b_\mu+b_\sigma\epsilon_b$，其中 $\epsilon_W$ 与 $\epsilon_b$ 为标准正态噪声。每次重采样噪声时都会重新采样噪声，因此同一状态在不同时刻可能得到不同动作，这就替代了 $\epsilon$ 贪心探索；噪声强度由 $W_\sigma$ 与 $b_\sigma$ 自己学习，训练后期可以自动减小。</li>
+<li>对决分布网络：RainbowNet 先用一层 $128$ 维特征提取器得到共享表示 $h$，再分出价值流与优势流，价值流输出 $1$ 组共 $N=51$ 个原子的分布，优势流输出每个动作各 $N=51$ 个原子的分布。前向计算把两者按 $v+a-\bar a$ 合并后做 $\text{softmax}$，得到每个动作的分布 $p_i(s,a)$，其中 $\bar a$ 为优势在动作维度的均值，减去它是为了让 $V(s)$ 与 $A(s,a)$ 的分解可辨识。动作价值的期望可由 $Q(s,a)=\sum_i p_i(s,a)z_i$ 恢复，选动作时比较的就是这个期望。</li>
+<li>优先经验回放：PER 用环形数组保存最多 $10000$ 条经验，新样本加入时继承当前最大优先级 $p_{\max}$，避免刚存入的样本长期不被采样。采样时先按 $p_i^\alpha$ 归一化得到采样概率 $P(i)=p_i^\alpha/\sum_j p_j^\alpha$，再按 $w_i=(|\mathcal{D}|P(i))^{-\beta}$ 计算重要性采样权重并除以最大值归一化到 $1$ 以内。更新时把优先级改为 $p_i=|\delta_i|+\eta$，其中 $\eta=10^{-3}$，时序差分误差 $|\delta|$ 越大的样本越容易被再次抽中，同时 $w_i$ 会在损失中纠正这种非均匀采样带来的偏差。</li>
+<li>多步双重目标与分布投影：在 $\text{learn}$ 中先对当前状态 $s$ 取在线网络输出的分布 $p_i(s,a)$，再在无梯度分支内用在线网络选动作 $a^*=\arg\max_a \sum_i p_i(s,a)z_i$，用目标网络评估该动作的分布。目标原子先按 $Tz_j=r+(1-d)\gamma^n z_j$ 计算，其中 $d$ 为终止标志，$n=3$，再裁剪到 $[V_{\min},V_{\max}]$ 内；接着按 $b=(Tz_j-V_{\min})/\Delta z$ 找到相邻原子下标 $l=\lfloor b\rfloor$ 与 $u=\lceil b\rceil$，把目标概率按距离线性分配到 $z_l$ 与 $z_u$ 上，得到投影后的目标分布 $m$。</li>
+<li>交叉熵损失与更新：损失为投影目标 $m$ 与当前分布 $p_i(s,a)$ 之间的交叉熵 $L=-\sum_i m_i\log p_i(s,a)$，再按重要性采样权重 $w_i$ 对每条样本加权求平均；反向传播后用优化器更新在线网络，并用优先级更新函数把 $|\delta|$ 写回回放池，同时按 $\theta^-\leftarrow(1-\tau)\theta^-+\tau\theta$ 对目标网络做软更新，其中 $\theta$ 为在线网络参数，$\theta^-$ 为目标网络参数。注意 $m$ 来自无梯度分支，不参与反向传播。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>原子数 $N$</td><td>$51$</td><td>用 $51$ 个原子表示回报分布 $Z(s,a)$，原子越多分布越精细，但输出维度与投影计算量也越大；$51$ 是经典折中取值，配合支撑范围使用。</td></tr>
+<tr><td>多步回报步数 $n$</td><td>$3$</td><td>目标使用 $n$ 步累积奖励 $R_t^{(n)}$，能让奖励更快向早期状态传播；$n$ 越大偏差越小但方差越大，$n=3$ 常用于离散控制任务，代码中需用 $n$ 步后的状态 $s_{t+n}$ 与折扣 $\gamma^n$ 配对使用。</td></tr>
+<tr><td>折扣因子 $\gamma$</td><td>$0.99$</td><td>控制未来奖励的权重，$\gamma=0.99$ 对应约 $100$ 步的有效视野；$\gamma$ 过小会使智能体短视，过大则会放大 $Q$ 值的估计误差与分布支撑的溢出风险。</td></tr>
+<tr><td>优先经验回放指数 $\alpha$ 与 $\beta$</td><td>$\alpha=0.6$，$\beta=0.4$</td><td>采样概率按 $p_i^\alpha$ 计算，$\alpha=0$ 退化为均匀采样，$\alpha=1$ 为完全按优先级采样；重要性采样权重为 $w_i=(|\mathcal{D}|P(i))^{-\beta}$，$\beta$ 常从 $0.4$ 退火到 $1$，以逐步消除非均匀采样带来的偏差。</td></tr>
+<tr><td>批量大小 $B$ 与学习率 $\eta$</td><td>$B=32$，$\eta=10^{-3}$</td><td>每步用 $B=32$ 条样本估计交叉熵损失，批量过小会使分布投影的梯度噪声过大；学习率 $\eta=10^{-3}$ 配合 Adam 优化器在离散任务中较稳，学习率过大容易使 $51$ 个原子的概率分布剧烈震荡。</td></tr>
+<tr><td>目标网络软更新系数 $\tau$</td><td>$0.005$</td><td>目标网络按 $\theta^-\leftarrow(1-\tau)\theta^-+\tau\theta$ 缓慢跟踪在线网络，$\tau=0.005$ 意味着每次只更新千分之五的权重；$\tau$ 过大会使分布目标不稳定，过小则会拖慢 $Q$ 值的传播速度。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>支撑范围与奖励尺度不匹配：若真实回报超出 $[V_{\min},V_{\max}]=[-10,10]$，投影时会把所有溢出目标原子裁剪到边界，原子分布会在两端堆积，$Q(s,a)$ 的期望被系统性低估或高估。调试时先统计 $n$ 步回报 $R_t^{(n)}$ 与折扣后回报的分布，再按分位数调整 $V_{\min}$ 与 $V_{\max}$，或对奖励做缩放后再训练。</li>
+<li>忘记重采样噪声或在评估时仍保留噪声：训练时每次选动作与每次学习前都要重采样噪声，否则探索会被冻结在同一组权重扰动上；评估与测试时应固定噪声或关闭噪声层，得到确定性策略。检查方法是连续多次对同一状态 $s$ 做前向计算，若动作分布 $p_i(s,a)$ 完全不变，说明噪声没有被重采样。</li>
+<li>多步回报与单步经验混用：代码用 $\gamma^n$ 与 $n=3$ 构造目标，前提是回放池中存的是 $n$ 步累积奖励 $R_t^{(n)}$、$n$ 步后的状态 $s_{t+n}$ 与 $n$ 步内的终止标志 $d$；若误存单步奖励 $r$ 与单步下一状态，目标会系统性偏小，奖励传播也会变慢。实现 $n$ 步回放时要用长度为 $n$ 的滑动队列先累积奖励，再一次性写入回放池。</li>
+<li>投影与优先级更新写错：投影时 $l$ 与 $u$ 相等的情况要把全部概率分给同一个原子，否则目标分布 $m$ 的概率和会小于 $1$；$m$ 必须在无梯度分支内生成，且损失要用 $\log p_i(s,a)$ 而不是直接对概率做均方误差。更新优先级时不要用交叉熵损失直接代替 $|\delta|$，应按 $p_i=|\delta_i|+\eta$ 更新，并确保新样本先给最大优先级，避免冷启动样本长期不被采样。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> Rainbow DQN 将双重 $Q$ 学习、对决网络、优先经验回放、多步回报、分布强化学习与噪声网络这六种改进集成在同一个 DQN 框架中。请结合本课公式逐一说明：每种改进针对经典 DQN 的哪一个具体缺陷，它通过什么机制缓解该缺陷，以及为什么这六种改进能够相互配合而不是相互冲突？最后以一次 $n$ 步分布更新为例，简要说明它们在同一次更新中是如何协同工作的。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>Rainbow DQN 的核心定位不是提出一种全新的更新原理，而是把针对 DQN 不同短板的六种已有改进组合起来：目标构造、网络结构与数据采样三个环节各有分工，因此可以叠加使用。</p>
+<p>1. 双重 $Q$ 学习：抑制高估。经典 $Q$ 学习的目标为 $Q^*(s,a)=\mathbb{E}[r+\gamma \max_{a'} Q^*(s',a')\mid s,a]$，同一个网络既要选出使 $Q$ 最大的动作，又要评估它的价值，网络的随机高估会被 $\max$ 操作系统性放大。双重 $Q$ 学习把选择与评估解耦：先用在线网络选动作 $a^*=\arg\max_{a'} Q(s',a';\theta)$，再用目标网络评估该动作，得到目标 $y=r+\gamma Q(s',a^*;\theta^-)$。这样，一个被在线网络高估的动作不再自动得到目标网络的高估值，从而降低系统性高估。</p>
+<p>2. 对决网络：分离状态价值与动作优势。对决网络把动作价值分解为 $Q(s,a)=V(s)+A(s,a)-\bar{A}$，其中 $V(s)$ 表示状态本身的好坏，$A(s,a)$ 表示该动作相对于其他动作的优劣，$\bar{A}$ 为全部动作优势的均值，减去均值使分解唯一且可辨识。网络不必为每个动作重复学习状态价值，在很多动作效果相近的状态下泛化更好。例如当 $V(s)=1.0$，$A(s,a)=0.4$，优势均值为 $0.1$ 时，$Q(s,a)=1.0+0.4-0.1=1.3$。</p>
+<p>3. 优先经验回放：让难学样本被更多复用。均匀回放会反复采样已经学好的简单样本，浪费训练机会。优先经验回放按时序差分误差的大小赋予优先级 $p_i=|\delta_i|+\eta$，并按 $P(i)=p_i^{\alpha}/\sum_j p_j^{\alpha}$ 采样，$|\delta_i|$ 大的样本被更频繁地抽到。为了纠正这种非均匀采样带来的分布偏差，损失要乘以重要性采样权重 $w_i=(NP(i))^{-\beta}$，其中 $N$ 为经验池大小，$\alpha$ 控制优先程度，$\beta$ 控制纠偏强度。</p>
+<p>4. 多步回报：加快奖励传播。单步目标只用一步真实奖励，其余部分依赖自举，奖励要经过很多次更新才能传回早期状态；纯蒙特卡洛目标虽然无偏，但方差大。多步回报用 $n$ 步累积奖励 $R_t^{(n)}=\sum_{k=0}^{n-1}\gamma^k r_{t+k}$ 构造目标 $R_t^{(n)}+\gamma^n \max_{a'} Q(s_{t+n},a')$，在低方差与低偏差之间折中。例如取 $\gamma=0.9$，$n=3$，$r_t=1$，$r_{t+1}=0$，$r_{t+2}=1$ 时，$R_t^{(3)}=1+0.9\times 0+0.9^2\times 1=1.81$，三步真实奖励一次就传回了 $s_t$。</p>
+<p>5. 分布强化学习：学习回报分布而非仅期望。只学期望 $Q(s,a)$ 会丢掉回报的不确定性与多峰信息。分布强化学习学习回报随机变量 $Z(s,a)$ 的分布，用 $51$ 个等距原子 $z_i$ 表示支撑点，网络输出每个原子的概率 $p_i(s,a;\theta)$，期望 $\sum_i z_i p_i(s,a;\theta)$ 即为 $Q(s,a)$。目标支撑点先按 $Tz_j=\text{clip}(R_t^{(n)}+\gamma^n z_j,V_{\min},V_{\max})$ 平移并截断，再按与相邻原子的距离成比例地分配概率得到目标分布 $m_i$，损失为交叉熵 $L(\theta)=-\sum_i m_i \log p_i(s_t,a_t;\theta)$。例如取 $z_j=2$，$R_t^{(3)}=1.81$，$\gamma=0.9$，$n=3$ 时，$R_t^{(3)}+\gamma^3 z_j=1.81+0.729\times 2=3.268$，未超出 $[-10,10]$，故 $Tz_j=3.268$。</p>
+<p>6. 噪声网络：自适应探索。固定的 $\epsilon$ 贪心探索强度与状态无关，也不会随训练自动减弱。噪声网络在权重中加入可学习的参数噪声，相当于用带噪声的权重代替确定性权重进行前向计算，探索由网络自身的状态表示驱动，并在训练中通过学习使噪声的影响自动调整，通常在后期减弱，从而替代 $\epsilon$ 贪心。</p>
+<p>为什么可以配合：六种改进作用于不同环节，互不争夺同一处修改。双重 $Q$ 学习、多步回报与分布强化学习共同决定目标的构造方式：多步回报决定用多少步真实奖励，分布强化学习决定目标是分布而非标量，双重 $Q$ 学习决定用哪个网络选动作；对决网络与噪声网络共同决定网络结构：前者决定 $Q(s,a)$ 如何由 $V(s)$ 与 $A(s,a)$ 合成，后者决定权重是否带噪声；优先经验回放决定数据如何采样，并用 $w_i$ 把采样偏差纠正回来。因此它们不是在同一个公式里互相抵消，而是分别修正目标、结构与数据三个维度的缺陷。</p>
+<p>一次协同更新的例子：先按 $P(i)$ 从经验池中抽出一个批次，并得到对应的 $w_i$；对其中每条 $n$ 步转移计算 $R_t^{(n)}$；用在线网络选 $a^*$，用目标网络得到该动作的分布，再按 $Tz_j$ 投影得到目标分布 $m_i$；网络本身是对决结构加噪声层，输出分布 $p_i(s_t,a_t;\theta)$；最后用 $w_i$ 加权的交叉熵 $L(\theta)$ 更新参数，并在下一步前重采样噪声。于是高估被抑制、奖励传播更快、分布信息被保留、难学样本被重点学习、探索自适应，整体效果通常优于任一单项改进。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 设 Rainbow DQN 的原子支撑为 $V_{\min}=-10$，$V_{\max}=10$，原子数 $N=51$，原子间距 $\Delta z=0.4$，折扣因子 $\gamma=0.5$，多步步数 $n=3$，优先经验回放参数 $\alpha=0.6$，$\beta=0.4$，$\eta=0.01$，经验池大小 $M=1000$。某条 $n$ 步转移的奖励为 $r_t=2$，$r_{t+1}=4$，$r_{t+2}=0$；在 $s_{t+3}$ 处，在线网络的 $Q$ 值为 $Q(s_{t+3},a_1;\theta)=0.5$，$Q(s_{t+3},a_2;\theta)=1.1$，$Q(s_{t+3},a_3;\theta)=0.6$；目标网络在最优动作上的分布仅在 $z_j=4$ 与 $z_j=-4$ 处非零，概率分别为 $0.6$ 与 $0.4$。在 $s_t$ 处，$V(s_t)=3.0$，$A(s_t,a_t)=1.0$，全部动作的优势均值 $\bar A=0.14$；在线网络对 $(s_t,a_t)$ 的预测分布仅在 $z_{33}=3.2$，$z_{34}=3.6$，$z_{36}=4.4$，$z_{37}=4.8$ 处非零，概率分别为 $0.35$，$0.25$，$0.20$，$0.20$，其余原子概率为 $0$。本题不展开噪声网络的随机采样，假定上述预测分布已是重采样噪声后的结果；经验池中其余样本的 $p_j^\alpha$ 之和为 $3.918$。试依次完成以下计算：(1)计算 $n$ 步累积奖励 $R_t^{(n)}$ 与 $\gamma^n$；(2)用双重 $Q$ 学习选出 $a^*$，并由目标分布求 $Q(s_{t+3},a^*;\theta^-)$ 与标量 $n$ 步目标 $y$；(3)用对决网络公式计算 $Q(s_t,a_t)$，并用分布期望验证；(4)对每个目标原子 $z_j$ 计算 $Tz_j$，$b_j$，$l_j$，$u_j$，并分配概率得到非零的目标分布 $m_i$；(5)计算交叉熵损失 $L(\theta)$，取自然对数；(6)计算时序差分误差 $\delta$，优先级 $p_k$，采样概率 $P(k)$，重要性采样权重 $w_k$ 及加权损失 $w_k L(\theta)$，其中 $k$ 为该样本的下标。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>先记原子支撑 $z_i=-10+0.4i$，其中 $0\le i\le50$，故 $\Delta z=(10-(-10))/50=0.4$，且 $z_{33}=3.2$，$z_{34}=3.6$，$z_{36}=4.4$，$z_{37}=4.8$。</p>
+<p>(1) $n$ 步累积奖励为 $R_t^{(3)}=\sum_{k=0}^{2}\gamma^k r_{t+k}=r_t+\gamma r_{t+1}+\gamma^2 r_{t+2}=2+0.5\times4+0.5^2\times0=2+2.0+0=4.0$；$\gamma^n=\gamma^3=0.5^3=0.125$。</p>
+<p>(2) 在线网络在 $s_{t+3}$ 处的最大 $Q$ 值为 $1.1$，对应 $a_2$，故 $a^*=a_2$。目标网络对 $a^*$ 的分布期望为 $Q(s_{t+3},a^*;\theta^-)=\sum_j z_j p_j^{-}=0.6\times4+0.4\times(-4)=2.4-1.6=0.8$。标量 $n$ 步目标为 $y=R_t^{(3)}+\gamma^n Q(s_{t+3},a^*;\theta^-)=4.0+0.125\times0.8=4.0+0.1=4.1$。这里动作由在线网络选、价值由目标网络评，正是双重 $Q$ 学习的解耦。</p>
+<p>(3) 对决分解为 $Q(s_t,a_t)=V(s_t)+A(s_t,a_t)-\bar A=3.0+1.0-0.14=3.86$。分布期望验证为 $\sum_i z_i p_i(s_t,a_t;\theta)=0.35\times3.2+0.25\times3.6+0.20\times4.4+0.20\times4.8=1.12+0.90+0.88+0.96=3.86$，与对决结果一致，说明 $Q(s_t,a_t)$ 既是对决合成值，也是预测分布的期望。</p>
+<p>(4) 投影公式为 $Tz_j=\mathrm{clip}(R_t^{(3)}+\gamma^3 z_j,V_{\min},V_{\max})$，$b_j=(Tz_j-V_{\min})/\Delta z$，$l_j$ 为 $b_j$ 向下取整，$u_j$ 为 $b_j$ 向上取整，概率按 $u_j-b_j$ 分给 $l_j$、按 $b_j-l_j$ 分给 $u_j$。对 $z_j=4$，$p_j^{-}=0.6$：$Tz_j=\mathrm{clip}(4.0+0.125\times4,-10,10)=4.5$；$b_j=(4.5-(-10))/0.4=14.5/0.4=36.25$；$l_j=36$，$u_j=37$；$m_{36}+=0.6\times(37-36.25)=0.6\times0.75=0.45$，$m_{37}+=0.6\times(36.25-36)=0.6\times0.25=0.15$。对 $z_j=-4$，$p_j^{-}=0.4$：$Tz_j=\mathrm{clip}(4.0+0.125\times(-4),-10,10)=3.5$；$b_j=(3.5-(-10))/0.4=13.5/0.4=33.75$；$l_j=33$，$u_j=34$；$m_{33}+=0.4\times(34-33.75)=0.4\times0.25=0.10$，$m_{34}+=0.4\times(33.75-33)=0.4\times0.75=0.30$。其余 $m_i=0$，且 $m_{33}+m_{34}+m_{36}+m_{37}=0.10+0.30+0.45+0.15=1.00$，目标分布总概率守恒。</p>
+<p>(5) 交叉熵损失为 $L(\theta)=-\sum_i m_i\log p_i(s_t,a_t;\theta)$。自然对数近似为 $\log 0.35\approx-1.050$，$\log 0.25\approx-1.386$，$\log 0.20\approx-1.609$。逐项为 $0.10\times\log 0.35\approx-0.105$，$0.30\times\log 0.25\approx-0.416$，$0.45\times\log 0.20\approx-0.724$，$0.15\times\log 0.20\approx-0.241$。故 $L(\theta)\approx-(-0.105-0.416-0.724-0.241)=1.487\approx1.49$。</p>
+<p>(6) 时序差分误差为 $\delta=y-Q(s_t,a_t)=4.1-3.86=0.24$，$|\delta|=0.24$。优先级为 $p_k=|\delta|+\eta=0.24+0.01=0.25$，$p_k^\alpha=0.25^{0.6}=\exp(0.6\log 0.25)=\exp(-0.832)\approx0.435$。分母为 $\sum_j p_j^\alpha=3.918+0.435=4.353$，故采样概率为 $P(k)=0.435/4.353\approx0.100$。重要性采样权重为 $w_k=(M P(k))^{-\beta}=(1000\times0.100)^{-0.4}=100^{-0.4}=10^{-0.8}\approx0.158$。加权损失为 $w_k L(\theta)\approx0.158\times1.487\approx0.235$。</p>
+<p>综上，$R_t^{(3)}=4.0$，$a^*=a_2$，$y=4.1$，$Q(s_t,a_t)=3.86$，非零目标分布为 $m_{33}=0.10$，$m_{34}=0.30$，$m_{36}=0.45$，$m_{37}=0.15$，$L(\theta)\approx1.49$，$P(k)\approx0.10$，$w_k\approx0.158$，加权损失约为 $0.235$。这一次更新同时用到了多步回报、双重 $Q$ 学习、对决网络、分布投影与优先经验回放，噪声网络则通过已重采样的预测分布参与其中。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题：把噪声网络换成 $\epsilon$-贪心，做一次探索机制消融实验</p>
+<p class="qa-q">背景：本课给出的 <code>RainbowNet</code> 在价值流与优势流中都使用 <code>NoisyLinear</code>，探索完全由权重中的可学习参数噪声承担，原代码没有 $\epsilon$-贪心；训练时每步调用 <code>reset_noise()</code> 重采样噪声。<code>RainbowNet.forward</code> 返回的是分布 $p_i(s,a)$，动作价值由其期望 $Q(s,a)=\sum_i z_i p_i(s,a)$ 得到。</p>
+<p class="qa-q">任务：
+1. 只改动探索机制，不改动其余 $5$ 种改进。将 <code>RainbowNet.__init__</code> 中价值流与优势流的 $4$ 个 <code>NoisyLinear</code> 改为普通 <code>nn.Linear</code>，并说明 <code>NoisyLinear</code> 类与 <code>reset_noise()</code> 应如何处理。
+2. 补充一个 $\epsilon$-贪心动作选择函数：以概率 $\epsilon$ 随机选动作，以概率 $1-\epsilon$ 选择 $Q(s,a)$ 最大的动作。
+3. 在训练循环中停用每步 <code>reset_noise()</code>，改为按回合衰减 $\epsilon$，例如从 $\epsilon=1.0$ 衰减到 $\epsilon=0.05$；其余超参数保持不变，即 $N=51$，$V_{\min}=-10$，$V_{\max}=10$，$n=3$，$\gamma=0.99$，$\alpha=0.6$，$\beta=0.4$，批量大小为 $32$，学习率为 $10^{-3}$。
+4. 在同一环境、同一随机种子下，分别运行改造前（噪声网络版）与改造后（$\epsilon$-贪心版）各 $300$ 个回合，建议先用 <code>CartPole-v1</code> 验证流程，再用 <code>LunarLander-v2</code> 看差异；每 $20$ 个回合记录一次平均回报，并记录后期曲线的波动情况。
+5. 对比两条学习曲线并解释：哪一版前期上升更快、后期更平稳、最终平均回报更高？如果只删掉 <code>NoisyLinear</code> 而不补充 $\epsilon$-贪心，会出现什么现象？为什么噪声网络的探索强度在训练后期会自动减弱，而 $\epsilon$-贪心做不到同样的自适应？</p>
+<p class="qa-q">要求：回答时写清改了哪几行、改成什么代码，并给出预期现象与判断依据。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>**结论先行：** 噪声网络不是随机动作噪声，而是参数空间中与状态有关的、可学习的探索；把它换成 $\epsilon$-贪心后，探索变成与状态无关的均匀随机动作，学习通常变慢、后期更抖、平台期更低。下面只改探索这一处，其余 $5$ 种改进全部保持不变，才能把曲线差异归因于探索机制。</p>
+<p>### 1. 改哪几行：<code>RainbowNet.__init__</code> 中的 $4$ 个 <code>NoisyLinear</code></p>
+<p>原代码（价值流与优势流各 $2$ 个）：
+</p>
+<pre class="code"><code>self.v = nn.Sequential(NoisyLinear(128, 64), nn.ReLU(), NoisyLinear(64, N_ATOMS))
+self.a = nn.Sequential(NoisyLinear(128, 64), nn.ReLU(), NoisyLinear(64, a_dim * N_ATOMS))</code></pre>
+<p>改成：
+</p>
+<pre class="code"><code>self.v = nn.Sequential(nn.Linear(128, 64), nn.ReLU(), nn.Linear(64, N_ATOMS))
+self.a = nn.Sequential(nn.Linear(128, 64), nn.ReLU(), nn.Linear(64, a_dim * N_ATOMS))</code></pre>
+<p>只改这 $2$ 行。<code>forward</code> 不用改，因为 <code>nn.Linear</code> 与 <code>NoisyLinear</code> 的输入输出形状相同，对决聚合 $v+a-\bar{A}$ 与分布输出 $p_i(s,a)$ 的形式都不变。<code>NoisyLinear</code> 类可以保留但不再被引用，也可以整段删除；<code>RainbowNet.reset_noise()</code> 在替换后会变成空操作，建议一并删除或不再调用，避免误以为还在探索。</p>
+<p>### 2. 补充 $\epsilon$-贪心动作选择</p>
+<p>在 <code>RainbowNet</code> 中增加一个方法，或在训练循环外写一个同等功能的函数：</p>
+<pre class="code"><code>def act(self, state, epsilon):
+    if random.random() &lt; epsilon:
+        return random.randrange(self.a_dim)
+    with torch.no_grad():
+        probs = self.forward(torch.as_tensor(state, dtype=torch.float32).unsqueeze(0))
+        q = (probs * SUPPORT).sum(dim=2)
+        return int(q.argmax(dim=1).item())</code></pre>
+<p>关键点：不能直接对 $p_i(s,a)$ 取最大值选动作，必须先算期望 $Q(s,a)=\sum_i z_i p_i(s,a)$ 再取 $\arg\max_a Q(s,a)$，否则选的是某个原子概率最大的动作，而不是期望回报最大的动作。训练时用这个 <code>act</code> 代替原来直接对分布期望取 $\arg\max$ 的贪心选择。</p>
+<p>### 3. 训练循环：停用 <code>reset_noise()</code>，改为按回合衰减 $\epsilon$</p>
+<p>删去每步的 <code>net.reset_noise()</code>，改为每回合更新一次 $\epsilon$。取 $\epsilon_{\min}=0.05$，$\epsilon_{\max}=1.0$，$\tau=200$，则第 $e$ 个回合的 $\epsilon$ 为 $\epsilon_e=\epsilon_{\min}+(\epsilon_{\max}-\epsilon_{\min})\exp(-e/\tau)$，对应代码为：</p>
+<pre class="code"><code>EPS_START, EPS_END, EPS_DECAY = 1.0, 0.05, 200
+epsilon = EPS_END + (EPS_START - EPS_END) * math.exp(-episode / EPS_DECAY)
+action = net.act(state, epsilon)
+# 不再调用 net.reset_noise()</code></pre>
+<p>### 4. 保持不变的单一变量对照</p>
+<p>不要顺手改 $N$、$n$、$\alpha$、$\beta$、$\gamma$、学习率、批量大小或优先回放权重 $w_i$ 的计算，否则就不是单一变量消融。两版使用同一环境、同一随机种子、同一 $N=51$、$n=3$、$\gamma=0.99$ 的设置，各跑 $300$ 个回合，每 $20$ 个回合记录一次平均回报。</p>
+<p>### 5. 预期现象</p>
+<p>- **前期（约前 $50$ 个回合）：** 噪声版的探索是在参数空间中产生的、与状态有关的扰动，同一状态下探索方向相对连贯；$\epsilon$-贪心版则以概率 $\epsilon$ 做与状态无关的均匀随机动作，很多随机动作是明显无意义的，因此在 <code>LunarLander-v2</code> 上噪声版的平均回报通常上升更快，$\epsilon$-贪心版需要更多回合才能达到同一回报水平。
+- **中期：** 随着 $Q(s,a)$ 估计变准，噪声网络的可学习噪声尺度 $\sigma$ 会被梯度压小，探索自动收敛；$\epsilon$-贪心版只要 $\epsilon$ 还没有衰减到很小，就会持续注入固定比例的随机动作，学习曲线会出现更多锯齿，同一窗口内的回报方差更大。
+- **后期（$\epsilon$ 已接近 $0.05$ 之后）：** 噪声版几乎只在不确定性仍大的状态附近探索，曲线更平稳，最终平均回报通常更高；在 <code>LunarLander-v2</code> 上常见的是噪声版先稳定在 $200$ 分以上，而衰减终点为 $\epsilon=0.05$ 的版本会因后期仍有约 $5\%$ 的随机动作而平台期平均回报低约 $10$ 分到 $20$ 分、波动更大。如果用固定 $\epsilon=0.1$ 而不衰减，这种差距会更明显。
+- **诊断量：** 可以打印噪声版 $\overline{|w_\sigma|}$，它应随训练下降；$\epsilon$-贪心版则可直接统计随机动作占比，它应约等于当前的 $\epsilon$，后期仍接近 $0.05$，不会自动降到 $0$。
+- **环境差异：** <code>CartPole-v1</code> 任务简单、奖励稠密，两版都可能在 $100$ 个回合内学会，差异主要体现在后期波动而非能否学会；<code>LunarLander-v2</code> 奖励更稀疏、着陆动作更精细，差异会被放大，这正是建议用后者做主实验的原因。</p>
+<p>### 6. 对照：如果只删 <code>NoisyLinear</code> 而不补 $\epsilon$-贪心</p>
+<p>智能体几乎变成纯贪心策略：初始 $Q(s,a)$ 的随机偏好会被不断自我强化，动作分布很快坍缩到个别动作上，探索基本消失，回报长期停留在低位甚至不上升。这正好说明，噪声网络是本课代码中唯一的探索来源，删掉它必须用另一种探索机制补偿。</p>
+<p>### 7. 常见错误与检查</p>
+<p>- 忘记按分布期望算 $Q(s,a)$，直接对 $p_i(s,a)$ 取最大值选动作，会导致动作选择与学到的 $Q$ 不一致。
+- $\epsilon$ 衰减太快，例如 $20$ 个回合内就降到 $0.05$，会过早利用、陷入局部最优；衰减太慢则后期随机动作太多、平台期偏低。先固定 $\epsilon_{\min}=0.05$、$\tau=200$ 再调。
+- 两版使用不同随机种子或不同超参数，会把种子噪声误读为探索机制的差异；必须固定种子、只改探索。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Hessel et al. 2018, Rainbow: Combining Improvements in Deep Reinforcement Learning, arXiv:1710.02298</li>
+<li>Bellemare et al. 2017, A Distributional Perspective on Reinforcement Learning, arXiv:1707.06887</li>
+<li>Mnih et al. 2015, Human-level Control Through Deep Reinforcement Learning, Nature 518, 529-533</li>
+<li>Sutton &amp; Barto 2018, Reinforcement Learning: An Introduction, 第 6 章、第 10 章</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-18.html">← 上一课：SAC 软 Actor-Critic</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 20 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=f223825"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
