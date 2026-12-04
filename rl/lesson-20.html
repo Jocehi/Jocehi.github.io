@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 20 课 · HER 事后经验回放 · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+<div class="wrap">
+<h1>第 20 课 · HER 事后经验回放</h1>
+<p class="meta">第 20 课 · HER 事后经验回放 · RL 算法每日精讲 · 2026 年 12 月 4 日 · 技巧与扩展 · 进阶 · 约 30 分钟</p>
+<p class="meta">前置知识：DQN / DDPG、稀疏奖励问题</p>
+<div class="thesis">把失败轨迹按实际到达状态重标目标，变废为宝。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · HER 事后经验回放 · 30 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>考虑多目标强化学习问题：智能体在每一幕开始时获得一个期望目标 $g$，例如机械臂要把物体推到或搬到指定位置，只有当最终状态或某一时刻的状态足够接近 $g$ 时才获得奖励，否则奖励为 $0$。这是一种典型的稀疏奖励任务：随机探索几乎永远拿不到正奖励，$Q$ 值和策略梯度几乎没有学习信号，DQN 与 DDPG 等算法会长时间停滞。HER 适用的场景是目标可以从状态中读出或派生，例如目标是物体的位置、姿态或某个状态分量，且奖励函数 $r(s,a,g)$ 已知或可以事后重新计算。输入包括当前状态 $s$、动作 $a$、期望目标 $g$、下一状态 $s'$ 以及环境给出的奖励 $r$；输出是目标条件策略 $\pi(a|s,g)$ 与目标条件价值函数 $Q(s,a,g)$，要求策略在给定任意合理目标 $g$ 时都能尽量达到该目标。HER 本身不改变底层算法，而是作为经验回放的扩展，与 DDPG、TD3、SAC 等连续控制算法结合使用。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>把每条轨迹的期望目标 $g$ 看作可替换的变量：即使智能体没有达到 $g$，它也一定达到了轨迹中实际出现过的某个状态，因此可以把该状态对应的目标当作事后目标来重新解释这条轨迹。</li>
+<li>引入状态到目标的映射 $m(s)$，把某一时刻的实际状态 $s_t$ 映射为事后目标 $g'=m(s_t)$，并用已知的奖励函数 $r(s,a,g')$ 重新计算每一步的奖励 $r'$，从而把失败经验转化为针对 $g'$ 的成功经验。</li>
+<li>把原始经验 $(s,a,r,s',g)$ 与重标后的经验 $(s,a,r',s',g')$ 一起存入经验回放池，再用 DDPG、TD3 或 SAC 等离线算法按通常方式采样训练目标条件策略 $\pi(a|s,g)$ 与价值函数 $Q(s,a,g)$。</li>
+<li>常用的重标策略包括最终状态策略、未来状态策略与随机状态策略：最终策略只用轨迹末尾状态，未来策略从当前时刻之后的状态中采样 $k$ 个目标，随机策略从整条轨迹中采样目标，不同策略在学习信号密度与偏差之间做权衡。</li>
+<li>HER 的关键前提是奖励可以事后重算且目标可从状态派生；它不改变探索方式本身，只是让每一次探索都更有教学意义，因此常与好奇心探索、多目标训练等方法互补，而不是互相替代。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第17课 TD3、第18课 SAC 和第19课 Rainbow 相比，HER 解决的是另一维度的难题。TD3 通过双 $Q$ 网络与延迟更新抑制 $Q$ 值高估，SAC 通过最大熵目标兼顾探索与稳定性，Rainbow 通过多种改进提升 DQN 在离散动作上的样本效率，但它们都默认奖励信号足够密集，面对只有成功才给奖励的稀疏任务仍会长期得不到有效梯度。HER 不改进价值估计或探索目标本身，而是把失败轨迹按实际到达状态重标为成功经验，人为制造密集的学习信号，因此可以与 TD3、SAC 或 DDPG 叠加使用。代价是它要求目标可从状态派生且奖励函数 $r(s,a,g)$ 可以事后重算，不适用于奖励未知或目标无法定义的问题；同时重标经验改变了原始数据分布，若重标比例过高或目标采样不当，可能引入偏差并让策略偏向容易达到的目标。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>观察状态与目标</b>每幕开始采样期望目标 $g$，观测初始状态 $s_0$；此后每步把当前状态 $s_t$ 与 $g$ 一起作为策略输入。</li>
+<li><span class="chip kind-decide">决策</span><b>依策略选动作</b>由目标条件策略 $\pi(a|s_t,g)$ 输出动作 $a_t$，必要时加探索噪声；该动作以 $s_t$ 与 $g$ 为条件。</li>
+<li><span class="chip kind-act">行动</span><b>执行动作</b>在环境中执行 $a_t$，得到下一状态 $s_{t+1}$，并把 $(s_t,a_t,s_{t+1})$ 暂存为本幕轨迹的一部分。</li>
+<li><span class="chip kind-feedback">反馈</span><b>环境给奖励</b>环境按原始目标 $g$ 用奖励函数 $r(s_t,a_t,g)$ 计算奖励 $r_t$；稀疏任务中多数 $r_t$ 为 $0$，只有接近 $g$ 时才为 $1$。</li>
+<li><span class="chip kind-compute">计算</span><b>事后重标经验</b>从同一轨迹 $t$ 之后采样未来状态 $s_{t'}$，其中 $t'&gt;t$，令 $g'=m(s_{t'})$，重算 $r'=r(s_t,a_t,g')$，得到重标经验 $(s_t,a_t,r',s_{t+1},g')$。</li>
+<li><span class="chip kind-update">更新</span><b>采样训练更新</b>把原始经验与重标经验一起存入 $\mathcal{D}$，从中采样一批 $(s,a,r,s',g)$，用 DDPG 或 TD3 的规则更新 $Q(s,a,g)$ 与 $\pi(a|s,g)$，并软更新目标网络 $\pi'$ 与 $Q'$。</li>
+<li><span class="chip kind-loop">循环</span><b>循环下一幕</b>重复执行上述过程直到 $t=T-1$ 结束本幕，再采样新目标 $g$ 开始下一幕，直到策略在多个 $g$ 上都能稳定达标为止。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>稀疏奖励函数</h4>
+<div>$$r(s,a,g) = \mathbb{1}\left[\|m(s')-g\|_2 \le \epsilon\right]$$</div>
+<p>只有当下一状态派生的目标 $m(s')$ 与期望目标 $g$ 的距离不超过 $\epsilon$ 时，奖励 $r(s,a,g)$ 才为 $1$，否则为 $0$。这种定义让随机探索几乎得不到正信号，正是 HER 要解决的稀疏奖励问题。</p>
+<ul>
+<li>$r(s,a,g)$：给定目标时的即时奖励</li>
+<li>$s'$：执行动作后的下一状态</li>
+<li>$g$：本幕期望达到的目标</li>
+<li>$m(s')$：从下一状态中读出的实际目标</li>
+<li>$\epsilon$：判定达到目标的容忍距离阈值</li>
+<li>$\mathbb{1}[\cdot]$：条件成立时取 $1$、否则取 $0$ 的指示函数</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>事后目标重标</h4>
+<div>$$g' = m(s_{t'})$$</div>
+<p>即使智能体没有达到原始目标 $g$，它在时刻 $t'$ 一定达到了状态 $s_{t'}$，因此把 $m(s_{t'})$ 当作事后目标 $g'$ 是合理的。这一替换把一条失败轨迹重新解释为针对 $g'$ 的成功轨迹，从而为学习提供正信号。</p>
+<ul>
+<li>$g'$：由未来状态派生的事后目标</li>
+<li>$m(\cdot)$：把状态映射为目标的函数</li>
+<li>$s_{t'}$：从同一轨迹中采样的未来状态</li>
+<li>$t'$：未来状态所在的时刻，满足 $t'&gt;t$</li>
+<li>$t$：当前经验所在的时刻</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>事后奖励重算</h4>
+<div>$$r' = r(s_t, a_t, g')$$</div>
+<p>把原始动作 $a_t$ 与状态 $s_t$ 保持不变，只把目标换成 $g'$，再用已知的奖励函数重新计算奖励 $r'$。若 $s_t$ 的下一状态已接近 $g'$，则 $r'$ 为 $1$，于是重标经验就成为一条可用的成功经验。</p>
+<ul>
+<li>$r'$：针对事后目标重算后的奖励</li>
+<li>$r(\cdot)$：已知的、可事后调用的奖励函数</li>
+<li>$s_t$：当前时刻的状态</li>
+<li>$a_t$：当前时刻执行的动作</li>
+<li>$g'$：由未来状态派生的事后目标</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>目标条件价值更新</h4>
+<div>$$Q(s,a,g) \leftarrow Q(s,a,g) + \alpha\big[r + \gamma Q'(s',\pi'(s',g),g) - Q(s,a,g)\big]$$</div>
+<p>这是把 DDPG 的确定性策略更新推广到目标条件情形：用 $r$ 加上折扣后的目标网络价值 $Q'(s',\pi'(s',g),g)$ 作为 TD 目标，修正当前的 $Q(s,a,g)$。由于回放池中混有大量重标成功经验，$Q(s,a,g)$ 能从原本全是 $0$ 奖励的轨迹中也学到有意义的价值信号。</p>
+<ul>
+<li>$Q(s,a,g)$：在目标 $g$ 下，状态 $s$ 执行动作 $a$ 的价值估计</li>
+<li>$\alpha$：更新步长，即学习率</li>
+<li>$r$：本步获得的奖励，可为原始奖励或重标奖励</li>
+<li>$\gamma$：对未来奖励的折扣因子</li>
+<li>$Q'$：目标价值网络给出的下一状态价值</li>
+<li>$\pi'$：目标策略网络给出的下一动作</li>
+<li>$s'$：执行动作后的下一状态</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步：从多目标任务的定义出发，智能体每幕的目标 $g$ 是给定的，策略与价值都以 $g$ 为条件，分别记为 $\pi(a|s,g)$ 与 $Q(s,a,g)$。</p>
+</li>
+<li>
+<p>第二步：稀疏奖励只在接近目标时才给正信号，其余时刻几乎没有学习信号，因此随机探索得到的轨迹大多是失败经验。</p>
+<div>$$r(s,a,g)=\mathbb{1}\left[\|m(s')-g\|_2\le\epsilon\right]$$</div>
+</li>
+<li>
+<p>第三步：HER 的关键观察是，失败轨迹并非一无是处，智能体在轨迹中实际到达过的每个状态，都可以被看作它成功到达过的某个目标。</p>
+</li>
+<li>
+<p>第四步：取轨迹中当前时刻 $t$ 之后的一个未来状态 $s_{t'}$，用映射 $m(\cdot)$ 把它变成事后目标，并保持 $s_t$ 与 $a_t$ 不变。</p>
+<div>$$g'=m(s_{t'})$$</div>
+</li>
+<li>
+<p>第五步：用同一奖励函数对新目标重算奖励，得到重标经验 $(s_t,a_t,r',s_{t+1},g')$，其中 $r'$ 由下式给出。</p>
+<div>$$r'=r(s_t,a_t,g')$$</div>
+</li>
+<li>
+<p>第六步：把原始经验与重标经验一起放入回放池 $\mathcal{D}$，再按 DDPG 或 TD3 的方式采样并更新目标条件价值与策略，更新使用 TD 目标。</p>
+<div>$$Q(s,a,g)\leftarrow Q(s,a,g)+\alpha\big[r+\gamma Q'(s',\pi'(s',g),g)-Q(s,a,g)\big]$$</div>
+</li>
+<li>
+<p>第七步：小数值例子，设一维推物任务的位置依次为 $s_0=0.0$、$s_1=0.2$、$s_2=0.4$、$s_3=0.6$，原始目标为 $g=1.0$，阈值为 $\epsilon=0.05$，则整条轨迹与 $g$ 的最近距离为 $0.4$，所有奖励 $r$ 均为 $0$。</p>
+</li>
+<li>
+<p>第八步：取 $t=2$ 的经验与未来状态 $s_3=0.6$，则事后目标为 $g'=m(s_3)=0.6$，其下一状态 $s_3$ 与 $g'$ 的距离为 $0$，重算奖励为 $r'=1$，失败经验因此转化为成功经验。</p>
+</li>
+<li>
+<p>第九步：用该重标经验更新价值，例如当前 $Q(s_2,a_2,g')=0.0$，学习率 $\alpha=0.1$，折扣 $\gamma=0.9$，且目标网络价值 $Q'(s_3,\pi'(s_3,g'),g')=0.0$，则 TD 目标为 $1.0$，更新后 $Q(s_2,a_2,g')=0.1$，策略从而获得指向 $g'$ 的学习信号。</p>
+</li>
+<li>
+<p>第十步：重复上述重标与更新，智能体在不同 $g'$ 上积累成功经验后，学到的 $Q(s,a,g)$ 与 $\pi(a|s,g)$ 便能泛化到新的 $g$，这正是 HER 把稀疏奖励变稠密的本质。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>初始化目标条件策略 $\pi(a|s,g)$、价值函数 $Q(s,a,g)$、目标网络 $\pi'$ 与 $Q'$，以及经验回放池 $\mathcal{D}$</h4>
+<div class="step"><span class="stepnum">·</span> 设定重标策略为未来状态策略，并设定每条原始经验对应的重标经验数量 $k$</div>
+</div>
+<div class="pseudo">
+<h4>对于每一幕 $e=1,\dots,N$，执行以下步骤：</h4>
+<div class="step"><span class="stepnum">·</span> 采样期望目标 $g$，并观测初始状态 $s_0$</div>
+<div class="step"><span class="stepnum">·</span> 对于 $t=0,\dots,T-1$，执行以下步骤：</div>
+<div class="step"><span class="stepnum">·</span> 根据 $\pi(a|s_t,g)$ 选择动作 $a_t$，执行后得到 $s_{t+1}$ 与奖励 $r_t$</div>
+<div class="step"><span class="stepnum">·</span> 存储原始经验 $(s_t,a_t,r_t,s_{t+1},g)$ 到 $\mathcal{D}$ 中</div>
+<div class="step"><span class="stepnum">·</span> 令 $s_t=s_{t+1}$，继续执行本幕</div>
+</div>
+<div class="pseudo">
+<h4>对于本幕的每条经验 $(s_t,a_t,r_t,s_{t+1},g)$，执行事后重标：</h4>
+<div class="step"><span class="stepnum">·</span> 从同一条轨迹中 $t$ 之后的状态采样一个未来状态 $s_{t'}$，其中 $t'&gt;t$</div>
+<div class="step"><span class="stepnum">·</span> 计算事后目标 $g'=m(s_{t'})$，其中 $m(\cdot)$ 为状态到目标的映射</div>
+<div class="step"><span class="stepnum">·</span> 用奖励函数重新计算奖励 $r'=r(s_t,a_t,g')$</div>
+<div class="step"><span class="stepnum">·</span> 存储重标经验 $(s_t,a_t,r',s_{t+1},g')$ 到 $\mathcal{D}$ 中</div>
+</div>
+<div class="pseudo">
+<h4>从 $\mathcal{D}$ 中采样一批经验 $(s,a,r,s',g)$，用 DDPG 或 TD3 的更新规则更新 $Q(s,a,g)$ 与 $\pi(a|s,g)$</h4>
+<div class="step"><span class="stepnum">·</span> 按目标网络更新规则软更新 $\pi'$ 与 $Q'$</div>
+<div class="step"><span class="stepnum">·</span> 重复以上训练过程，直到策略在多个目标 $g$ 上均能稳定达到目标</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+
+<span class="tok-com"># HER + 表格 Q 学习：在 5x5 GridWorld 上演示稀疏奖励下的事后重标</span>
+<span class="tok-com"># 核心：失败轨迹也能当作“到达了未来某个状态”的成功经验来学习</span>
+SIZE = <span class="tok-num">5</span>  <span class="tok-com"># 网格边长</span>
+EPISODES = <span class="tok-num">3000</span>  <span class="tok-com"># 训练幕数，表格法收敛快</span>
+MAX_STEP = <span class="tok-num">20</span>  <span class="tok-com"># 每幕最大步数</span>
+K = <span class="tok-num">4</span>  <span class="tok-com"># 每条原始经验重标 k 条 HER 经验（未来策略）</span>
+ALPHA = <span class="tok-num">0.5</span>  <span class="tok-com"># 学习率</span>
+GAMMA = <span class="tok-num">0.95</span>  <span class="tok-com"># 折扣因子</span>
+EPS = <span class="tok-num">0.2</span>  <span class="tok-com"># 探索率</span>
+<span class="tok-com"># Q[sx, sy, gx, gy, a]：目标条件价值，目标是状态的一部分</span>
+Q = np.<span class="tok-fn">zeros</span>((SIZE, SIZE, SIZE, SIZE, <span class="tok-num">4</span>))
+
+<span class="tok-kw">def</span> <span class="tok-fn">step</span>(pos, a):
+    <span class="tok-com"># 动作 0 上 1 下 2 左 3 右，撞墙则原地不动</span>
+    x, y = pos
+    dx, dy = [(-<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">0</span>, -<span class="tok-num">1</span>), (<span class="tok-num">0</span>, <span class="tok-num">1</span>)][a]
+    <span class="tok-kw">return</span> (<span class="tok-bi">min</span>(<span class="tok-bi">max</span>(x + dx, <span class="tok-num">0</span>), SIZE - <span class="tok-num">1</span>), <span class="tok-bi">min</span>(<span class="tok-bi">max</span>(y + dy, <span class="tok-num">0</span>), SIZE - <span class="tok-num">1</span>))
+
+<span class="tok-kw">def</span> <span class="tok-fn">reward</span>(next_pos, goal):
+    <span class="tok-com"># 稀疏奖励：到达目标才给 0，否则每步 -1</span>
+    <span class="tok-kw">return</span> <span class="tok-num">0</span> <span class="tok-kw">if</span> next_pos == goal <span class="tok-kw">else</span> -<span class="tok-num">1</span>
+
+<span class="tok-kw">def</span> <span class="tok-fn">act</span>(pos, goal, eps):
+    <span class="tok-com"># epsilon-greedy：探索保证能“偶遇”各种未来状态供 HER 重标</span>
+    <span class="tok-kw">if</span> np.random.<span class="tok-fn">rand</span>() &lt; eps:
+        <span class="tok-kw">return</span> np.random.<span class="tok-fn">randint</span>(<span class="tok-num">4</span>)
+    <span class="tok-kw">return</span> <span class="tok-bi">int</span>(np.<span class="tok-fn">argmax</span>(Q[pos[<span class="tok-num">0</span>], pos[<span class="tok-num">1</span>], goal[<span class="tok-num">0</span>], goal[<span class="tok-num">1</span>]]))
+
+<span class="tok-kw">def</span> <span class="tok-fn">q_update</span>(s, g, a, r, ns, ng):
+    <span class="tok-com"># 表格 TD 更新：注意重标后目标 $g$ 也要换成 $g'$，否则学错条件</span>
+    q = Q[s[<span class="tok-num">0</span>], s[<span class="tok-num">1</span>], g[<span class="tok-num">0</span>], g[<span class="tok-num">1</span>], a]
+    target = r + GAMMA * np.<span class="tok-bi">max</span>(Q[ns[<span class="tok-num">0</span>], ns[<span class="tok-num">1</span>], ng[<span class="tok-num">0</span>], ng[<span class="tok-num">1</span>]]) <span class="tok-kw">if</span> r != <span class="tok-num">0</span> <span class="tok-kw">else</span> r
+    <span class="tok-com"># 上式：$r=0$ 表示已达目标，回合终止，目标值就是 $r$，不再自举</span>
+    Q[s[<span class="tok-num">0</span>], s[<span class="tok-num">1</span>], g[<span class="tok-num">0</span>], g[<span class="tok-num">1</span>], a] += ALPHA * (target - q)
+
+<span class="tok-kw">for</span> ep <span class="tok-kw">in</span> <span class="tok-bi">range</span>(EPISODES):
+    <span class="tok-com"># 每幕随机采样期望目标 $g$，起点固定为 (0,0)</span>
+    goal = <span class="tok-bi">tuple</span>(np.random.<span class="tok-fn">randint</span>(<span class="tok-num">0</span>, SIZE, size=<span class="tok-num">2</span>))
+    pos = (<span class="tok-num">0</span>, <span class="tok-num">0</span>)
+    states, actions = [pos], []
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(MAX_STEP):
+        a = <span class="tok-fn">act</span>(pos, goal, EPS)
+        npos = <span class="tok-fn">step</span>(pos, a)
+        actions.<span class="tok-fn">append</span>(a)
+        states.<span class="tok-fn">append</span>(npos)
+        <span class="tok-fn">q_update</span>(pos, goal, a, <span class="tok-fn">reward</span>(npos, goal), npos, goal)  <span class="tok-com"># 原始经验先学一次</span>
+        pos = npos
+        <span class="tok-kw">if</span> pos == goal:
+            <span class="tok-kw">break</span>
+    <span class="tok-com"># ---- HER：未来策略重标 ----</span>
+    T = <span class="tok-bi">len</span>(actions)
+    <span class="tok-kw">for</span> t <span class="tok-kw">in</span> <span class="tok-bi">range</span>(T):
+        <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(K):
+            <span class="tok-com"># 从 $t$ 之后采样未来状态 $s_{t'}$，其位置即事后目标 $g'=m(s_{t'})$</span>
+            tp = np.random.<span class="tok-fn">randint</span>(t + <span class="tok-num">1</span>, T + <span class="tok-num">1</span>)
+            g2 = states[tp]
+            <span class="tok-com"># 用已知奖励函数重算奖励：若下一步恰好是 $g'$，即为成功</span>
+            r2 = <span class="tok-fn">reward</span>(states[t + <span class="tok-num">1</span>], g2)
+            <span class="tok-fn">q_update</span>(states[t], g2, actions[t], r2, states[t + <span class="tok-num">1</span>], g2)
+    EPS = <span class="tok-bi">max</span>(<span class="tok-num">0.05</span>, EPS * <span class="tok-num">0.999</span>)  <span class="tok-com"># 探索率衰减，后期多利用已学策略</span>
+
+<span class="tok-com"># 评估：贪心策略在随机目标上的成功率</span>
+success = <span class="tok-num">0</span>
+trials = <span class="tok-num">200</span>
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(trials):
+    goal = <span class="tok-bi">tuple</span>(np.random.<span class="tok-fn">randint</span>(<span class="tok-num">0</span>, SIZE, size=<span class="tok-num">2</span>))
+    pos = (<span class="tok-num">0</span>, <span class="tok-num">0</span>)
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(MAX_STEP):
+        pos = <span class="tok-fn">step</span>(pos, <span class="tok-fn">act</span>(pos, goal, <span class="tok-num">0.0</span>))
+        <span class="tok-kw">if</span> pos == goal:
+            success += <span class="tok-num">1</span>
+            <span class="tok-kw">break</span>
+<span class="tok-bi">print</span>(f<span class="tok-str">"HER 训练后成功率: {success}/{trials} = {success / trials:.2f}"</span>)
+<span class="tok-com"># 预期：无 HER 时稀疏奖励几乎学不到，有 HER 时成功率显著高于随机游走</span></code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>环境设定与目标条件 $Q$ 表：网格为 $5 \times 5$，起点为 $(0,0)$，每幕随机采样一个期望目标 $g$。$Q$ 表的形状对应状态位置、目标位置和动作，即维度为 $5 \times 5 \times 5 \times 5 \times 4$，它把 $g$ 当作输入的一部分来学习目标条件策略 $\pi(a|s,g)$ 与目标条件价值 $Q(s,a,g)$。本例中目标就是位置本身，因此映射 $m(s)$ 是恒等映射，即 $g'=m(s)=s$，这让事后重标可以直接用轨迹中的状态当目标。</li>
+<li>动力学、稀疏奖励与探索：动作 $0$、$1$、$2$、$3$ 分别对应上、下、左、右，撞墙则原地不动；奖励函数只在下一步到达目标时给 $r=0$，否则给 $r=-1$，因此绝大多数经验的奖励都是 $-1$，成功信号非常稀疏。动作选择采用 $\epsilon$ 贪心策略：以概率 $\epsilon$ 随机探索，以其余概率选择使 $Q(s,a,g)$ 最大的动作；持续的随机探索保证轨迹能偶遇多种未来状态，这些状态正是 HER 后面可用的事后目标来源。</li>
+<li>表格 TD 更新：更新函数按 $Q(s,a,g) \leftarrow Q(s,a,g) + \alpha [r + \gamma \max_{a'} Q(s',g,a') - Q(s,a,g)]$ 的思想执行一步 TD 学习，其中 $\alpha$ 为学习率，$\gamma$ 为折扣因子，$s'$ 为下一步状态，$a'$ 为下一步的候选动作。代码中有一个关键分支：当 $r=0$ 时表示已经到达目标、回合终止，目标值直接取 $r$，不再加 $\gamma \max_{a'} Q(s',g,a')$ 做自举；当 $r \ne 0$ 时才做自举。重标后必须把 $g$ 和 $s'$ 对应的目标都换成 $g'$，否则会学到错误的条件关系。</li>
+<li>主循环采集轨迹并先学原始经验：每幕先随机采样目标 $g$，从起点出发逐步执行动作，最多走 $20$ 步，沿途把状态序列 $s_0, s_1, \dots, s_T$ 与动作序列 $a_0, a_1, \dots, a_{T-1}$ 保存下来，其中 $T$ 为本幕实际步数；每走一步就先用原始经验 $(s,a,r,s',g)$ 做一次更新，到达 $g$ 则提前结束。没有 HER 时，这些原始经验大多只有 $r=-1$，几乎学不到如何到达随机目标，这正是稀疏奖励的困难所在。</li>
+<li>HER 未来策略重标：对轨迹中每个时刻 $t$，重复 $K$ 次从 $t$ 之后采样一个未来时刻 $t'$，其中 $t &lt; t' \le T$，把该未来状态当作事后目标，即 $g'=m(s_{t'})$。再用已知奖励函数对当前转移重新算奖励 $r'$：若下一步状态 $s_{t+1}$ 恰好等于 $g'$，则 $r'=0$，否则 $r'=-1$。然后用重标后的经验 $(s_t,a_t,r',s_{t+1},g')$ 再做一次更新。这样即使整条轨迹没有到达原始目标 $g$，它在每个 $t'=t+1$ 的位置附近仍能提供一次 $r'=0$ 的成功信号，学习信号密度大幅提高；原始经验与 HER 经验一起训练，相当于用同一条轨迹同时教会智能体到达多个目标。</li>
+<li>探索率衰减与贪心评估：每幕结束后按 $\epsilon = \max(0.05, 0.999\epsilon)$ 衰减探索率，下限为 $0.05$，前期多探索以积累多样的未来状态，后期多利用已学策略。训练结束后用 $\epsilon=0$ 的贪心策略在 $200$ 个随机目标上评估，每幕最多 $20$ 步，统计到达目标的成功次数；预期结果是成功率显著高于无 HER 的稀疏奖励训练和随机游走，因为 HER 把失败轨迹转化成了大量可达目标的成功经验。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>$K$：每条原始经验的重标次数</td><td>4</td><td>对每个时刻 $t$ 采样 $K$ 个未来目标 $g'$ 并生成 $K$ 条 HER 经验；$K$ 太小则成功信号仍稀疏，$K$ 太大则 HER 经验压倒原始经验，且每幕计算量随 $K$ 线性增加。原论文常用 $4$ 或 $8$，本例取 $K=4$。</td></tr>
+<tr><td>$\alpha$：学习率</td><td>0.5</td><td>表格 $Q$ 更新中每步向 TD 目标移动的比例；本例表格法取 $0.5$ 收敛较快，$\alpha$ 太大容易震荡，太小则 $3000$ 幕内学不充分。换成 DDPG 或 SAC 等神经网络版本时，典型值要降到 $10^{-3}$ 量级。</td></tr>
+<tr><td>$\gamma$：折扣因子</td><td>0.95</td><td>未来奖励的折现程度，目标值中 $\gamma \max_{a'} Q(s',g,a')$ 的权重；$\gamma$ 接近 $1$ 时智能体更看重长远到达目标，太小则只看眼前 $r$，在每步 $r=-1$ 的稀疏任务中容易学到短视行为。本例取 $0.95$，在 $20$ 步的幕长内仍能传递成功信号。</td></tr>
+<tr><td>$\epsilon$：探索率</td><td>0.2，衰减至 0.05</td><td>以概率 $\epsilon$ 随机选动作；$\epsilon$ 太小则轨迹多样性不足，未来目标 $g'$ 几乎重复，HER 收益下降，$\epsilon$ 太大则学到的策略长期被随机动作干扰。本例从 $0.2$ 起步，每幕乘以 $0.999$，下限为 $0.05$。</td></tr>
+<tr><td>$T_{\max}$：每幕最大步数</td><td>20</td><td>单幕允许的最长轨迹长度；$5 \times 5$ 网格从起点到任意目标最短路不超过 $8$ 步，取 $20$ 步留有探索余量。$T_{\max}$ 太小会截断轨迹、减少可用的未来状态 $s_{t'}$，太大则在已失败的幕上浪费步数并稀释成功信号。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>重标时只改奖励、不改目标：HER 的关键是把 $g$ 换成 $g'$，同时把当前 $Q(s,a,g')$ 与下一步 $Q(s',g',a')$ 中的目标都换成 $g'$，并用 $r(s,a,g')$ 重算 $r'$。如果只改 $r'$ 却仍用原始 $g$ 查表，相当于把到达 $g'$ 的成功错误地记到 $g$ 名下，$Q$ 值会被系统性带偏。调试时检查重标更新调用的两个目标参数是否都等于 $g'$，而不是一个是 $g'$、一个仍是 $g$。</li>
+<li>未来采样越界或采到过去状态：未来时刻必须满足 $t &lt; t' \le T$，本例的采样区间是 $t+1$ 到 $T$。若写成从 $0$ 采样或允许 $t'=t$，$g'$ 可能是已经走过的状态，$r'$ 的成功含义不再对应从 $t$ 出发能否到达 $g'$；若上界写成 $T+1$ 还会下标越界。调试时打印少量 $t$、$t'$、$g'$，确认 $g'$ 确实出现在 $t$ 之后的状态序列中。</li>
+<li>把到达目标仍当作普通转移做自举：本例奖励约定是到达目标时 $r=0$ 且回合终止，目标值应直接取 $r$，不再加 $\gamma \max_{a'} Q(s',g,a')$。若忽略这一分支继续自举，$Q$ 会把终止后的价值也算进来，导致 $Q$ 高估、策略在目标附近打转。调试方法是构造一条恰好到达目标的单步轨迹，检查更新后的 $Q(s,a,g)$ 是否等于 $Q(s,a,g) + \alpha (0 - Q(s,a,g))$，而不是更大的值。</li>
+<li>HER 不能替代探索与目标多样性：如果 $\epsilon$ 衰减太快、目标 $g$ 每幕固定或起点固定且策略过早收敛，轨迹访问的状态集合很小，未来目标 $g'$ 缺乏多样性，HER 只能教会智能体到达已访问过的少数位置。应保持每幕随机采样 $g$、保留 $\epsilon$ 下限 $0.05$，并监控访问过的不同状态数与随机目标成功率是否同步上升；若成功率只在已见目标上高、在新目标上低，就是覆盖不足的信号。</li>
+<li>$K$ 过大或只学 HER 经验会淹没原始目标：$K$ 越大，HER 经验占比越高，智能体可能擅长到达容易偶遇的 $g'$，却忽视真正需要学习的原始目标 $g$，尤其当原始目标较远、较难偶遇时。建议从 $K=4$ 开始，先保证原始经验也被更新，再逐步调大 $K$ 并对比随机目标成功率；同时确认奖励函数 $r(s,a,g)$ 可以离线重算、目标可由状态通过 $m(s)$ 派生，否则 HER 并不适用。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 在稀疏奖励的多目标任务中，智能体执行的轨迹常常因为没有达到期望目标 $g$ 而得不到有效奖励。试说明 HER 是如何利用轨迹中实际到达的状态、状态到目标的映射 $m(s)$ 与奖励重算，把“失败经验”转化为针对事后目标 $g'$ 的成功经验的？并结合奖励 $r(s,a,g)$ 与目标条件价值 $Q(s,a,g)$ 的更新，比较最终状态、未来状态与随机状态三种重标策略在学习信号密度与偏差之间的取舍，同时指出 HER 成立的前提，以及它为什么不能替代探索。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>核心结论：HER 不改变轨迹本身，只改变对轨迹的解释。它把“没有达到 $g$”重新解释为“成功达到了另一个目标 $g'$”，从而让失败轨迹也能提供学习信号。</p>
+<p><b>1. 问题设定：多目标与稀疏奖励</b></p>
+<p>每幕给定一个期望目标 $g$，策略与价值都以 $g$ 为条件，记为 $\pi(a|s,g)$ 与 $Q(s,a,g)$。稀疏奖励可写为 $r(s,a,g)=\mathbb{1}\left[\|m(s')-g\|_2\le\epsilon\right]$，其中 $m(s')$ 表示下一状态 $s'$ 对应的目标，$\epsilon$ 为容忍阈值，$\mathbb{1}[\cdot]$ 为示性函数。也就是说，只有当 $m(s')$ 与 $g$ 的距离不超过 $\epsilon$ 时才有正奖励，否则奖励为 $0$。在随机探索下，智能体几乎碰不到 $g$，整条轨迹的奖励几乎全为 $0$，$Q(s,a,g)$ 得不到有效的 TD 误差，策略也就学不到指向 $g$ 的动作。</p>
+<p><b>2. 核心做法：把到达过的状态当作目标</b></p>
+<p>HER 的关键观察是：即使没有达到 $g$，智能体也一定达到了轨迹中出现过的某个状态。对当前时刻 $t$ 之后的一个未来状态 $s_{t'}$，其中 $t'&gt;t$，定义事后目标 $g'=m(s_{t'})$，保持 $s_t$、$a_t$ 与 $s_{t+1}$ 不变，用同一奖励函数重算奖励 $r'=r(s_t,a_t,g')$，得到重标经验 $(s_t,a_t,r',s_{t+1},g')$。与原始经验 $(s,a,r,s',g)$ 相比，只有目标与奖励变了，状态转移本身是真实发生的，因此这条经验对 $g'$ 而言是合法的、可以学习的。把原始经验与重标经验一起存入回放池 $\mathcal{D}$，再用 DDPG、TD3 或 SAC 等离线算法采样训练，价值更新仍用通常的 TD 形式，例如 $Q(s,a,g)\leftarrow Q(s,a,g)+\alpha\big[r+\gamma Q'(s',\pi'(s',g),g)-Q(s,a,g)\big]$，其中 $\alpha$ 为学习率，$\gamma$ 为折扣因子，$Q'$ 与 $\pi'$ 为目标网络。注意重标时 $g$ 在 $Q$、$\pi'$ 以及下一状态对应的目标中都要统一换成 $g'$，否则会学错条件。</p>
+<p><b>3. 小数值例子：失败如何变成功</b></p>
+<p>设一维推物任务的位置依次为 $s_0=0.0$、$s_1=0.2$、$s_2=0.4$、$s_3=0.6$，原始目标为 $g=1.0$，阈值为 $\epsilon=0.05$。整条轨迹离 $g$ 的最近距离为 $0.4$，大于 $\epsilon$，所以所有奖励 $r$ 均为 $0$。取 $t=2$ 的经验与未来状态 $s_3=0.6$，则 $g'=m(s_3)=0.6$，下一状态 $s_3$ 与 $g'$ 的距离为 $0$，重算奖励为 $r'=1$，失败经验因此转化为成功经验。若当前 $Q(s_2,a_2,g')=0.0$，学习率 $\alpha=0.1$，折扣 $\gamma=0.9$，目标网络价值 $Q'(s_3,\pi'(s_3,g'),g')=0.0$，则 TD 目标为 $1.0$，更新后 $Q(s_2,a_2,g')=0.1$。这 $0.1$ 虽小，却是原来全为 $0$ 的轨迹中唯一指向 $g'$ 的学习信号；重复重标与更新后，智能体在许多不同的 $g'$ 上积累成功经验，学到的 $Q(s,a,g)$ 与 $\pi(a|s,g)$ 便能通过跨目标泛化推广到新的 $g$，这正是 HER 把稀疏奖励变稠密的本质。</p>
+<p><b>4. 三种重标策略的取舍</b></p>
+<p>最终状态策略：只用轨迹末尾状态 $s_T$，即 $g'=m(s_T)$。它最简单，每条轨迹只产生一个事后目标，成功信号主要集中在轨迹末尾，学习信号最稀疏，但偏差相对小。</p>
+<p>未来状态策略：对每个时刻 $t$，从 $t$ 之后的状态中采样 $k$ 个目标，例如 $k=4$。因为 $t'&gt;t$，这些目标沿原轨迹是可达的，每一步都能得到多个正奖励样本，信号密度最高，实践中通常效果最好；代价是事后目标的分布偏向智能体实际走过的区域，与测试时目标 $g$ 的分布不一致，存在一定的分布偏差。</p>
+<p>随机状态策略：从整条轨迹中随机采样目标。它实现简单、目标更多样，但可能采到 $t$ 之前已经经过的状态，这类目标未必能从 $s_t$ 出发向前到达，相关性较弱，学习效率通常低于未来策略。</p>
+<p>总之，三者都是在信号密度、多样性与偏差之间做权衡：信号越密，学习越快，但越偏离真实目标分布。</p>
+<p><b>5. 前提与局限：HER 不是万能的探索方法</b></p>
+<p>第一，奖励必须能事后重算，即奖励函数 $r(s,a,g)$ 已知或可由状态与目标计算得到；若奖励只能由环境针对原始目标 $g$ 返回黑盒数值，就无法得到 $r'$。第二，目标必须能从状态派生，即存在映射 $m(s)$；若目标是抽象指令或无法由状态表示，HER 无法直接应用。第三，HER 不改变探索方式本身：它不产生新轨迹、不改变动作 $a_t$ 的采样分布，只是让已有的探索更有教学意义。因此，若探索从未访问过 $g$ 附近的状态，仅靠重标也难以直接学会到达 $g$，仍需依靠泛化，或与好奇心探索、多目标训练等方法互补。反过来说，正因为它只做经验重标，所以可以几乎无成本地与 DDPG、TD3、SAC 等算法结合，这也是它在机器人操作等稀疏奖励多目标任务中被广泛使用的原因。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 设一维推物任务中状态就是位置，状态到目标的映射为 $m(s)=s$，奖励函数为 $r(s,a,g)=\mathbb{1}[\|m(s')-g\|_2\le\epsilon]$，其中 $s'$ 为执行动作 $a$ 后的下一状态，$\epsilon$ 为距离阈值。某条轨迹的位置依次为 $s_0=0.0$、$s_1=0.2$、$s_2=0.4$、$s_3=0.6$，原始目标为 $g=1.0$，阈值为 $\epsilon=0.05$。学习率 $\alpha=0.1$，折扣因子 $\gamma=0.9$，初始时所有相关的 $Q$ 值与目标网络 $Q'$ 的值均为 $0$。采用 HER 的未来状态策略，对 $t=0,1,2$ 的每条经验都取未来状态 $s_3$ 生成事后目标 $g'=m(s_3)$，并用 $r'=r(s_t,a_t,g')$ 重算奖励。（1）分别计算在原始目标 $g$ 下 $t=0,1,2$ 的奖励 $r_0$、$r_1$、$r_2$，并说明这条轨迹为何得不到学习信号；（2）计算事后目标 $g'$，并分别计算重标后 $t=0,1,2$ 的奖励 $r'_0$、$r'_1$、$r'_2$，指出哪一步由失败变为成功；（3）先用 $t=2$ 的重标经验做一次 $Q$ 更新，写出 TD 目标与更新后的 $Q(s_2,a_2,g')$；再假设目标网络已同步更新后的值，依次反向更新 $t=1$ 与 $t=0$，分别求出更新后的 $Q(s_1,a_1,g')$ 与 $Q(s_0,a_0,g')$；（4）对比无 HER 时 $Q(s_2,a_2,g)$ 的更新结果，说明 HER 如何把稀疏奖励变稠密并让成功信号反向传播。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>（1）原始目标下的奖励。$m(s)=s$，故距离就是位置与目标之差的绝对值。
+$t=0$ 时，下一状态为 $s_1=0.2$，$\|m(s_1)-g\|_2=|0.2-1.0|=0.8&gt;0.05$，故 $r_0=0$。
+$t=1$ 时，下一状态为 $s_2=0.4$，$\|m(s_2)-g\|_2=|0.4-1.0|=0.6&gt;0.05$，故 $r_1=0$。
+$t=2$ 时，下一状态为 $s_3=0.6$，$\|m(s_3)-g\|_2=|0.6-1.0|=0.4&gt;0.05$，故 $r_2=0$。
+因此 $r_0=r_1=r_2=0$，整条轨迹与 $g=1.0$ 的最近距离为 $0.4$，远大于 $\epsilon=0.05$，没有任何一步得到正奖励，$Q(s,a,g)$ 的 TD 目标恒为 $0$，得不到学习信号，这就是稀疏奖励下的失败轨迹。</p>
+<p>（2）HER 事后重标。事后目标为 $g'=m(s_3)=0.6$。
+$t=0$ 时，$\|m(s_1)-g'\|_2=|0.2-0.6|=0.4&gt;0.05$，故 $r'_0=0$。
+$t=1$ 时，$\|m(s_2)-g'\|_2=|0.4-0.6|=0.2&gt;0.05$，故 $r'_1=0$。
+$t=2$ 时，$\|m(s_3)-g'\|_2=|0.6-0.6|=0\le0.05$，故 $r'_2=1$。
+即只有 $t=2$ 的经验在重标后得到成功奖励 $r'_2=1$，其余两步仍为 $0$，但它们可通过自举从 $t=2$ 获得间接信号。</p>
+<p>（3）$Q$ 更新。更新公式为 $Q(s,a,g')\leftarrow Q(s,a,g')+\alpha[r'+\gamma Q'(s',\pi'(s',g'),g')-Q(s,a,g')]$，其中 TD 目标为 $y=r'+\gamma Q'(s',\pi'(s',g'),g')$。
+先更新 $t=2$：初始 $Q(s_2,a_2,g')=0$，$Q'(s_3,\pi'(s_3,g'),g')=0$，$r'_2=1$。TD 目标 $y_2=r'_2+\gamma Q'(s_3,\pi'(s_3,g'),g')=1+0.9\times0=1.0$。TD 误差 $\delta_2=y_2-Q(s_2,a_2,g')=1.0-0=1.0$。更新后 $Q(s_2,a_2,g')\leftarrow0+0.1\times1.0=0.1$。
+再反向更新 $t=1$，此时取 $Q'(s_2,\pi'(s_2,g'),g')=0.1$：TD 目标 $y_1=r'_1+\gamma Q'(s_2,\pi'(s_2,g'),g')=0+0.9\times0.1=0.09$。更新后 $Q(s_1,a_1,g')\leftarrow0+0.1\times(0.09-0)=0.009$。
+再反向更新 $t=0$，此时取 $Q'(s_1,\pi'(s_1,g'),g')=0.009$：TD 目标 $y_0=r'_0+\gamma Q'(s_1,\pi'(s_1,g'),g')=0+0.9\times0.009=0.0081$。更新后 $Q(s_0,a_0,g')\leftarrow0+0.1\times(0.0081-0)=0.00081$。</p>
+<p>（4）对比与结论。无 HER 时，对 $t=2$ 的原始经验，$y=r_2+\gamma Q'(s_3,\pi'(s_3,g),g)=0+0.9\times0=0$，故 $Q(s_2,a_2,g)\leftarrow0+0.1\times(0-0)=0$，$t=0,1$ 同理均为 $0$，策略学不到任何指向目标的信息。有 HER 时，最终 $Q(s_2,a_2,g')=0.1$，$Q(s_1,a_1,g')=0.009$，$Q(s_0,a_0,g')=0.00081$，成功奖励 $r'_2=1$ 先使末步价值变为 $0.1$，再以每步乘以 $\gamma=0.9$ 并经 $\alpha=0.1$ 缩放的方式反向传播到更早的状态；随着不同轨迹产生不同的 $g'$，智能体在多个事后目标上积累成功经验，学到的 $Q(s,a,g)$ 与 $\pi(a|s,g)$ 才能泛化到新的 $g$，这正是 HER 把稀疏奖励变稠密的本质。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 基于本课 $5\times5$ GridWorld 的 HER 表格 $Q$ 学习代码：起点固定为 $(0,0)$，每幕随机采样期望目标 $g$，稀疏奖励为到达目标时得 $0$、否则每步得 $-1$，每条原始经验按未来策略重标 $K=4$ 条 HER 经验，训练 $3000$ 幕后在 $200$ 次随机目标试验中用贪心策略评估成功率。请只修改超参数与重标采样方式，做以下两组对照实验，并比较三组最终打印的成功率。</p>
+<p class="qa-q">（1）消融 HER：把定义 $K$ 的那一行由 $K=4$ 改为 $K=0$，其余代码不变，单独完整运行一次训练与评估。</p>
+<p class="qa-q">（2）未来策略改为最终策略：恢复 $K=4$，把 HER 循环中从当前时刻 $t$ 之后随机采样未来状态 $s_{t'}$ 的那一行</p>
+<pre class="code"><code>tp = np.random.randint(t + 1, T + 1)</code></pre>
+<p class="qa-q">改为只取轨迹末尾状态，即 $tp=T$（此时 $g'=m(s_T)$，在网格任务中 $m(s)=s$，故 $g'$ 就是末尾位置），其余代码不变，单独完整运行一次训练与评估。</p>
+<p class="qa-q">要求写出：你改了哪几行、每行改成什么；三组实验的成功率预期高低顺序与大致范围；并用重标后成功奖励 $r'=0$ 的出现密度、事后目标 $g'$ 的多样性以及 $Q(s,a,g)$ 的学习信号，解释为什么未来策略通常优于最终策略、最终策略又优于关闭 HER。注意：不要在一次运行中途改参数，也不要同时改动学习率、折扣因子、训练幕数或探索率等其他设置。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>**基线回顾**：原代码用未来策略、$K=4$，训练 $3000$ 幕后典型成功率约为 $0.85$ 至 $0.95$。这里的成功奖励是 $0$，失败奖励是 $-1$，与讲义推导中成功奖励为 $1$、失败奖励为 $0$ 的设定数值不同，但“成功高于失败”的相对关系相同。</p>
+<p>**改动 1：关闭 HER，只改 1 行**</p>
+<pre class="code"><code>K = 0</code></pre>
+<p>原行是 $K=4$。改为 $K=0$ 后，重标循环不再产生任何经验，只保留原始经验 $(s,a,r,s',g)$ 的更新，其他行一律不动。</p>
+<p>**改动 2：未来策略改为最终策略，只改 1 行，$K$ 恢复为 $4$**</p>
+<pre class="code"><code>tp = T</code></pre>
+<p>原行是从 $t$ 之后随机采样未来状态。改为 $tp=T$ 后，同一条轨迹内所有 $t$ 的重标目标都固定为轨迹末尾状态对应的 $g'$，重标经验变为 $(s_t,a_t,r',s_{t+1},g')$，其中 $r'=r(s_t,a_t,g')$，其他行一律不动。注意不要把 $K=0$ 与 $tp=T$ 同时改，否则无法单独比较最终策略。</p>
+<p>**预期现象**：三组单独完整运行后，成功率通常是未来策略最高，最终策略居中，关闭 HER 最低。多次运行常见的参考区间如下，具体数值会随随机种子波动，不必追求完全一致：</p>
+<p>- 未来策略，$K=4$：$0.85$ 至 $0.95$
+- 最终策略，$K=4$，$tp=T$：$0.60$ 至 $0.85$
+- 关闭 HER，$K=0$：$0.20$ 至 $0.50$</p>
+<p>**解释**：关闭 HER 时，只有智能体偶然走到 $g$ 时才出现 $r=0$，其余时刻 $r=-1$，$Q(s,a,g)$ 几乎得不到正信号，也难以把成功信号反向传播到远离 $g$ 的状态，因此对随机采样的新 $g$ 泛化最差。最终策略时，每幕只有一个不同的 $g'$，只有最后一步 $t=T-1$ 满足 $s_{t+1}=g'$ 时才有 $r'=0$，其余 $t$ 的 $r'=-1$，所以每幕的有效成功经验很少，但至少每幕都能把一次失败轨迹解释为到达末尾状态的成功，$Q(s,a,g)$ 可以开始学习到达曾经到过的位置，因此优于关闭 HER。未来策略时，对每个 $t$ 从 $t$ 之后采样 $K=4$ 个未来状态作为 $g'$，当采到的未来状态恰好是下一步状态，即 $t'=t+1$ 时就有 $r'=0$，不同 $t$ 采到的 $g'$ 覆盖轨迹上的多个位置，$Q(s,a,g)$ 在多个 $g$ 上都得到成功信号，成功信号更容易沿轨迹反向传播，也更容易泛化到评估时随机采样的新 $g$，因此学习信号密度与目标多样性都最高。最终策略目标多样性低是其主要短板，未来策略用更多的 $g'$ 换来了更稠密的学习信号。</p>
+<p>**注意事项**：代码没有固定随机种子，建议每组重复运行 $2$ 至 $3$ 次取平均，只比较趋势；每次对照必须重新从全零 $Q$ 开始完整训练，不能在已训练好的 $Q$ 上接着改参数再跑，否则 $Q$ 中已混入上一组的经验，比较就不再公平。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Andrychowicz et al. 2017, Hindsight Experience Replay, arXiv:1707.01495</li>
+<li>Lillicrap et al. 2015, Continuous Control with Deep Reinforcement Learning, arXiv:1509.02971</li>
+<li>Schaul et al. 2015, Prioritized Experience Replay, arXiv:1511.05952</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-19.html">← 上一课：Rainbow DQN</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 21 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=b0e32a1"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
