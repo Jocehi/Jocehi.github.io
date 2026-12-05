@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lifting Embodied World Models for Planning and Control · 第 20 篇 · Jocehi 的论文精读</title>
+<link rel="stylesheet" href="../assets/space-papers.css?v=aa0a2f4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<div class="wrap">
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html" class="active">论文精读</a><a href="../rl.html">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+
+<header class="space-header"><p class="eyebrow">每日精读 · INTERACTIVE WORLD MODELS</p><nav class="day-pills"><a href="world-models.html">Day 1 · World Models</a><a href="planet.html">Day 2 · PlaNet</a><a href="dreamer.html">Day 3 · Dreamer</a><a href="muzero.html">Day 4 · MuZero</a><a href="dreamerv2.html">Day 5 · DreamerV2</a><a href="iris.html">Day 6 · IRIS</a><a href="dreamerv3.html">Day 7 · DreamerV3</a><a href="tdmpc2.html">Day 8 · TD-MPC2</a><a href="gaia-1.html">Day 9 · GAIA-1</a><a href="genie.html">Day 10 · Genie</a><a href="diamond.html">Day 11 · DIAMOND</a><a href="gamengen.html">Day 12 · GameNGen</a><a href="multigen.html">Day 13 · MultiGen</a><a href="matrix-game-2.html">Day 14 · Matrix-Game 2.0</a><a href="gamma-world.html">Day 15 · Gamma-World</a><a href="matrix-game-3.html">Day 16 · Matrix-Game 3.0</a><a href="solaris.html">Day 17 · Solaris</a><a href="multiworldbench.html">Day 18 · MultiWorldBench</a><a href="embodied-world-models.html">Day 19 · Embodied World Models</a><a href="lifting-embodied-world-models.html" class="active">Day 20 · Lifting Embodied World Models</a></nav></header>
+<div class="layout"><article class="article">
+<h1>Lifting Embodied World Models for Planning and Control</h1>
+<p class="meta">Interactive World Model 论文精读 · 第 20 篇 · 2026 年 12 月 5 日<br>原论文：Alex N. Wang, Trevor Darrell, Pavel Izmailov, Yutong Bai, Amir Bar，2026 年 · arXiv:<a href="https://arxiv.org/abs/2604.26182">2604.26182</a> · 阅读约 25 分钟</p>
+<div class="actions"><button class="btn-done" type="button">标记读完</button><button class="btn-bookmark" type="button">☆ 收藏</button><a href="https://arxiv.org/abs/2604.26182">arXiv 原文</a><a href="https://arxiv.org/pdf/2604.26182">PDF</a></div>
+
+<div class="thesis"><span class="thesis-label">核心论点</span>这篇论文主张：不必重训世界模型，只要在冻结的具身世界模型前接一个轻量扩散策略、把高维关节动作“提升”为图像上的二维路标动作，规划就能从几乎搜不动的 $48$ 维关节空间降到 $8$ 维可视化空间，从而让搜索式规划在人类具身任务上真正跑起来。</div>
+<details class="abstract"><summary>原论文摘要 · English Abstract</summary><p>World models of embodied agents predict future observations conditioned on an action taken by the agent. For complex embodiments, action spaces are high-dimensional and difficult to specify: for example, precisely controlling a human agent requires specifying the motion of each joint. This makes the world model hard to control and expensive to plan with as search-based methods like CEM scale poorly with action dimensionality. To address this issue, we train a lightweight policy that maps high-level actions to sequences of low-level joint actions. Composing this policy with the frozen world model produces a lifted world model that predicts a sequence of future observations from a single high-level action. We instantiate this framework for a human-like embodiment, defining the high-level action space as a small set of 2D waypoints annotated on the current observation frame, each specifying a near-term goal position for a leaf joint (pelvis, head, hands). Waypoints are low-dimensional, visually interpretable, and easy to specify manually or to search over. We show that the lifted world model substantially outperforms searching directly in low-level joint space ($3.8\times$ lower mean joint error to the goal pose), while remaining more compute-efficient and generalizing to environments unseen by the policy.</p></details>
+<div class="flow5"><div class="fstep"><span class="n">1</span><h5>48 维关节动作：人难指定，CEM 搜不动</h5><p>人体动作是 $48$ 维关节角位移，写不出、搜不动；第一视角下目标图像 $o_g$ 里常看不到身体，认不出目标姿态 $p_g$；分解实验：给定真实 $p_g$ 时运动生成 MJE 仅 $0.105$ 米，从 $o_g$ 认 $p_g$ 却高达 $0.279$ 米——瓶颈在目标识别，不在运动执行</p></div><div class="fstep"><span class="n">2</span><h5>提升：策略 + 冻结世界模型的复合体</h5><p>用策略 $\pi_\theta$ 把单个高层动作 $a^{\text{HL}}$ 展开成 $T=8$ 步低层动作序列，再喂给冻结的世界模型逐帧 rollout，输出 $o_{t+T}$；对外只接受高层动作、输出未来观测，对内世界模型权重一根没动：$o_{t+T}=f^{\text{HL}}(\bm{o}_{t},\bm{p}_{t},a^{\text{HL}}_{t})$</p></div><div class="fstep"><span class="n">3</span><h5>路标动作：4 个叶关节的二维投影点</h5><p>高层动作是骨盆、头、左右手四个叶关节目标位置在当前帧上的二维投影点，四个点共 $8$ 维，坐标归一化到 $[0,1]$；标签来自前向运动学加相机矩阵 $\mathbf{P}$ 的几何投影，零人工标注；低维、可视化、易手标、易搜索</p></div><div class="fstep"><span class="n">4</span><h5>扩散策略：DINOv3-S 编码 + 去噪 UNet</h5><p>策略是扩散策略：图像（含路标标注图）用 DINOv3-S 编码且不池化，位姿经线性投影加到图像 token 上，再加三维位置嵌入、经 ViT 池化成上下文 $c_t$，作为去噪 UNet 的条件；UNet 通道从 $[64,128,256]$ 扩大到 $[256,384,512]$；策略 $58.1$M 参数，相对 PEVA 的 $1060.1$M 可忽略</p></div><div class="fstep"><span class="n">5</span><h5>规划与评测：CEM 在路标空间搜索</h5><p>CEM 在 $8$ 维路标空间采样，每轮 $64$ 条、最多 $6$ 轮，按 DreamSIM 感知代价取最低 $M$ 条更新高斯先验；评测用平均关节误差 MJE：Lifted CEM 降到 $0.374$ 米，低层 PEVA CEM 只到 $0.616$ 米，$3.8\times$ 是误差减少量之比（$33$ 厘米对 $8.8$ 厘米），最终误差之比约 $1.65$ 倍</p></div></div>
+<h2 class="sec-num">问题与动机</h2>
+<p>具身世界模型的承诺是“在脑子里先演练，再到真实世界行动”，但这个承诺在人体这样的复杂具身上一直兑现得很差。PEVA 这类第一视角人体世界模型已经能根据关节动作预测下一帧画面，可它的动作是 $48$ 维的关节角位移：要让智能体伸一下手，就得协调肩、肘、腕等一串关节的转动量。人类用户根本写不出这样的动作，搜索式规划器也搜不动——交叉熵方法（CEM）的采样量随动作维度与序列长度指数增长，在 $48$ 维空间里采样，几乎注定只能找到平庸解。</p>
+<p>更深一层的问题是，目标本身也很难指定。导航任务里常用的目标图像 $o_g$ 在第一视角下几乎失效：智能体自己的身体多半不在画面里，一张目标图像里常常既看不到手、也看不到身体姿态，策略从中读不出“目标姿态到底是什么”。论文的分解实验把这一点量化得很干净：给定真实目标姿态 $p_g$，运动生成的平均关节误差（MJE）只有 $0.105$ 米；但要从目标图像 $o_g$ 里先认出 $p_g$，误差就高达 $0.279$ 米。瓶颈不在运动执行，而在目标识别。</p>
+<p>于是问题从“如何学一个更好的世界模型”转成了“如何给已有的世界模型换一个好用的接口”。本篇的回答是：世界模型不动，在它前面加一个轻量策略，把人类能指定、规划器能搜索的高层动作翻译成世界模型能懂的低层关节动作。这就是标题里“lifting”（提升）的含义——把世界模型提升到一个更高的抽象层级上使用。</p>
+<ul><li>人体动作是 $48$ 维关节角位移，人难指定，CEM 搜索量随维度指数增长</li><li>第一视角下目标图像 $o_g$ 几乎看不到身体，认不出目标姿态 $p_g$</li><li>分解实验：运动生成 MJE 仅 $0.105$ 米，目标姿态识别 MJE 高达 $0.279$ 米</li><li>思路：冻结世界模型，只在前面加一个翻译高层动作的轻量策略</li></ul>
+<h2 class="sec-num">核心思想</h2>
+<p>提升（lifting）的定义可以写成一句话：用一个策略 $\pi_\theta$ 把单个高层动作 $a^{\text{HL}}$ 展开成一段低层动作序列，再把这段序列喂给冻结的世界模型，得到的复合体就是提升世界模型（LWM）。形式上它满足：</p>
+<p>$$o_{t+T}=f^{\text{HL}}(\bm{o}_{t},\bm{p}_{t},a^{\text{HL}}_{t})$$</p>
+<p>其中 $o_{t+T}$ 是 $T$ 步后的观测，$\bm{o}_{t}$ 是到 $t$ 时刻为止的观测上下文，$\bm{p}_{t}$ 是位姿上下文，$a^{\text{HL}}_{t}$ 是高层动作，$f^{\text{HL}}$ 是提升后的世界模型。这个公式的要点是输入输出：对外，LWM 只接受一个高层动作、输出一段未来观测；对内，它先由策略生成低层动作、再由世界模型逐帧 rollout，世界模型本身的权重一根都没动。</p>
+<p>高层动作的设计是全文最关键的选择。作者定义了四个二维路标点，分别对应四个叶关节——骨盆、头、左手、右手：</p>
+<p>$$a^{\text{HL}}=\{w_{\text{pelvis}},w_{\text{head}},w_{\text{left\_hand}},w_{\text{right\_hand}}\ \}$$</p>
+<p>其中每个 $w_{(\cdot)}$ 是目标姿态下该关节三维位置在当前观测图像上的二维投影点，四个点共 $8$ 维，坐标归一化到 $[0,1]$。这个设计同时满足三个要求：低维（$8$ 维对 $48$ 维），CEM 搜得动；可视化，路标直接画在当前帧上，人一眼就能看懂、能手标；可搜索，连续低维空间适合高斯先验采样。灵感来自人类视觉运动控制：后顶叶皮层先形成视觉空间目标，再由运动皮层翻译成关节指令——路标就是人工版的“视觉空间目标”。</p>
+<p>分工上，策略只负责短时运动模式——行走、伸手、抓握这些 $T=8$ 步（$2$ 秒）内能完成的动作模式；长时“去哪、按什么顺序去”交给 CEM 在路标空间里规划。这种分层是有意的：策略学的是数据密集、容易学的局部运动，规划器处理的是需要搜索的全局决策，两者都不必独自承担全部难度。</p>
+<ul><li>提升 = 策略 + 冻结世界模型的复合体，对外只接受高层动作</li><li>高层动作是 4 个叶关节的二维路标点，共 $8$ 维，画在当前帧上</li><li>策略管 $T=8$ 步短时运动模式，CEM 管长时目标选择</li><li>灵感来自人脑：后顶叶视觉空间目标 → 运动皮层关节指令</li></ul>
+<figure><img src="../assets/lifting-embodied-fig1.png" alt="论文原图 · 图 1：提升世界模型总览。给定一个高层动作 ，策略  先预测出  步低层关节动作 ，冻结的世界模型再逐帧自回归生成新的观测，最终输出 。重点看“策略在前、世界模型在后”的复合结构：提升不" loading="lazy"><figcaption>论文原图 · 图 1：提升世界模型总览。给定一个高层动作 $a^{\text{HL}}$，策略 $\pi$ 先预测出 $T$ 步低层关节动作 $a^{\text{LL}}_{t:t+T-1}$，冻结的世界模型再逐帧自回归生成新的观测，最终输出 $o_{t+T}$。重点看“策略在前、世界模型在后”的复合结构：提升不改世界模型，只在它前面加了一个接口层。</figcaption></figure>
+<h2 class="sec-num">模型结构与关键机制</h2>
+<p>先看被提升的对象。人体姿态 $p$ 用 XSens 模型表示，由骨盆三维位置 $x_{\text{pelvis}}$ 与各关节欧拉角 $\phi_{(\cdot)}$ 组成，实验用上半身 PEVA 检查点，共 $15$ 个关节：</p>
+<p>$$p=[x_{\text{pelvis}}^{\top}|\phi^{\top}_{\text{pelvis}}|\phi^{\top}_{\text{lumbar5}}|\dots|\phi^{\top}_{\text{left\_hand}}]\in\mathbb{R}^{48}$$</p>
+<p>其中 $p$ 是 $48$ 维姿态向量，$x_{\text{pelvis}}$ 定位骨盆在参考系中的位置，$\phi_{(\cdot)}$ 描述各关节朝向。低层动作 $a_t$ 定义为相邻两帧姿态之差，同样是 $48$ 维：骨盆位置差分加各关节角位移，非骨盆关节定义在父关节坐标系下，只需角位移、三维位置由前向运动学恢复。</p>
+<p>路标的训练标签来自几何投影而非人工标注。对目标姿态 $p_g$，先用前向运动学算出各叶关节的三维位置，再用相机矩阵 $\mathbf{P}$ 投影到当前图像平面上：</p>
+<p>$$w_{(\cdot)}=\mathbf{P}x_{(\cdot)}$$</p>
+<p>其中 $x_{(\cdot)}$ 是某叶关节的三维位置，$\mathbf{P}$ 是相机投影矩阵，$w_{(\cdot)}$ 是得到的二维路标点。四个关节用不同颜色画在当前观测 $o_t$ 上，得到标注图 $o_t^{\text{ann}}$，策略的输入就包含这张图。推理时路标不需要真实姿态，可以人手标、也可以由 CEM 搜索得到；路标出画框时允许稀疏动作，策略要自行推断未被条件化的关节位置。</p>
+<p>策略本身是一个扩散策略（diffusion policy），在关节动作空间中去噪生成动作序列。它的输入是上下文观测 $\bm{o}_{t}$、上下文位姿 $\bm{p}_{t}$ 与高层动作 $a^{\text{HL}}_{t}$，输出服从：</p>
+<p>$$a^{\text{LL}}_{t:t+T-1}\sim\pi_{\theta}(\bm{o}_{t},\bm{p}_{t},a^{\text{HL}}_{t})$$</p>
+<p>其中 $a^{\text{LL}}_{t:t+T-1}$ 是 $T=8$ 步、每步 $48$ 维的低层动作序列，$\pi_{\theta}$ 是参数为 $\theta$ 的扩散策略。结构上，图像（含标注图）用 DINOv3-S 编码器编码且不池化以保留空间信息，位姿经线性投影加到对应时刻的图像 token 上，再加三维位置嵌入、经视觉 Transformer 处理、池化成上下文向量 $c_t$，作为去噪 UNet 的条件。相比 NoMaD 的基线扩散策略，本篇加了位姿上下文、DINOv3 编码器、更晚的空间池化、三维位置嵌入，并把 UNet 通道数从 $[64,128,256]$ 扩大到 $[256,384,512]$。</p>
+<p>一个值得注意的训练细节是目标掩码（goal masking）：训练时随机遮住目标条件、让策略也能生成无条件动作。消融显示，去掉掩码会损害无条件生成的 MJE（从 $0.331$ 米升到 $0.415$ 米），但把目标条件生成从 $0.243$ 米降到 $0.226$ 米；作者明确优先后者，因为提升世界模型的用途就是目标条件规划。这个取舍说明：掩码的价值取决于你是否需要无条件模式，而本篇不需要。</p>
+<ul><li>姿态 $p \in \mathbb{R}^{48}$：骨盆位置 + 15 个关节欧拉角；动作 $a_t$ 为姿态差分</li><li>路标标签 = 前向运动学 + 相机矩阵 $\mathbf{P}$ 的几何投影，零人工标注</li><li>策略是扩散策略：DINOv3-S 编码 + 位姿投影 + ViT + 去噪 UNet</li><li>UNet 从 $[64,128,256]$ 扩大到 $[256,384,512]$；最终模型去掉目标掩码</li></ul>
+<figure><img src="../assets/lifting-embodied-fig2.png" alt="论文原图 · 图 3：路标的获得方式。把目标姿态  经前向运动学算出各关节三维位置，再用相机矩阵  投影到当前观测  上，得到二维路标点 。重点看投影这一步：训练标签来自真实未来姿态的几何投影，推理时" loading="lazy"><figcaption>论文原图 · 图 3：路标的获得方式。把目标姿态 $p_g$ 经前向运动学算出各关节三维位置，再用相机矩阵 $\mathbf{P}$ 投影到当前观测 $o_t$ 上，得到二维路标点 $w_{(\cdot)}$。重点看投影这一步：训练标签来自真实未来姿态的几何投影，推理时路标可由人手标或由 CEM 搜索得到。</figcaption></figure>
+<h2 class="sec-num">训练与推理流程</h2>
+<p>训练只训策略，世界模型全程冻结。数据是 Nymeria 数据集：用 Project Aria 眼镜与 XSens 动捕服在 $50$ 个室内外环境中录制的连续 $15$ 分钟第一视角视频，采样率 $4$ Hz。策略训练 $10$ 个 epoch，学习率 $5\times10^{-4}$，AdamW 优化器，批量 $256$，动作序列长度 $T=8$，策略上下文 $K_{\pi}=3$；世界模型上下文 $K=8$，去噪 $64$ 步。附录表 9 显示策略只有 $58.1$M 参数、$63.9$ 毫秒耗时，而 PEVA 世界模型为 $1060.1$M 参数——策略的开销相对世界模型可以忽略，规划的成本大头仍在世界模型采样。</p>
+<p>推理时提升世界模型的内部 rollout 分两步。第一步，策略一次输出整段低层动作；第二步，世界模型逐帧自回归生成观测，每生成一帧就追加进观测上下文、供下一步使用：</p>
+<p>$$a^{\text{LL}}_{t:t+T-1}=\pi_{\theta}(\bm{o}_{t},\bm{p}_{t},a^{\text{HL}}_{t})$$</p>
+<p>$$o_{\tau+1}=f_{\phi}(\bm{o}_{\tau},a^{\text{LL}}_{\tau})$$</p>
+<p>其中第一个公式是策略把高层动作翻译成低层动作序列，第二个公式是世界模型 $f_{\phi}$（参数 $\phi$ 冻结）根据当前上下文 $\bm{o}_{\tau}$ 与低层动作 $a^{\text{LL}}_{\tau}$ 生成下一帧，$\tau$ 从 $t$ 取到 $t+T-1$。最终只取最后的观测 $o_{t+T}$ 作为高层动作的结果。</p>
+<p>规划用交叉熵方法（CEM），但搜索空间换成了路标空间。给定目标观测 $o_g$ 与感知相似度代价函数 $C(\cdot)$（论文用 DreamSIM），低层规划的目标是：</p>
+<p>$$\bm{a}^{\text{LL}*}=\underset{\bm{a}^{\text{LL}}=a_{t},\dots,a_{t+T-1}}{\arg\min}\,\mathbb{E}_{\hat{o}_{g}\sim f_{\phi}(\bm{a}^{\text{LL}})}[C(\hat{o}_{g},o_{g})]$$</p>
+<p>其中 $\bm{a}^{\text{LL}*}$ 是最优低层动作序列，$\hat{o}_{g}$ 是世界模型仿真出的目标帧，$C(\hat{o}_{g},o_{g})$ 是它与真实目标观测的感知距离。提升后的规划则在高层空间采样，期望里同时对策略采样与世界模型仿真取平均，$L$ 为高层规划视界（实验固定 $L=1$）。每轮 CEM 采样 $N=64$ 条、最多 $6$ 轮，按最终预测帧的代价取最低的 $M$ 条更新高斯先验；先验为 $\mathcal{N}(\bm{\mu},\sigma^{2}I)$，低层动作取 $\mu=0$、$\sigma=0.05$，高层动作取 $\mu=0.5$、$\sigma=0.3$，均经超参搜索确定。</p>
+<p>评测指标是平均关节误差（MJE）：把规划输出的动作从初始姿态 $p_t$ 积分得到预测终姿态 $\hat{p}_g$，再与真实目标姿态 $p_g$ 比较：</p>
+<p>$$\text{MJE}=\frac{1}{|\text{joints}|}\sum_{j\in\text{joints}}||\hat{x}_{j}-x_{j}||_{2}$$</p>
+<p>其中 $\hat{x}_{j}$ 与 $x_{j}$ 分别是关节 $j$ 在预测姿态与真实目标姿态下的三维位置，$|\text{joints}|$ 是关节数，取叶关节、中间关节与全部关节三档报告。这是一个真实物理量（米），不是图像相似度分数。</p>
+<ul><li>只训策略：10 epoch，学习率 $5\times10^{-4}$，AdamW，批量 $256$，$T=8$，$K_{\pi}=3$</li><li>策略 $58.1$M 参数 vs PEVA $1060.1$M 参数，策略开销可忽略</li><li>推理：策略出动作 → 世界模型逐帧自回归生成观测并追加进上下文</li><li>CEM 在路标空间搜索：6 轮 × 64 样本，DreamSIM 感知代价，高层视界 $L=1$</li></ul>
+<figure><img src="../assets/lifting-embodied-fig3.png" alt="论文原图 · 图 4：提升世界模型的开环 rollout 可视化。每行从左到右是输入目标（路标标在当前帧  上）、策略预测的低层动作序列（上行骨架）与世界模型生成的观测序列（下行）；三个例子分别是穿过" loading="lazy"><figcaption>论文原图 · 图 4：提升世界模型的开环 rollout 可视化。每行从左到右是输入目标（路标标在当前帧 $o_t$ 上）、策略预测的低层动作序列（上行骨架）与世界模型生成的观测序列（下行）；三个例子分别是穿过门口、上楼梯抓门把手、避障前行。重点看动作行与观测行是否对得上：策略的动作确实被世界模型忠实地演绎成了画面。</figcaption></figure>
+<figure><img src="../assets/lifting-embodied-fig4.png" alt="论文原图 · 图 5：用提升世界模型做规划。动作先验、采样与分布更新全部发生在高层路标动作空间，而低层世界模型的规划则直接在低层关节动作空间里采样。重点看两条路径的对比：高层空间每步只有  维、低层空" loading="lazy"><figcaption>论文原图 · 图 5：用提升世界模型做规划。动作先验、采样与分布更新全部发生在高层路标动作空间，而低层世界模型的规划则直接在低层关节动作空间里采样。重点看两条路径的对比：高层空间每步只有 $8$ 维、低层空间每步有 $48$ 维，这正是 CEM 搜索量差异的来源。</figcaption></figure>
+<h2 class="sec-num">实验与结果</h2>
+<p>策略本身的消融（表 1，验证集，目标条件生成，全部关节 MJE）把功劳分得很清楚：初始距离 $0.426$ 米，NoMaD 式基础策略 $0.392$ 米，架构改进与位姿上下文合力降到 $0.323$ 米，加上路标条件一步降到 $0.243$ 米，是最大的单项增益；去掉目标掩码再降到 $0.226$ 米。相比之下，目标图像 $o_g$ 作为条件几乎无效：基础策略加目标图像只比无条件好 $1.3$ 厘米。带深度的三维路标只比二维好不到 $2$ 厘米（$0.208$ 米），却要把动作维数从 $8$ 维升到 $12$ 维，规划里反而更难搜。</p>
+<p>规划实验（表 4，128 个任务）是全文的高潮：初始距离 $0.704$ 米，1-NN 复制基线 $0.672$ 米，无条件策略 $0.650$ 米，NoMaD $0.585$ 米，分层扩散策略 HDP $0.512$ 米，低层关节空间 CEM（PEVA CEM）$0.616$ 米，而提升世界模型 CEM（Lifted CEM，2D 路标）$0.374$ 米。也就是说，低层搜索只把误差减少了 $8.8$ 厘米，提升搜索减少了 $33$ 厘米，两者减少量之比约为 $3.8$ 倍——这就是摘要里 $3.8\times$ 的真实口径；最终误差之比则是 $0.616 / 0.374 \approx 1.65$ 倍。值得注意的是，HDP 这样的纯策略方法（$0.512$ 米）都好于低层 CEM（$0.616$ 米）：在高维关节空间里做搜索，不仅没帮上忙，反而比学好的策略还差。</p>
+<p>定性结果同样重要。图 6 显示策略能响应训练数据里没有的反事实路标：只给一个头的路标点，它会让智能体向右移动同时向左看；把四个路标点标到长椅上方，它会让智能体爬上长椅。图 7 显示同一组路标在不同场景下触发不同动作：在灶台前抓锅，在空房间里向前走——策略确实在用图像上下文解释路标，而不是死记路标到动作的映射。图 8 的规划可视化则显示，提升 CEM 的解能复现真实动作轨迹，且策略能忽略搜索给出的离群路标点。</p>
+<p>泛化实验（表 5）把 Nymeria 的 6、19、34 号地点从策略训练集中拿掉、换成其他地点，再在这些未见环境上规划：用未见环境训练的策略，提升 CEM 的全部关节 MJE 为 $0.362$ 米，只比用全量策略的 $0.333$ 米略差，且远好于 PEVA CEM 的 $0.553$ 米。注意这个泛化的对象只是轻量策略——世界模型 PEVA 本身在所有环境上都见过，结论不能外推为世界模型泛化。附录的灵巧手实验（DexWM，表 6）是另一个佐证：低层 CEM 的全部关节 MJE 为 $13.81$ 厘米，比什么都不做的初始距离 $10.46$ 厘米还差，而提升 CEM 为 $7.98$ 厘米。</p>
+<ul><li>路标条件是最大单项增益：目标条件 MJE 从 $0.323$ 米降到 $0.243$ 米</li><li>规划：Lifted CEM $0.374$ 米 vs PEVA CEM $0.616$ 米，减少量之比约 $3.8$ 倍</li><li>反事实路标与场景上下文实验：策略会泛化、会按场景解释同一组路标</li><li>未见环境：持出策略 $0.362$ 米 vs 全量策略 $0.333$ 米，远好于 PEVA CEM 的 $0.553$ 米</li></ul>
+<h2 class="sec-num">实验结果 · 数据</h2>
+<h3>CEM 规划：全部关节平均误差（越低越好，单位：米）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>初始距离</td><td>0.704 m</td></tr>
+<tr><td>PEVA CEM（低层关节空间）</td><td>0.616 m</td></tr>
+<tr><td>NoMaD（策略）</td><td>0.585 m</td></tr>
+<tr><td>HDP（策略）</td><td>0.512 m</td></tr>
+<tr><td>Lifted CEM（3D 路标）</td><td>0.42 m</td></tr>
+<tr><td>Lifted CEM（2D 路标，本篇）</td><td>0.374 m</td></tr>
+</tbody></table>
+<div class="bar-row"><span class="lbl">初始距离</span><span class="bar" style="width:100.0%"></span><span class="val">0.704 m</span></div>
+<div class="bar-row"><span class="lbl">PEVA CEM（低层关节空间）</span><span class="bar" style="width:87.5%"></span><span class="val">0.616 m</span></div>
+<div class="bar-row"><span class="lbl">NoMaD（策略）</span><span class="bar" style="width:83.1%"></span><span class="val">0.585 m</span></div>
+<div class="bar-row"><span class="lbl">HDP（策略）</span><span class="bar" style="width:72.7%"></span><span class="val">0.512 m</span></div>
+<div class="bar-row"><span class="lbl">Lifted CEM（3D 路标）</span><span class="bar" style="width:59.7%"></span><span class="val">0.42 m</span></div>
+<div class="bar-row hl"><span class="lbl">Lifted CEM（2D 路标，本篇）</span><span class="bar" style="width:53.1%"></span><span class="val">0.374 m</span></div>
+<h3>策略消融：目标条件生成全部关节 MJE（越低越好，单位：米）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>初始距离</td><td>0.426 m</td></tr>
+<tr><td>基础策略</td><td>0.392 m</td></tr>
+<tr><td>+架构与位姿上下文</td><td>0.323 m</td></tr>
+<tr><td>+路标条件</td><td>0.243 m</td></tr>
+<tr><td>+去掩码</td><td>0.226 m</td></tr>
+<tr><td>3D 路标 + 去掩码</td><td>0.208 m</td></tr>
+</tbody></table>
+<div class="bar-row"><span class="lbl">初始距离</span><span class="bar" style="width:100.0%"></span><span class="val">0.426 m</span></div>
+<div class="bar-row"><span class="lbl">基础策略</span><span class="bar" style="width:92.0%"></span><span class="val">0.392 m</span></div>
+<div class="bar-row"><span class="lbl">+架构与位姿上下文</span><span class="bar" style="width:75.8%"></span><span class="val">0.323 m</span></div>
+<div class="bar-row"><span class="lbl">+路标条件</span><span class="bar" style="width:57.0%"></span><span class="val">0.243 m</span></div>
+<div class="bar-row"><span class="lbl">+去掩码</span><span class="bar" style="width:53.1%"></span><span class="val">0.226 m</span></div>
+<div class="bar-row hl"><span class="lbl">3D 路标 + 去掩码</span><span class="bar" style="width:48.8%"></span><span class="val">0.208 m</span></div>
+<h3>未见环境：CEM 规划全部关节 MJE（越低越好，单位：米）</h3>
+<table class="data"><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>
+<tr><td>初始距离</td><td>0.597 m</td></tr>
+<tr><td>PEVA CEM</td><td>0.553 m</td></tr>
+<tr><td>Lifted CEM（未见环境训练的策略）</td><td>0.362 m</td></tr>
+<tr><td>Lifted CEM（本篇）</td><td>0.333 m</td></tr>
+</tbody></table>
+<div class="bar-row"><span class="lbl">初始距离</span><span class="bar" style="width:100.0%"></span><span class="val">0.597 m</span></div>
+<div class="bar-row"><span class="lbl">PEVA CEM</span><span class="bar" style="width:92.6%"></span><span class="val">0.553 m</span></div>
+<div class="bar-row"><span class="lbl">Lifted CEM（未见环境训练的策略）</span><span class="bar" style="width:60.6%"></span><span class="val">0.362 m</span></div>
+<div class="bar-row hl"><span class="lbl">Lifted CEM（本篇）</span><span class="bar" style="width:55.8%"></span><span class="val">0.333 m</span></div>
+<p>表 4 是全文最关键的数字：128 个任务、6 轮 CEM、每轮 64 个样本下，初始距离 $0.704$ 米，低层关节空间 CEM 只降到 $0.616$ 米，而提升世界模型 CEM 降到 $0.374$ 米，绝对误差缩小到约原来的 $1.65$ 倍；摘要的 $3.8\times$ 指的是误差减少量之比（$33$ 厘米对 $8.8$ 厘米），不是最终误差之比，引用时必须同时报绝对 MJE。更值得注意的是基线对比：只用策略不用规划的 HDP 也有 $0.512$ 米，好于低层 CEM 的 $0.616$ 米——在高维关节空间里做搜索，不仅没帮上忙，反而比学好的策略还差，这正是“搜索在高维下失效”的直接证据。</p>
+<p>消融实验把功劳分得很清楚。表 1 目标条件生成的全部关节 MJE 从初始 $0.426$ 米起步，基础策略只降到 $0.392$ 米，架构改进与位姿上下文合力降到 $0.323$ 米，而加上路标条件一步降到 $0.243$ 米，是最大的单项增益；去掉目标掩码再降到 $0.226$ 米。表 3 的分解实验进一步定位了瓶颈：给定真实目标姿态 $p_g$ 时运动生成 MJE 只有 $0.105$ 米，而从目标观测 $o_g$ 预测 $p_g$ 的 MJE 高达 $0.279$ 米——难的不是“怎么动过去”，而是“从第一视角图像里认出目标姿态”，这正是路标比目标图像更有效的根本原因。</p>
+<p>数字的水分与局限也要点明。第一，MJE 是把预测动作积分成姿态再算距离，衡量的是开环视频预测加动作积分，不是真实机器人闭环执行的成功率，论文没有任何硬件实验。第二，任务经过筛选：要求目标姿态至少一个关节在当前观测 $o_t$ 中可见、且初始 MJE 不低于 $0.1$ 米，排除了最难（看不见目标）和最 trivial 的任务。第三，附录表 6 的灵巧手实验里，低层 CEM 的全部关节 MJE 为 $13.81$ 厘米，比什么都不做的初始距离 $10.46$ 厘米还差，而提升 CEM 为 $7.98$ 厘米——低层搜索在高维下会主动变差，这个反直觉的结果比主实验更能说明提升的必要性。第四，未见环境的泛化只针对策略，世界模型 PEVA 本身在所有环境上都见过，结论不能外推为“世界模型泛化”。</p>
+<figure><img src="../assets/lifting-embodied-fig5.png" alt="论文原图 · 图 8：规划解的可视化。每行从左到右是带路标的当前观测 、可视化的动作序列（上行）、生成的观测序列（下行）与目标观测 ；任务 1 是绕房间行走，任务 2 是抬手把塑料袋放到柜台上。重点看" loading="lazy"><figcaption>论文原图 · 图 8：规划解的可视化。每行从左到右是带路标的当前观测 $o_t$、可视化的动作序列（上行）、生成的观测序列（下行）与目标观测 $o_g$；任务 1 是绕房间行走，任务 2 是抬手把塑料袋放到柜台上。重点看最后生成的观测与目标观测 $o_g$ 的接近程度，以及策略能忽略搜索给出的离群路标点。</figcaption></figure>
+<h2 class="sec-num">局限与争议</h2>
+<p>最直接的局限是头部朝向不受控。四个路标点里有头的目标位置，但没有头的朝向；智能体可以在走向目标的同时朝任意方向看，这会改变世界模型生成的观测、进而影响规划代价的计算。作者承认，显式控制头部姿态（例如指定注视目标）是后续工作。</p>
+<p>第二个局限是路标的表达能力上限：目标姿态完全在当前观测之外时，路标无法指定它。二维投影本身也有深度歧义，沿视线方向的移动在图像上几乎不动。作者认为这个限制可以接受，因为世界模型在生成未见空间时本来就会幻觉；但这也意味着，提升世界模型只适合“目标在视野内”的近程任务，远程导航仍需先由其他模块把目标带进视野。</p>
+<p>第三个局限在评测层面：全部定量结果都是开环视频预测加动作积分的 MJE，没有真实机器人或真人动作捕捉的闭环执行验证；高层规划视界固定为 $L=1$，即每次规划只做一个 $T=8$ 步的高层动作，更长程的多步高层规划没有充分展开；任务还经过筛选（目标至少一个关节可见、初始 MJE 不低于 $0.1$ 米）。此外，冻结 PEVA 是一把双刃剑：提升继承了 PEVA 的全部能力，也继承了它的全部误差与偏差，策略的动作误差还会经过世界模型放大。</p>
+<p>争议点主要在数字口径与适用边界。摘要的“$3.8\times$ lower mean joint error”按字面会被读成最终误差缩小到约四分之一，实际是误差减少量之比，最终误差之比约 $1.65$ 倍，引用时需要澄清。另一个值得争论的是：路标接口的有效性高度依赖 Nymeria 数据分布内的短时运动模式，换到动作风格差异大的具身（例如四足、轮式）上，四个叶关节的定义与策略都需要重做，方法本身是通用的、实例化是专用的。</p>
+<ul><li>头部朝向不受控：路标只给位置、不给注视方向</li><li>画框外的目标无法指定；二维投影有深度歧义</li><li>只有开环 MJE 评测，无真实机器人闭环执行；高层视界固定 $L=1$</li><li>$3.8\times$ 是减少量之比而非最终误差之比，引用时需澄清</li></ul>
+<h2 class="sec-num">为什么今天还重要</h2>
+<p>这篇论文今天还重要，首先因为它把上一篇综述的判断落到了实处。综述说具身世界模型的价值要从 Plausible 升级到 Controllable 再到 Actionable，本篇就是一次完整的升级演示：拿一个已经能生成逼真第一视角视频的世界模型，不动它，只加一个 $58.1$M 参数的策略与一个 $8$ 维的路标接口，就让它从“能看”变成“能规划、能量化地走近目标”。它证明了通往 Actionable 的路不一定是训更大的世界模型，也可能是给现有世界模型换一个更好的接口。</p>
+<p>其次，“冻结大模型 + 轻量适配器”的范式在具身领域同样成立，而且收益更大。语言与视觉领域早已习惯只训适配层，具身领域却长期默认“要控制就得端到端重训”。本篇反其道而行之：世界模型负责它最擅长的事（外观与物理一致性），策略负责它最擅长的事（短时运动模式），规划器负责搜索——三者各司其职，训练成本极低，换基座、换任务时只需重训轻量部分。附录里把同一套做法搬到灵巧手世界模型 DexWM 上同样有效，说明接口思想不只属于人体。</p>
+<p>最后，它为后来者划出了清晰的待办清单：头部朝向与注视控制、画框外目标的表达、多步高层规划（$L&gt;1$）、真实硬件闭环验证，以及综述要求的共享评测基准。任何一个方向做出来，都是对这篇工作的直接延续。更长远看，当世界模型成为具身智能的通用底座时，真正的竞争可能不在谁的视频更逼真，而在谁的接口更低维、更可视、更易搜索——而路标正是这类接口的第一个扎实样本。</p>
+<ul><li>把综述的 Controllable→Actionable 落到实处：接口升级比训更大模型更划算</li><li>冻结大模型 + 轻量适配器”范式在具身领域同样成立，且可迁移到灵巧手</li><li>待办清单清晰：头部朝向、框外目标、多步高层规划、硬件闭环、共享评测</li></ul>
+<h2>关键术语</h2>
+<dl class="kv"><dt>提升世界模型（Lifted World Model，LWM）</dt><dd>在冻结的低层世界模型前接一个策略，把高层动作映射为低层动作序列，使整个复合体接受高层动作输入、输出未来观测；提升只加接口层，不改世界模型本身。</dd><dt>路标动作（Waypoint Action）</dt><dd>高层动作空间的基本单位：叶关节（骨盆、头、左右手）目标位置在当前观测图像上的二维投影点，四个点共 $8$ 维，低维、可视化、易手标、易搜索。</dd><dt>扩散策略（Diffusion Policy）</dt><dd>本篇的策略结构：以去噪扩散过程在关节动作空间中生成 $T=8$ 步的低层动作序列，条件是图像与位姿上下文加路标标注图，用 DINOv3-S 编码器提取视觉特征。</dd><dt>交叉熵方法（CEM）</dt><dd>搜索式规划算法：每轮采样 $N$ 条候选动作序列、用世界模型仿真并按与目标观测的感知距离打分，取代价最低的 $M$ 条重拟合高斯先验，再迭代；采样量随动作维度指数增长。</dd><dt>平均关节误差（MJE）</dt><dd>本篇的核心评测指标：预测的最终姿态 $\hat{p}_g$ 与真实目标姿态 $p_g$ 之间，各关节三维位置欧氏距离的平均值，单位为米，越低越好。</dd><dt>PEVA（基座世界模型）</dt><dd>本篇提升的基座世界模型：在 Nymeria 数据集上训练的第一视角人体世界模型，以 $48$ 维关节角位移为动作、预测下一帧第一视角观测；提升实验全程冻结。</dd></dl>
+<h2>思考题</h2>
+<p class="qa-q">思考题 1：为什么二维路标只损失很少信息、带深度的三维路标只好约 $2$ 厘米？在什么情况下二维路标会不够用？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断：2D 路标够用，是因为图像本身补足了缺失的深度信息，而 3D 路标多给的信息恰好是策略已经能从上下文里推断出来的那部分。论文表 1 显示，2D 路标加去掩码的策略目标条件全部关节 MJE 为 $0.226$ 米，换成带深度的 3D 路标只降到 $0.208$ 米，提升不到 $2$ 厘米，却要把动作维数从 $8$ 维升到 $12$ 维、让 CEM 搜索更难，规划里 3D 路标反而在多轮迭代后落后。理由链是：路标点在图像上的位置、四个路标点之间的相对间距、以及当前观测 $o_t$ 里的场景几何，共同约束了目标姿态的大致深度，策略在训练中已经学会利用这些线索；真正卡住性能的不是深度，而是从第一视角目标图像 $o_g$ 里认出目标姿态本身——表 3 的分解实验显示，给定真实目标姿态 $p_g$ 时运动生成的 MJE 只有 $0.105$ 米，而从 $o_g$ 预测 $p_g$ 的 MJE 高达 $0.279$ 米。2D 会不够用的情况是目标姿态在图像上高度歧义时，例如手沿视线方向前后移动、路标点在图像上几乎不动，或者目标完全在画框之外——这也正是论文第 6 节承认的局限。</p></div></details>
+<p class="qa-q">思考题 2：论文摘要里 $3.8\times$ 这个数字到底是怎么算出来的？只看这个数字会误导什么？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断：$3.8\times$ 是“误差减少量之比”，不是“最终误差之比”，只看这个数字会高估提升幅度，论文摘要的表述在此处有误导性。表 4 的绝对数字是：初始距离 $0.704$ 米，低层关节空间 CEM（PEVA CEM）降到 $0.616$ 米，提升世界模型 CEM（Lifted CEM）降到 $0.374$ 米；最终误差之比是 $0.616 / 0.374 \approx 1.65$ 倍，而不是 $3.8$ 倍。$3.8$ 倍来自减少量之比：PEVA CEM 只减少了 $8.8$ 厘米，而 Lifted CEM 减少了 $33$ 厘米，$33 / 8.8 \approx 3.75$。这个口径本身是合法的——它衡量的是“规划带来的改进”，低层搜索几乎没改进、高层搜索改进很大——但摘要写成“$3.8\times$ lower mean joint error”很容易被读成最终误差缩小到约四分之一。正确的读法是：Lifted CEM 把误差从 $0.704$ 米降到 $0.374$ 米（约 $47\%$），而直接在关节空间里搜几乎只降了 $12.5\%$；后续工作引用时应同时报绝对 MJE，否则会把一个扎实的 $1.65$ 倍改进夸大成 $3.8$ 倍。</p></div></details>
+<p class="qa-q">思考题 3：如果把策略换成直接在高层动作 $a^{\text{HL}}$ 上训练的端到端世界模型（直接预测 $o_{t+T}$），与“策略 + 冻结世界模型”的复合结构相比，各有什么得失？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans"><p>判断：复合结构是更务实的选择，端到端直接预测的代价是失去可复用的世界模型、且要重新学习本已解决的视频动力学，得失取决于世界模型是否已经足够好。复合结构的好处有三点：第一，世界模型 PEVA 完全冻结，策略只有 $58.1$M 参数（附录表 9，PEVA 为 $1060.1$M 参数），训练 10 个 epoch 即可，成本极低；第二，策略只学 $T=8$ 步的短时运动模式（行走、伸手、抓握），这是数据密集、易学的部分，而长时外观与物理一致性继续由世界模型负责；第三，换一个世界模型或换一个任务时，接口层可以复用或只重训策略。端到端直接预测 $o_{t+T}$ 的好处是少一次误差传递——复合结构里策略的动作误差会经过世界模型放大，且策略与世界模型各自的分布外行为会叠加——但代价是新模型要同时学会运动模式与视频生成，需要与 PEVA 相当的数据与算力，还会丢失 PEVA 已有的泛化能力。论文的选择暗含一个判断：当基座世界模型已经“足够好”时，接口适配的边际收益高于重训；而当世界模型本身在目标场景下频繁幻觉时，端到端重训或微调世界模型才是正路，这也是后续工作可以探索的分叉点。</p></div></details>
+<h2>谱系与位置</h2>
+<p>上一篇（第 19 篇）是姚南杰等人《World Models for Embodied Intelligence》的综述，它把具身世界模型的价值定为三级阶梯——Plausible（画面与物理保真）、Controllable（正确响应动作干预）、Actionable（在规划与控制中带来可测量的行为增益），并批评当时多数工作只停留在第一级。本篇是这条判断最直接的实例化：它取一个已经 Plausible 的第一视角人体世界模型 PEVA，不去重训它，而是给它换一个可控的接口（二维路标动作），再用 CEM 规划把“可控”兑现为可测量的行为增益（MJE 从 $0.704$ 米降到 $0.374$ 米），完整走完了综述里 Controllable→Actionable 的那一步。承继关系非常清晰：综述诊断“动作条件化是瓶颈”，本篇的全部设计就是针对这个瓶颈的工程回答；综述强调“视觉质量与功能效用必须分开报告”，本篇的评测也确实不用图像质量分数、只用姿态误差 MJE。分歧同样值得注意：综述是覆盖几何、物理、动作三维接地与四条改进回路的框架性工作，本篇只啃其中一小块——高层动作接口，不碰几何与物理接地、不做闭环验证与恢复；综述要求共享起点的分支干预对照与可比评测，本篇的评测仍是自采的 Nymeria 任务、 bespoke 的 MJE 口径；而且综述面向的是通用具身智能，本篇只验证了一个人类上半身具身、一个数据集、一种规划器。可以说：综述画出了地图，本篇只是在地图上把“接口”这一条路走通了——走通得很扎实，但地图上其他路仍是空白。</p>
+<section class="notes"><h2>我的笔记</h2><textarea id="paper-notes" placeholder="写下你的想法、疑问或灵感……"></textarea><div><button id="save-notes" type="button">保存笔记</button><span class="saved" id="notes-saved"></span></div></section>
+
+<div class="pager"><a href="embodied-world-models.html">← 上一篇：World Models for Embodied Intelligence</a><a href="../papers.html">全部精读</a><span></span></div>
+<footer>Jocehi 的论文精读 · Interactive World Model 系列</footer>
+</article>
+<aside class="sidebar"><h3>全部精读</h3><ol><li><a href="lifting-embodied-world-models.html" class="active"><span class="daynum">Day 20</span>Lifting Embodied World Models for Planning and Control <span class="badge">最新</span></a></li><li><a href="embodied-world-models.html"><span class="daynum">Day 19</span>World Models for Embodied Intelligence: From Plausible to Controllable to Actionable</a></li><li><a href="multiworldbench.html"><span class="daynum">Day 18</span>MultiWorldBench: Do Independently Controlled Views Describe One Shared World?</a></li><li><a href="solaris.html"><span class="daynum">Day 17</span>Multiplayer Interactive World Models with Representation Autoencoders</a></li><li><a href="matrix-game-3.html"><span class="daynum">Day 16</span>Matrix-Game 3.0: Real-Time and Streaming Interactive World Model with Long-Horizon Memory</a></li><li><a href="gamma-world.html"><span class="daynum">Day 15</span>Gamma-World: Generative Multi-Agent World Modeling Beyond Two Players</a></li><li><a href="matrix-game-2.html"><span class="daynum">Day 14</span>Matrix-game 2.0: An open-source, real-time, and streaming interactive world model</a></li><li><a href="multigen.html"><span class="daynum">Day 13</span>MultiGen: Level-Design for Editable Multiplayer Worlds in Diffusion Game Engines</a></li><li><a href="gamengen.html"><span class="daynum">Day 12</span>Diffusion Models Are Real-Time Game Engines</a></li><li><a href="diamond.html"><span class="daynum">Day 11</span>Diffusion for World Modeling: Visual Details Matter in Atari</a></li><li><a href="genie.html"><span class="daynum">Day 10</span>Genie: Generative Interactive Environments</a></li><li><a href="gaia-1.html"><span class="daynum">Day 9</span>GAIA-1: A Generative World Model for Autonomous Driving</a></li><li><a href="tdmpc2.html"><span class="daynum">Day 8</span>TD-MPC2: Scalable, Robust World Models for Continuous Control</a></li><li><a href="dreamerv3.html"><span class="daynum">Day 7</span>Mastering Diverse Domains through World Models</a></li><li><a href="iris.html"><span class="daynum">Day 6</span>Transformers are Sample-Efficient World Models</a></li><li><a href="dreamerv2.html"><span class="daynum">Day 5</span>Mastering Atari with Discrete World Models</a></li><li><a href="muzero.html"><span class="daynum">Day 4</span>Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model</a></li><li><a href="dreamer.html"><span class="daynum">Day 3</span>Dream to Control: Learning Behaviors by Latent Imagination</a></li><li><a href="planet.html"><span class="daynum">Day 2</span>Learning Latent Dynamics for Planning from Pixels</a></li><li><a href="world-models.html"><span class="daynum">Day 1</span>World Models</a></li></ol></aside>
+</div>
+</div>
+<script>(function(){var K='jocehi-paper-notes-20';var D='jocehi-paper-done-20';var B='jocehi-paper-bookmark-20';var ta=document.getElementById('paper-notes');try{ta.value=localStorage.getItem(K)||''}catch(e){}document.getElementById('save-notes').addEventListener('click',function(){try{localStorage.setItem(K,ta.value);document.getElementById('notes-saved').textContent='已保存 ✓'}catch(e){}});var done=document.querySelector('.btn-done'),bm=document.querySelector('.btn-bookmark');function paint(){var d=false,b=false;try{d=localStorage.getItem(D)==='1';b=localStorage.getItem(B)==='1'}catch(e){}done.textContent=d?'✓ 已读完':'标记读完';done.classList.toggle('done',d);bm.textContent=b?'★ 已收藏':'☆ 收藏';bm.classList.toggle('on',b)}done.addEventListener('click',function(){try{localStorage.setItem(D,localStorage.getItem(D)==='1'?'0':'1')}catch(e){}paint()});bm.addEventListener('click',function(){try{localStorage.setItem(B,localStorage.getItem(B)==='1'?'0':'1')}catch(e){}paint()});paint();})();</script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=9b97ba8"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
