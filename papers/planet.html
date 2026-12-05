@@ -74,6 +74,7 @@ $$</p>
 <p>外层是数据收集与模型训练交替的循环：先用 $S=5$ 个随机动作的种子回合建数据集，每 $C=100$ 次更新就用当前模型规划着收集一个新回合，动作加 $\mathcal{N}(0, 0.3)$ 的高斯探索噪声；每步动作重复 $R$ 次以缩短规划视野、给模型更清晰的学习信号，$R$ 因任务而异（摆起杆子为 $R=8$，到达、猎豹、接球为 $R=4$，手指旋转、行走为 $R=2$）。模型越准、收集的数据越好，数据越好、模型越准，这正是 PlaNet 的飞轮。</p>
 <ul><li>变分下界等于重建项减 KL 复杂度项，奖励损失与观测损失类比</li><li>标准目标只训练一步预测；latent overshooting 把全部距离 $d$ 的多步先验在隐空间拉向后验</li><li>CEM 每步采样 $J=1000$ 条序列、取前 $K=100$ 条重拟合、迭代 $I=10$ 次，视野 $H=12$</li><li>MPC 每步重规划只执行 $μ_t$；新观测后信念重置，避免局部最优</li><li>每 $C=100$ 次更新收集一回合，动作加 $\mathcal{N}(0, 0.3)$ 探索噪声</li></ul>
 <figure><img src="../assets/planet-overshooting.png" alt="Latent overshooting 示意：多步先验预测在隐空间中被拉向对应的后验，从而训练模型的多步预测能力，而不必解码图像。" loading="lazy"><figcaption>Latent overshooting 示意：多步先验预测在隐空间中被拉向对应的后验，从而训练模型的多步预测能力，而不必解码图像。</figcaption></figure>
+<figure><img src="../assets/planet-fig1.png" alt="论文原图 · 图 11：Cheetah 任务上不同规划设置的表现（132–837 分）。来源：arXiv:1811.04551" loading="lazy"><figcaption>论文原图 · 图 11：Cheetah 任务上不同规划设置的表现（132–837 分）。来源：arXiv:1811.04551</figcaption></figure>
 <h2 class="sec-num">实验与结果</h2>
 <p>实验在 DeepMind Control Suite 的六个图像连续控制任务上进行，观测均为 $64\times64\times3$ 的第三人称相机图像：摆起杆子要求长视野与记住出画的小车，到达任务奖励稀疏，手指旋转涉及接触动力学，猎豹奔跑的状态与动作空间更大，接球只有接到球时才有稀疏奖励，行走要先站起来再走、还伴随与地面的碰撞。除动作重复外全部任务共用超参数，训练在单块 V100 上耗时 10 到 20 小时。</p>
 <p>与无模型方法的对比是论文最亮眼的结果（详见结果图表，数字取自表 1）：100 个回合内，PlaNet 在全部任务上超过训练了 10 万个回合的 A3C；500 个回合后，基本追平用图像训练了 10 万个回合的 D4PG，只在手指旋转任务上例外；猎豹奔跑任务上 PlaNet 以 662 分超过 D4PG 的 524 分，相对提升约 26%。相对 D4PG 的数据效率增益在 40 到 500 倍以上。</p>
@@ -133,6 +134,9 @@ $$</p>
 <figure><img src="../assets/planet-cheetah-rssm.png" alt="猎豹奔跑任务上 RSSM 的表现：用完整 RSSM 学习的智能体在该任务上的学习情况。" loading="lazy"><figcaption>猎豹奔跑任务上 RSSM 的表现：用完整 RSSM 学习的智能体在该任务上的学习情况。</figcaption></figure>
 <figure><img src="../assets/planet-cheetah-ssm.png" alt="同一猎豹奔跑任务上仅用随机状态空间模型（SSM）的对照结果，与 RSSM 形成对比。" loading="lazy"><figcaption>同一猎豹奔跑任务上仅用随机状态空间模型（SSM）的对照结果，与 RSSM 形成对比。</figcaption></figure>
 <figure><img src="../assets/planet-diagnostics.png" alt="诊断图：模型各部分与消融对照对最终性能的影响。" loading="lazy"><figcaption>诊断图：模型各部分与消融对照对最终性能的影响。</figcaption></figure>
+<figure><img src="../assets/planet-fig2.png" alt="论文原图 · 图 3：PlaNet 与无模型算法及另两种模型设计的六任务对比。来源：arXiv:1811.04551" loading="lazy"><figcaption>论文原图 · 图 3：PlaNet 与无模型算法及另两种模型设计的六任务对比。来源：arXiv:1811.04551</figcaption></figure>
+<figure><img src="../assets/planet-fig3.png" alt="论文原表 · 表 1：PlaNet 仅 1,000 回合即达 D4PG 10 万回合的水平。来源：arXiv:1811.04551" loading="lazy"><figcaption>论文原表 · 表 1：PlaNet 仅 1,000 回合即达 D4PG 10 万回合的水平。来源：arXiv:1811.04551</figcaption></figure>
+<figure><img src="../assets/planet-fig4.png" alt="论文原图 · 图 9（PlaNet 面板）：开环预测 50 步仍像素级准确。来源：arXiv:1811.04551" loading="lazy"><figcaption>论文原图 · 图 9（PlaNet 面板）：开环预测 50 步仍像素级准确。来源：arXiv:1811.04551</figcaption></figure>
 <h2 class="sec-num">局限与争议</h2>
 <p>最实在的局限是规划视野与算力。CEM 的视野只有 $H=12$ 步，视野之外的奖励没有任何价值函数来估计，智能体本质上是短视的；同时每步要评估 $J=1000$ 条序列、迭代 $I=10$ 次，推理成本远高于一次前向的策略网络。论文自己在未来工作里承认，学一个价值函数来估计视野之外的奖励、以及用基于梯度的规划提效，都是自然的下一步。</p>
 <p>其次是动作重复 $R$ 这个手工旋钮：它在不同任务上取不同值（$R=2$ 到 $R=8$），是论文点名“重要”的超参数之一，等于把时间抽象这件事外包给了人工调参。后续工作用层级模型或可变时间步来取代固定动作重复，正是对这一局限的回应。</p>
@@ -162,7 +166,7 @@ $$</p>
 </div>
 <script>(function(){var K='jocehi-paper-notes-2';var D='jocehi-paper-done-2';var B='jocehi-paper-bookmark-2';var ta=document.getElementById('paper-notes');try{ta.value=localStorage.getItem(K)||''}catch(e){}document.getElementById('save-notes').addEventListener('click',function(){try{localStorage.setItem(K,ta.value);document.getElementById('notes-saved').textContent='已保存 ✓'}catch(e){}});var done=document.querySelector('.btn-done'),bm=document.querySelector('.btn-bookmark');function paint(){var d=false,b=false;try{d=localStorage.getItem(D)==='1';b=localStorage.getItem(B)==='1'}catch(e){}done.textContent=d?'✓ 已读完':'标记读完';done.classList.toggle('done',d);bm.textContent=b?'★ 已收藏':'☆ 收藏';bm.classList.toggle('on',b)}done.addEventListener('click',function(){try{localStorage.setItem(D,localStorage.getItem(D)==='1'?'0':'1')}catch(e){}paint()});bm.addEventListener('click',function(){try{localStorage.setItem(B,localStorage.getItem(B)==='1'?'0':'1')}catch(e){}paint()});paint();})();</script>
 <script src="../assets/detail-rail.js?v=b3736fd"></script>
-<script src="../assets/search-index.js?v=71a9aa3"></script>
+<script src="../assets/search-index.js?v=9b97ba8"></script>
 <script src="../assets/sub-effects.js?v=c053103"></script>
 </body>
 </html>

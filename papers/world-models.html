@@ -35,6 +35,7 @@
 <p>更激进的一步是“梦境训练”：既然世界模型能生成未来的观测分布，智能体就可以完全在自己幻觉出的虚拟环境里训练策略，再把策略迁移回真实环境。论文的 VizDoom 实验正是要证明这一点——智能体从未在真实 VizDoom 里训练过策略，却能在其中存活下来。</p>
 <ul><li>拆分：大世界模型（理解）+ 小控制器（决策），各用最适合自己的方式训练。</li><li>世界模型无监督训练，不接触奖励；控制器是唯一接触奖励的部分。</li><li>世界模型可作为可替代真实环境的虚拟环境，支持梦境训练与迁移。</li></ul>
 <figure><img src="../assets/wm-overview.png" alt="V—M—C 整体结构与信息流总览：视觉模型 V 把图像压缩为潜向量，记忆模型 M 预测未来潜向量的分布，控制器 C 根据当前潜向量与记忆状态输出动作。" loading="lazy"><figcaption>V—M—C 整体结构与信息流总览：视觉模型 V 把图像压缩为潜向量，记忆模型 M 预测未来潜向量的分布，控制器 C 根据当前潜向量与记忆状态输出动作。</figcaption></figure>
+<figure><img src="../assets/world-models-fig3.png" alt="论文原图 · 图 3：用概率生成模型模仿 OpenAI Gym 环境。来源：arXiv:1803.10122" loading="lazy"><figcaption>论文原图 · 图 3：用概率生成模型模仿 OpenAI Gym 环境。来源：arXiv:1803.10122</figcaption></figure>
 <h2 class="sec-num">模型结构与关键机制</h2>
 <p>智能体由三个部分组成，记为 V、M、C。视觉模型 V 是一个卷积变分自编码器（ConvVAE）：输入是缩放到 64×64×3 的 RGB 图像，经过 4 层步长为 2 的卷积编码为均值 $\mu$ 与标准差 $\sigma$，再从高斯分布 $\mathcal{N}(\mu, \sigma I)$ 中采样出潜向量 $z$；解码器用 4 层反卷积把 $z$ 还原为图像。CarRacing 的潜向量维度 $N_z = 32$，VizDoom 为 64。VAE 的高斯先验既限制了压缩的信息容量，也让模型对 M 生成的不真实 $z$ 更鲁棒。</p>
 <p>记忆模型 M 是一个 MDN-RNN：以 LSTM 为主干，输出层是混合密度网络（Mixture Density Network）。它建模的条件分布是 $p(z_{t+1} \mid a_t, z_t, h_t)$，即在当前动作 $a_t$、当前潜向量 $z_t$ 与 RNN 隐状态 $h_t$ 的条件下，下一潜向量的概率分布。这个分布被近似为 5 个高斯的混合，每个分量是因子化（对角协方差）的高斯，不建模 $z$ 各维度之间的相关系数 $\rho$。之所以输出分布而不是确定性预测，是因为环境本身是随机的，且混合分布能表示离散的随机事件——例如怪物“开火还是不动”这种多模态的未来。采样时有一个温度参数 $\tau$：把混合分布的标准差按 $\tau$ 缩放，$\tau$ 越小采样越集中、环境越接近确定性，$\tau$ 越大未来越随机、梦境越难。</p>
@@ -42,6 +43,8 @@
 <ul><li>V：ConvVAE，64×64×3 输入，4 层卷积编码、4 层反卷积解码，$N_z = 32$（赛车）/ 64（Doom）。</li><li>M：LSTM + MDN，建模 $p(z_{t+1} \mid a_t, z_t, h_t)$，5 个对角高斯混合，温度 $\tau$ 调节随机性。</li><li>C：线性模型 $a_t = W_c [z_t; h_t] + b_c$，参数极少，动作经 tanh 截断。</li><li>输入 C 的是“现在”（$z_t$）与“对未来的预期”（$h_t$）的拼接。</li></ul>
 <figure><img src="../assets/wm-vae.png" alt="视觉模型 V 的流程：卷积变分自编码器把 64×64×3 的图像编码为潜向量 z，再由反卷积解码器把潜向量还原为图像。" loading="lazy"><figcaption>视觉模型 V 的流程：卷积变分自编码器把 64×64×3 的图像编码为潜向量 z，再由反卷积解码器把潜向量还原为图像。</figcaption></figure>
 <figure><img src="../assets/wm-schematic.png" alt="世界模型的工作示意：V 编码当前观测、M 预测下一潜向量、C 据此决策，三部分循环运转构成完整的智能体。" loading="lazy"><figcaption>世界模型的工作示意：V 编码当前观测、M 预测下一潜向量、C 据此决策，三部分循环运转构成完整的智能体。</figcaption></figure>
+<figure><img src="../assets/world-models-fig1.png" alt="论文原图 · 图 4：智能体由视觉（V）、记忆（M）、控制器（C）三部分组成。来源：arXiv:1803.10122" loading="lazy"><figcaption>论文原图 · 图 4：智能体由视觉（V）、记忆（M）、控制器（C）三部分组成。来源：arXiv:1803.10122</figcaption></figure>
+<figure><img src="../assets/world-models-fig2.png" alt="论文原图 · 图 8：V、M、C 与环境的交互流程图。来源：arXiv:1803.10122" loading="lazy"><figcaption>论文原图 · 图 8：V、M、C 与环境的交互流程图。来源：arXiv:1803.10122</figcaption></figure>
 <h2 class="sec-num">训练与推理流程</h2>
 <p>训练分三步走，且 V 与 M 是分开训练的。第一步，用随机策略在真实环境中收集 10,000 条随机 rollout，记录每步的观测与动作；第二步，用这些帧训练 VAE，损失为重建的 $L_2$ 距离加 KL 散度，训练 1 个 epoch，单块 GPU 上不到一小时；第三步，把每帧编码为 $z$，再用 $(z_t, a_t)$ 序列以教师强制（teacher forcing）方式训练 MDN-RNN 20 个 epoch，目标是最大化下一潜向量的对数似然。为了防止 MDN-RNN 过拟合到某一次采样的 $z$，训练时每次构造 batch 都重新从 $\mathcal{N}(\mu, \sigma)$ 中采样 $z$。CarRacing 的 LSTM 有 256 个隐单元，VizDoom 为 512 个。</p>
 <p>推理时（真实环境中的一次 rollout）流程是：V 把当前观测编码为 $z_t$；C 根据 $[z_t; h_t]$ 输出动作 $a_t$；环境执行 $a_t$ 返回新观测与奖励；M 以 $(a_t, z_t, h_t)$ 为输入更新隐状态得到 $h_{t+1}$，供下一步使用。注意 M 在推理时也持续运转，它不断用自己的预测更新记忆，因此 $h_t$ 始终是“到目前为止的历史与对未来的预期”的压缩。</p>
@@ -93,6 +96,7 @@
 </tbody></table>
 
 <figure><img src="../assets/wm-generations.png" alt="模型生成的帧：世界模型在潜空间中采样、向前推演而生成的未来画面；梦境训练正是建立在这些生成内容之上。" loading="lazy"><figcaption>模型生成的帧：世界模型在潜空间中采样、向前推演而生成的未来画面；梦境训练正是建立在这些生成内容之上。</figcaption></figure>
+<figure><img src="../assets/world-models-fig4.jpg" alt="论文原图 · 图 12：控制器同时用 z_t 与 h_t 时驾驶更稳定。来源：arXiv:1803.10122" loading="lazy"><figcaption>论文原图 · 图 12：控制器同时用 z_t 与 h_t 时驾驶更稳定。来源：arXiv:1803.10122</figcaption></figure>
 <h2 class="sec-num">局限与争议</h2>
 <p>这篇论文最诚实、也最有启发性的部分，是它对“作弊”的讨论。世界模型只是真实环境的近似，它偶尔会生成不符合真实物理的轨迹；而控制器在梦境里拥有 M 的全部隐状态，相当于直接接触了游戏引擎的内部状态，因此它会系统性地寻找模型的漏洞。论文记录了一个典型例子：在低温度下训练的智能体学会了一种“超能力”——通过特定的移动方式让怪物永远不发射火球，甚至让已经出现的火球凭空熄灭。</p>
 <p>温度 $\tau$ 的实验把这个问题量化得很清楚：$\tau = 0.10$ 时虚拟环境得分高达 2086 ± 140 步（几乎满分 2100），但迁移到真实环境只有 193 ± 58 步，比随机策略还差；$\tau = 0.50$ 时同样是虚拟 2060 ± 277、真实 196 ± 50；$\tau = 1.00$ 时虚拟 1145 ± 690、真实 868 ± 511；$\tau = 1.15$ 时虚拟 918 ± 546、真实 1092 ± 556，为最佳；$\tau = 1.30$ 时虚拟 732 ± 269、真实 753 ± 139，得分下降但方差也更小、策略更稳健。结论是：温度太低，模型近乎确定性，控制器会利用模式坍缩（怪物不攻击）刷出虚假高分；温度太高，梦境太难又学不到东西。$\tau$ 本质上是在“真实感”与“可利用性”之间做权衡，是一个需要调的超参数，而非一劳永逸的解法。</p>
@@ -120,7 +124,7 @@
 </div>
 <script>(function(){var K='jocehi-paper-notes-1';var D='jocehi-paper-done-1';var B='jocehi-paper-bookmark-1';var ta=document.getElementById('paper-notes');try{ta.value=localStorage.getItem(K)||''}catch(e){}document.getElementById('save-notes').addEventListener('click',function(){try{localStorage.setItem(K,ta.value);document.getElementById('notes-saved').textContent='已保存 ✓'}catch(e){}});var done=document.querySelector('.btn-done'),bm=document.querySelector('.btn-bookmark');function paint(){var d=false,b=false;try{d=localStorage.getItem(D)==='1';b=localStorage.getItem(B)==='1'}catch(e){}done.textContent=d?'✓ 已读完':'标记读完';done.classList.toggle('done',d);bm.textContent=b?'★ 已收藏':'☆ 收藏';bm.classList.toggle('on',b)}done.addEventListener('click',function(){try{localStorage.setItem(D,localStorage.getItem(D)==='1'?'0':'1')}catch(e){}paint()});bm.addEventListener('click',function(){try{localStorage.setItem(B,localStorage.getItem(B)==='1'?'0':'1')}catch(e){}paint()});paint();})();</script>
 <script src="../assets/detail-rail.js?v=b3736fd"></script>
-<script src="../assets/search-index.js?v=71a9aa3"></script>
+<script src="../assets/search-index.js?v=9b97ba8"></script>
 <script src="../assets/sub-effects.js?v=c053103"></script>
 </body>
 </html>
