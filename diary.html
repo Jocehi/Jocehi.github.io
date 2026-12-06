@@ -3,32 +3,32 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>日记 · Jocehi</title>
+<title>随记 · Jocehi</title>
 <link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
 <link rel="stylesheet" href="assets/style.css?v=b3736fd">
 </head>
 <body>
-<header class="site-nav"><div class="nav-inner"><a class="brand" href="index.html"><img src="avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="papers.html">论文精读</a><a href="rl.html">RL 精讲</a><a href="briefing.html">每日简报</a><a href="coding.html">代码训练</a><a href="review.html">每日复盘</a><a href="diary.html" class="active">日记</a><a href="blog.html">博客</a></nav></div></header>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="index.html"><img src="avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="papers.html">论文精读</a><a href="rl.html">RL 精讲</a><a href="briefing.html">每日简报</a><a href="coding.html">代码训练</a><a href="review.html">每日复盘</a><a href="diary.html" class="active">随记</a><a href="blog.html">余白</a></nav></div></header>
 <canvas id="sakura"></canvas>
 <div class="wrap">
 
 
 <div class="lock" id="diaryLock">
   <div class="lock-icon">🔒</div>
-  <h1>日记</h1>
+  <h1>随记</h1>
   <p class="meta">写给自己的话，输入密码才能打开</p>
   <input type="password" id="diaryPw" placeholder="密码" autocomplete="off">
-  <button class="btn" id="diaryUnlock">打开日记</button>
+  <button class="btn" id="diaryUnlock">打开随记</button>
   <p class="form-tip" id="diaryErr"></p>
 </div>
 
 <div id="diaryApp" hidden>
-  <h1>🔒 日记</h1>
+  <h1>🔒 随记</h1>
   <p class="meta">内容只保存在你自己的浏览器里。换个设备或浏览器是看不到的，记得点导出备份。</p>
 
   <div class="card form-card">
-    <h2 id="dyFormTitle">写日记</h2>
+    <h2 id="dyFormTitle">写随记</h2>
     <label>日期<input type="date" id="dyDate"></label>
     <label>标题（可不填）<input type="text" id="dyTitle" placeholder="今天的一句话……"></label>
     <label>内容<textarea id="dyBody" rows="8" placeholder="今天发生了什么、想到了什么……"></textarea></label>
@@ -41,16 +41,16 @@
     <p class="form-tip" id="dyTip"></p>
   </div>
 
-  <h2>往期日记</h2>
+  <h2>往期随记</h2>
   <div id="dyList"></div>
-  <p class="empty" id="dyEmpty">还没有日记，写下今天的第一篇吧。</p>
+  <p class="empty" id="dyEmpty">还没有随记，写下今天的第一篇吧。</p>
 </div>
 
-<footer>Jocehi 的日记 · 只保存在你的浏览器本地</footer>
+<footer>Jocehi 的随记 · 只保存在你的浏览器本地</footer>
 </div>
 <script src="assets/effects.js?v=b3736fd"></script>
 <script src="assets/diary.js?v=b3736fd"></script>
-<script src="assets/search-index.js?v=71a9aa3"></script>
+<script src="assets/search-index.js?v=1a05c16"></script>
 <script src="assets/sub-effects.js?v=c053103"></script>
 </body>
 </html>
