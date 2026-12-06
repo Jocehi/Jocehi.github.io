@@ -12,14 +12,15 @@
   <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
 </head>
 <body>
-<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">博客</a></nav></div></header>
 <div class="wrap">
 <h1>第 20 课 · HER 事后经验回放</h1>
 <p class="meta">第 20 课 · HER 事后经验回放 · RL 算法每日精讲 · 2026 年 12 月 4 日 · 技巧与扩展 · 进阶 · 约 30 分钟</p>
 <p class="meta">前置知识：DQN / DDPG、稀疏奖励问题</p>
 <div class="thesis">把失败轨迹按实际到达状态重标目标，变废为宝。</div>
 <div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
-<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · HER 事后经验回放 · 30 分钟 · 制作中，完成后将更新到此处</p>
+<video controls preload="metadata" playsinline style="width:100%;border-radius:8px;display:block;background:#1a2332;" src="../assets/video/lesson-20-explainer.mp4"></video>
+<p style="margin:.7rem 0 0;font-size:.88rem;color:#5b6472;">讲解视频 · HER 事后经验回放 · 9 分 21 秒</p>
 </div>
 <details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
 <p>考虑多目标强化学习问题：智能体在每一幕开始时获得一个期望目标 $g$，例如机械臂要把物体推到或搬到指定位置，只有当最终状态或某一时刻的状态足够接近 $g$ 时才获得奖励，否则奖励为 $0$。这是一种典型的稀疏奖励任务：随机探索几乎永远拿不到正奖励，$Q$ 值和策略梯度几乎没有学习信号，DQN 与 DDPG 等算法会长时间停滞。HER 适用的场景是目标可以从状态中读出或派生，例如目标是物体的位置、姿态或某个状态分量，且奖励函数 $r(s,a,g)$ 已知或可以事后重新计算。输入包括当前状态 $s$、动作 $a$、期望目标 $g$、下一状态 $s'$ 以及环境给出的奖励 $r$；输出是目标条件策略 $\pi(a|s,g)$ 与目标条件价值函数 $Q(s,a,g)$，要求策略在给定任意合理目标 $g$ 时都能尽量达到该目标。HER 本身不改变底层算法，而是作为经验回放的扩展，与 DDPG、TD3、SAC 等连续控制算法结合使用。</p>
@@ -420,7 +421,7 @@ $t=2$ 时，$\|m(s_3)-g'\|_2=|0.6-0.6|=0\le0.05$，故 $r'_2=1$。
 </div>
 <script src="../assets/effects.js?v=b3736fd"></script>
 <script src="../assets/detail-rail.js?v=b3736fd"></script>
-<script src="../assets/search-index.js?v=9b97ba8"></script>
+<script src="../assets/search-index.js?v=1a05c16"></script>
 <script src="../assets/sub-effects.js?v=c053103"></script>
 </body>
 </html>
