@@ -1203,7 +1203,7 @@
     pill.setAttribute('aria-hidden', 'true');
     inner.insertBefore(pill, inner.firstChild);
     function tint() {
-      /* 首页/博客没有 active 项，pill 停在品牌上，用首页粉色 */
+      /* 首页/余白没有 active 项，pill 停在品牌上，用首页粉色 */
       if (!active) return 'rgba(224,82,138,.12)';
       var c = window.getComputedStyle(target).color || '';
       var m = c.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
@@ -1475,7 +1475,7 @@
     var input = overlay.querySelector('.sx-palette-input');
     var body = overlay.querySelector('.sx-palette-body');
     var index = window.SX_SEARCH_INDEX || [];
-    var GROUPS = ['论文精读', 'RL 精讲', '每日简报', '博客', '首页'];
+    var GROUPS = ['论文精读', 'RL 精讲', '每日简报', '余白', '首页'];
     var rows = [];
     var active = -1;
     var lastFocus = null;
@@ -1679,8 +1679,8 @@
     if (r.length) cols += col('RL 精讲', '/rl.html', '全部课程', r.map(function (it) { return { u: it.u, label: it.t }; }));
     if (b.length) cols += col('每日简报', '/briefing.html', '全部简报', b.map(function (it) { return { u: it.u, label: it.t }; }));
     cols += '<div class="sx-footer-col"><h4>更多</h4>' +
-      '<a href="/review.html">每日复盘</a><a href="/diary.html">日记</a>' +
-      '<a href="/blog.html">博客</a><a href="https://github.com/Jocehi" target="_blank" rel="noopener">GitHub</a></div>';
+      '<a href="/review.html">每日复盘</a><a href="/diary.html">随记</a>' +
+      '<a href="/blog.html">余白</a><a href="https://github.com/Jocehi" target="_blank" rel="noopener">GitHub</a></div>';
     var foot = document.createElement('footer');
     foot.className = 'sx-footer';
     foot.innerHTML =

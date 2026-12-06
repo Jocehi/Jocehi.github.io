@@ -1,4 +1,4 @@
-/* 日记：密码门 + 写、改、删、导出。密码只以 SHA-256 摘要形式存在代码里，不存明文；
+/* 随记：密码门 + 写、改、删、导出。密码只以 SHA-256 摘要形式存在代码里，不存明文；
    内容只存在浏览器的 localStorage 里，不上传到任何地方。
    注意：这是静态网站上的轻量锁，能挡随手点开的人，但看得懂源码的人可以绕过，别放特别敏感的内容。 */
 (function () {
@@ -164,8 +164,7 @@
     items.forEach(function (x) { if (x.id === id) it = x; });
     if (!it) return;
     if (t.hasAttribute('data-del')) {
-      /* 不可逆操作的确认交给滑动条（assets/sub-effects.js）；没有接管时才回落到 confirm */
-      if (!window.__sxSlideConfirm && !confirm('确定删除 ' + it.date + ' 的日记吗？')) return;
+      if (!confirm('确定删除 ' + it.date + ' 的随记吗？')) return;
       store(items.filter(function (x) { return x.id !== id; }));
       if (editingId === id) resetForm();
       render();
@@ -175,7 +174,7 @@
     dateEl.value = it.date;
     titleEl.value = it.title || '';
     bodyEl.value = it.body || '';
-    formTitle.textContent = '编辑 ' + it.date + ' 的日记';
+    formTitle.textContent = '编辑 ' + it.date + ' 的随记';
     cancelBtn.hidden = false;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
@@ -185,7 +184,7 @@
     dateEl.value = today();
     titleEl.value = '';
     bodyEl.value = '';
-    formTitle.textContent = '写日记';
+    formTitle.textContent = '写随记';
     cancelBtn.hidden = true;
   }
 
@@ -207,28 +206,16 @@
 
   cancelBtn.addEventListener('click', resetForm);
 
-  /* 清空全部：确认由 assets/sub-effects.js 的滑动条接管 */
-  var clearAllBtn = document.getElementById('dyClearAll');
-  if (clearAllBtn) {
-    clearAllBtn.addEventListener('click', function () {
-      if (!window.__sxSlideConfirm && !confirm('确定清空全部日记吗？此操作不可撤销。')) return;
-      store([]);
-      if (editingId) resetForm();
-      render();
-      tip('已清空全部日记');
-    });
-  }
-
   exportBtn.addEventListener('click', function () {
     var items = load().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
     if (!items.length) { tip('还没有内容可导出'); return; }
-    var md = '# 日记\n\n' + items.map(function (it) {
+    var md = '# 随记\n\n' + items.map(function (it) {
       return '## ' + it.date + (it.title ? ' ' + it.title : '') + '\n\n' + it.body + '\n';
     }).join('\n');
     var blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'jocehi-diary-' + today() + '.md';
+    a.download = 'jocehi-suiji-' + today() + '.md';
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   });
