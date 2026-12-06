@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 22 课 · 分布式 RL：C51 与 QR-DQN · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+<div class="wrap">
+<h1>第 22 课 · 分布式 RL：C51 与 QR-DQN</h1>
+<p class="meta">第 22 课 · 分布式 RL：C51 与 QR-DQN · RL 算法每日精讲 · 2026 年 12 月 6 日 · 高级主题 · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：DQN、分布的概念</p>
+<div class="thesis">不只学回报均值，学整条回报分布再决策。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 分布式 RL：C51 与 QR-DQN · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>经典 DQN 只学习动作价值的期望 $Q(s, a) = \mathbb{E}[G_t \mid s_t = s, a_t = a]$，其中 $G_t$ 为从时刻 $t$ 开始的折扣回报和，$s_t$ 为状态，$a_t$ 为动作。它把一条可能多峰、偏态或方差很大的回报分布压缩成一个数，因而无法区分“均值相同但风险完全不同”的两个动作，也无法利用分布形状改进学习稳定性与探索。在随机环境、奖励稀疏或噪声大、以及需要风险敏感决策的任务中，这一信息损失尤为明显。分布强化学习的目标是直接学习回报的完整分布 $Z(s, a)$，其期望仍等于 $Q(s, a)$，但同时保留方差、分位数与尾部信息。输入为状态 $s$、动作 $a$、奖励 $r$、下一状态 $s'$ 与折扣因子 $\gamma$，通常还包括经验回放中的批量转移；输出为每个状态动作对的分布表示，C51 输出 $N=51$ 个支撑点上的概率，QR-DQN 输出 $N$ 个分位数，以及由此得到的贪心策略 $a = \arg\max_a \mathbb{E}[Z(s, a)]$。本课面向已掌握 DQN 的学员，重点讲清分布 Bellman 算子、投影与分位数回归如何把分布学习变成可训练的监督问题。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>分布 Bellman 算子把回报分布整体向前推：$Z(s, a) \stackrel{d}{=} r + \gamma Z(s', a')$，其中 $a'$ 为下一状态的最优或目标策略动作，分布的期望仍满足经典 Bellman 方程。</li>
+<li>C51 用固定支撑点离散化分布：先设定值域 $[V_{\min}, V_{\max}]$ 与 $N=51$ 个等距支撑点 $z_i$，网络输出各点的概率 $p_i(s, a)$，从而把分布学习变成分类问题。</li>
+<li>C51 的目标分布需要投影：因 $r + \gamma z_j$ 一般不在支撑点上，需把概率质量按距离分配到相邻支撑点，再用交叉熵损失训练，这是其实现中最关键也最易出错的一步。</li>
+<li>QR-DQN 用分位数代替固定概率点：网络直接输出 $N$ 个分位数值 $\theta_i(s, a)$，对应分位水平 $\tau_i$，无需预设值域上下界，分布的支撑位置由数据自适应确定。</li>
+<li>QR-DQN 用分位数回归训练：以目标分位数与当前分位数之差 $\delta_{ij}$ 为误差，用分位数 Huber 损失 $\rho_{\tau_i}^{\kappa}(\delta_{ij})$ 加权，低估与高估受到不对称惩罚，从而学到正确的分位点。</li>
+<li>两者在决策时仍多用期望：执行时通常取分布均值 $\mathbb{E}[Z(s, a)]$ 选动作，即 $a = \arg\max_a \mathbb{E}[Z(s, a)]$，分布主要用于更稳定的学习信号与风险评估，而非直接改变贪心规则。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第 19 课的 Rainbow DQN 相比，本课是其核心组件的深入展开：Rainbow 把 C51 与 Double DQN、优先回放等组合起来取得更强性能，但并未讲清分布如何表示与投影；本课单独拆解 C51 与 QR-DQN，解决了 DQN 只学期望 $Q(s, a)$、丢失方差与多峰信息的根本问题。相比第 20 课 HER 改变数据分布、第 21 课 RND 改变探索奖励，分布强化学习改变的是价值本身的表示，三者正交且可叠加。代价也很明确：C51 需调 $V_{\min}$ 与 $V_{\max}$，值域设错会截断或浪费支撑点；QR-DQN 需计算 $N \times N$ 的成对损失，计算量更大；两者输出维度与显存占用都高于 DQN，且默认仍按均值选动作，若要真正做风险敏感决策还需额外设计选择准则。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>观察当前状态</b>初始化在线网络参数 $\theta$ 与目标网络参数 $\theta^-$，设定 $V_{\min}$、$V_{\max}$、$N=51$、$\gamma$ 与回放缓冲 $\mathcal{D}$；输入当前状态 $s$，输出网络对各动作的分布表示。</li>
+<li><span class="chip kind-decide">决策</span><b>按期望选动作</b>对每个动作计算分布均值 $\mathbb{E}[Z(s, a)]$，以 $\epsilon$ 贪心方式选择动作 $a$；输入为状态 $s$，输出为待执行的动作 $a$。</li>
+<li><span class="chip kind-act">行动</span><b>执行动作</b>在环境中执行动作 $a$，环境据此转移到下一状态；输入为状态 $s$ 与动作 $a$，输出为执行后的环境变化。</li>
+<li><span class="chip kind-feedback">反馈</span><b>获得奖励转移</b>环境返回奖励 $r$ 与下一状态 $s'$，得到转移 $(s, a, r, s')$ 并存入回放缓冲 $\mathcal{D}$；输入为执行结果，输出为一条可用于训练的转移样本。</li>
+<li><span class="chip kind-compute">计算</span><b>计算目标分布</b>从 $\mathcal{D}$ 中采样一批转移，用目标网络求下一状态的最优动作 $a^*$；C51 计算 $Tz_j = \mathrm{clip}(r + \gamma z_j, V_{\min}, V_{\max})$ 并投影得到目标概率 $m_i$，QR-DQN 计算误差 $\delta_{ij} = r + \gamma \theta_j(s', a^*) - \theta_i(s, a)$；输入为批量转移，输出为目标分布或目标分位数。</li>
+<li><span class="chip kind-update">更新</span><b>计算损失更新</b>C51 最小化交叉熵损失 $-\sum_i m_i \log p_i(s, a)$，QR-DQN 最小化分位数 Huber 损失的平均值；用梯度下降更新在线网络参数 $\theta$，输入为当前分布与目标分布，输出为更新后的 $\theta$。</li>
+<li><span class="chip kind-loop">循环</span><b>循环下一轮</b>每隔 $C$ 步把 $\theta$ 复制到 $\theta^-$；若未收敛，令 $s \leftarrow s'$ 并回到观察状态继续下一轮，否则结束训练；输入为更新后的 $\theta$，输出为是否继续训练的判断。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>分布 Bellman 方程</h4>
+<div>$$Z(s, a) \stackrel{d}{=} r + \gamma Z(s', a^*)$$</div>
+<p>它把下一状态最优动作的回报分布整体按 $\gamma$ 缩放、再平移 $r$ 后作为当前状态动作的回报分布。取期望后，$\mathbb{E}[Z(s, a)]$ 仍满足经典 Bellman 方程，因此分布学习保留了方差与尾部信息，同时与期望学习保持一致。</p>
+<ul>
+<li>$Z(s, a)$：当前状态动作对的回报分布，其期望等于动作价值</li>
+<li>$r$：执行当前动作后环境给出的即时奖励</li>
+<li>$\gamma$：折扣因子，越接近 1 越重视未来回报</li>
+<li>$Z(s', a^*)$：下一状态下最优动作对应的回报分布</li>
+<li>$a^*$：下一状态的最优动作，由目标网络的分布均值决定</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>C51 交叉熵损失</h4>
+<div>$$\mathcal{L}_{\mathrm{C51}} = -\sum_{i=0}^{N-1} m_i \log p_i(s, a)$$</div>
+<p>先把目标回报 $r + \gamma z_j$ 投影到固定支撑点上，得到目标概率 $m_i$。再把 $m_i$ 当作分类标签，用交叉熵推动网络预测的概率 $p_i(s, a)$ 向目标分布靠近，从而把分布学习变成 $N$ 类分类问题。</p>
+<ul>
+<li>$\mathcal{L}_{\mathrm{C51}}$：C51 的训练损失，越小说明预测分布越接近目标分布</li>
+<li>$m_i$：投影后目标分布在第 $i$ 个支撑点上的概率质量</li>
+<li>$p_i(s, a)$：网络预测的当前分布在第 $i$ 个支撑点上的概率</li>
+<li>$N$：支撑点个数</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>QR-DQN 分位数 Huber 损失</h4>
+<div>$$\mathcal{L}_{\mathrm{QR}} = \frac{1}{N^2} \sum_{i=1}^{N} \sum_{j=1}^{N} \rho_{\tau_i}^{\kappa}(\delta_{ij})$$</div>
+<p>对每一对当前分位数与目标分位数计算误差 $\delta_{ij}$，再用分位数 Huber 损失 $\rho_{\tau_i}^{\kappa}(\delta_{ij})$ 加权平均。当 $\delta_{ij}$ 为正与为负时权重由 $\tau_i$ 决定，从而对低估与高估施加不对称惩罚，迫使网络输出逼近正确的分位点。</p>
+<ul>
+<li>$\mathcal{L}_{\mathrm{QR}}$：QR-DQN 的平均训练损失</li>
+<li>$N$：分位数的个数，也是分位水平的数量</li>
+<li>$\tau_i$：第 $i$ 个分位水平，决定该分位数在分布中的位置</li>
+<li>$\rho_{\tau_i}^{\kappa}$：分位数 Huber 损失函数，对小误差用二次项、大误差用线性项</li>
+<li>$\delta_{ij}$：目标分位数与当前分位数之差</li>
+<li>$\kappa$：Huber 损失的阈值，区分二次区域与线性区域</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>分布期望与贪心决策</h4>
+<div>$$a = \arg\max_{a'} \mathbb{E}[Z(s, a')]$$</div>
+<p>执行时不直接比较单个分位数或概率，而是先对每个动作的分布求均值，再取均值最大的动作。C51 的均值为 $\sum_i p_i(s, a) z_i$，QR-DQN 的均值为 $\frac{1}{N} \sum_i \theta_i(s, a)$，因此分布主要改善学习信号与风险评估，而不改变贪心规则本身。</p>
+<ul>
+<li>$a$：执行时选取的贪心动作</li>
+<li>$a'$：候选动作，在所有动作中比较分布均值</li>
+<li>$\mathbb{E}[Z(s, a')]$：候选动作回报分布的均值，即动作价值的估计</li>
+<li>$Z(s, a')$：候选动作对应的回报分布</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步：从折扣回报和出发，定义随机变量 $G_t$ 为从时刻 $t$ 开始的折扣回报和，它满足递推关系 $G_t = R_{t+1} + \gamma G_{t+1}$；经典 $Q(s, a)$ 只取 $G_t$ 在 $s_t = s$ 与 $a_t = a$ 下的条件期望，因此会把多峰或偏态的分布压缩成一个数。</p>
+<div>$$Z(s, a) \stackrel{d}{=} r + \gamma Z(s', a^*)$$</div>
+</li>
+<li>
+<p>第二步：保留完整随机变量，定义 $Z(s, a)$ 为 $G_t$ 在 $s_t = s$ 与 $a_t = a$ 下的分布；上式表示把下一状态的分布整体缩放 $\gamma$ 倍、再平移 $r$，就得到当前分布，对两边取期望即可回到经典 Bellman 方程，因此分布 Bellman 算子是期望 Bellman 方程的分布版本。</p>
+</li>
+<li>
+<p>第三步：C51 把连续分布离散化，先固定值域 $[V_{\min}, V_{\max}]$ 与等距支撑点 $z_i$，其中间距为 $\Delta z = (V_{\max} - V_{\min}) / (N - 1)$；网络输出各点的概率 $p_i(s, a)$，此时分布均值可用 $Q(s, a) = \sum_i p_i(s, a) z_i$ 计算，分布学习就变成在固定支撑点上的分类问题。</p>
+<div>$$z_i = V_{\min} + i \Delta z$$</div>
+</li>
+<li>
+<p>第四步：目标分布需要投影，因为 $Tz_j = r + \gamma z_j$ 一般落在两个支撑点之间；先把它裁剪到 $[V_{\min}, V_{\max}]$ 内，再按到相邻支撑点的距离反比分配概率质量 $p_j(s', a^*)$，得到目标概率 $m_i$，最后用交叉熵 $-\sum_i m_i \log p_i(s, a)$ 训练。</p>
+</li>
+<li>
+<p>小数值例子（C51 投影）：取简化支撑点 $0, 2, 4, 6, 8, 10$，即 $V_{\min} = 0$、$V_{\max} = 10$ 与 $\Delta z = 2$；若 $r = 1$、$\gamma = 0.9$、$z_j = 4$ 且 $p_j(s', a^*) = 0.2$，则 $Tz_j = 1 + 0.9 \times 4 = 4.6$，它介于 $4$ 与 $6$ 之间，分配权重分别为 $0.7$ 与 $0.3$，故 $0.2 \times 0.7 = 0.14$ 给 $4$、$0.2 \times 0.3 = 0.06$ 给 $6$。</p>
+</li>
+<li>
+<p>第五步：QR-DQN 换一条路，不固定支撑点，而是让网络直接输出分位数值 $\theta_i(s, a)$，对应分位水平 $\tau_i = (2i - 1) / (2N)$；分布的支撑位置随数据自适应移动，无需预设 $V_{\min}$ 与 $V_{\max}$，其均值 $\frac{1}{N} \sum_i \theta_i(s, a)$ 仍可作为 $Q(s, a)$ 的估计。</p>
+<div>$$\delta_{ij} = r + \gamma \theta_j(s', a^*) - \theta_i(s, a)$$</div>
+</li>
+<li>
+<p>第六步：对每对 $(i, j)$ 计算上式误差 $\delta_{ij}$，再用分位数 Huber 损失 $\rho_{\tau_i}^{\kappa}(\delta_{ij})$ 加权；$\tau_i$ 越大，正误差的权重越大，网络越不愿低估该分位数，反之越不愿高估，于是各 $\theta_i(s, a)$ 逐渐收敛到真实分布对应的分位点。</p>
+</li>
+<li>
+<p>小数值例子（QR-DQN 不对称惩罚）：取 $N = 2$，则 $\tau_1 = 0.25$ 与 $\tau_2 = 0.75$；若目标分位数为 $5$、当前 $\theta_2(s, a) = 3$，则 $\delta_{ij} = 5 - 3 = 2$ 为正误差，$\tau_2 = 0.75$ 给予较大权重，梯度会把 $\theta_2(s, a)$ 向上推；若当前值已是 $7$，则 $\delta_{ij} = -2$ 只得到 $0.25$ 的权重，惩罚明显更小，这正是不对称惩罚的直观含义。</p>
+</li>
+<li>
+<p>第七步：决策时回到期望，对每个动作求分布均值并取最大值，即 $a = \arg\max_a \mathbb{E}[Z(s, a)]$；分布的额外信息主要用于更稳定的梯度、更丰富的学习信号与事后风险评估，而不是在执行时直接改变贪心规则。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>初始化网络参数 $\theta$ 与目标网络参数 $\theta^-$，设定折扣因子 $\gamma$、学习率 $\alpha$、支撑点数 $N$、回放缓冲 $\mathcal{D}$ 与目标网络更新周期 $C$</h4>
+<div class="step"><span class="stepnum">·</span> 重复以下步骤直至收敛：</div>
+<div class="step"><span class="stepnum">·</span> 从环境中采集转移 $(s, a, r, s')$ 并存入 $\mathcal{D}$</div>
+<div class="step"><span class="stepnum">·</span> 从 $\mathcal{D}$ 中采样一批转移 $(s, a, r, s')$</div>
+</div>
+<div class="pseudo">
+<h4>【C51：固定支撑点分类】</h4>
+<div class="step"><span class="stepnum">·</span> 设定 $N=51$、值域下界 $V_{\min}$、值域上界 $V_{\max}$ 与支撑点间距 $\Delta z = (V_{\max} - V_{\min}) / (N - 1)$</div>
+<div class="step"><span class="stepnum">·</span> 计算支撑点 $z_i = V_{\min} + i \Delta z$，其中 $i = 0, 1, \dots, N - 1$</div>
+<div class="step"><span class="stepnum">·</span> 网络输出概率分布 $p_i(s, a)$，满足 $\sum_i p_i(s, a) = 1$</div>
+<div class="step"><span class="stepnum">·</span> 计算目标动作 $a^* = \arg\max_{a'} \sum_i p_i(s', a') z_i$</div>
+<div class="step"><span class="stepnum">·</span> 对每个 $j$ 计算目标支撑点 $Tz_j = \mathrm{clip}(r + \gamma z_j, V_{\min}, V_{\max})$</div>
+<div class="step"><span class="stepnum">·</span> 将 $Tz_j$ 的概率质量 $p_j(s', a^*)$ 按距离投影到相邻支撑点 $z_l$ 与 $z_u$，得到目标分布 $m_i$</div>
+<div class="step"><span class="stepnum">·</span> 最小化交叉熵损失 $\mathcal{L} = -\sum_i m_i \log p_i(s, a)$，用梯度下降更新 $\theta$</div>
+<div class="step"><span class="stepnum">·</span> 每隔 $C$ 步将 $\theta$ 复制到 $\theta^-$</div>
+</div>
+<div class="pseudo">
+<h4>【QR-DQN：分位数回归】</h4>
+<div class="step"><span class="stepnum">·</span> 设定分位数个数 $N$ 与分位水平 $\tau_i = (2i - 1) / (2N)$，其中 $i = 1, 2, \dots, N$</div>
+<div class="step"><span class="stepnum">·</span> 网络输出分位数估计 $\theta_i(s, a)$，其均值 $\frac{1}{N} \sum_i \theta_i(s, a)$ 作为 $Q(s, a)$ 的估计</div>
+<div class="step"><span class="stepnum">·</span> 计算目标动作 $a^* = \arg\max_{a'} \frac{1}{N} \sum_i \theta_i(s', a')$</div>
+<div class="step"><span class="stepnum">·</span> 对每对 $(i, j)$ 计算误差 $\delta_{ij} = r + \gamma \theta_j(s', a^*) - \theta_i(s, a)$</div>
+<div class="step"><span class="stepnum">·</span> 计算分位数 Huber 损失 $\rho_{\tau_i}^{\kappa}(\delta_{ij})$，其中 $\kappa$ 为 Huber 阈值</div>
+<div class="step"><span class="stepnum">·</span> 最小化平均损失 $\mathcal{L} = \frac{1}{N^2} \sum_i \sum_j \rho_{\tau_i}^{\kappa}(\delta_{ij})$，用梯度下降更新 $\theta$</div>
+<div class="step"><span class="stepnum">·</span> 每隔 $C$ 步将 $\theta$ 复制到 $\theta^-$</div>
+<div class="step"><span class="stepnum">·</span> 执行时选择动作 $a = \arg\max_a \frac{1}{N} \sum_i \theta_i(s, a)$</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65</span><code><span class="tok-kw">import</span> random, numpy <span class="tok-kw">as</span> np, torch, torch.nn <span class="tok-kw">as</span> nn, torch.nn.functional <span class="tok-kw">as</span> F, gymnasium <span class="tok-kw">as</span> gym
+random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>); np.random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>); torch.<span class="tok-fn">manual_seed</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定种子，保证演示可复现</span>
+N = <span class="tok-num">51</span>  <span class="tok-com"># 分布点数：C51 的 51 个支撑点，QR-DQN 也用 51 个分位数</span>
+VMIN, VMAX = <span class="tok-num">0.0</span>, <span class="tok-num">100.0</span>  <span class="tok-com"># C51 预设值域；CartPole 折扣回报上限约 100，QR-DQN 不需要它</span>
+Z = torch.<span class="tok-fn">linspace</span>(VMIN, VMAX, N)  <span class="tok-com"># C51 支撑点 $z_i$，等距</span>
+TAU = (<span class="tok-num">2</span> * torch.<span class="tok-fn">arange</span>(<span class="tok-num">1</span>, N + <span class="tok-num">1</span>, dtype=torch.float32) - <span class="tok-num">1</span>) / (<span class="tok-num">2</span> * N)  <span class="tok-com"># QR 分位水平 $\tau_i$</span>
+GAMMA, BATCH, KAPPA, DZ = <span class="tok-num">0.99</span>, <span class="tok-num">32</span>, <span class="tok-num">1.0</span>, (VMAX - VMIN) / (N - <span class="tok-num">1</span>)  <span class="tok-com"># 折扣、批量、Huber 阈值、支撑点间距</span>
+
+<span class="tok-kw">class</span> <span class="tok-fn">Net</span>(nn.Module):
+    <span class="tok-str">"""输出每个动作的分布参数：C51 为 logits，QR-DQN 为分位数值"""</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, s_dim=<span class="tok-num">4</span>, a_dim=<span class="tok-num">2</span>):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>(); self.a_dim = a_dim
+        self.body = nn.<span class="tok-fn">Sequential</span>(nn.<span class="tok-fn">Linear</span>(s_dim, <span class="tok-num">64</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">64</span>, <span class="tok-num">64</span>), nn.<span class="tok-fn">ReLU</span>())
+        self.head = nn.<span class="tok-fn">Linear</span>(<span class="tok-num">64</span>, a_dim * N)
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, x):
+        <span class="tok-kw">return</span> self.<span class="tok-fn">head</span>(self.<span class="tok-fn">body</span>(x)).<span class="tok-fn">view</span>(-<span class="tok-num">1</span>, self.a_dim, N)
+
+<span class="tok-kw">def</span> <span class="tok-fn">train</span>(mode, episodes=<span class="tok-num">80</span>):
+    env = gym.<span class="tok-fn">make</span>(<span class="tok-str">"CartPole-v1"</span>)  <span class="tok-com"># 奖励恒为 1，回报分布适合做分布 RL 演示</span>
+    net, tgt = <span class="tok-fn">Net</span>(), <span class="tok-fn">Net</span>(); tgt.<span class="tok-fn">load_state_dict</span>(net.<span class="tok-fn">state_dict</span>())  <span class="tok-com"># 目标网络 $\theta^-$</span>
+    opt = torch.optim.<span class="tok-fn">Adam</span>(net.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">1</span>e-<span class="tok-num">3</span>)
+    buf, eps, step, rets = [], <span class="tok-num">1.0</span>, <span class="tok-num">0</span>, []  <span class="tok-com"># 回放缓冲、探索率、全局步数、回报记录</span>
+    <span class="tok-kw">for</span> ep <span class="tok-kw">in</span> <span class="tok-bi">range</span>(episodes):
+        s, _ = env.<span class="tok-fn">reset</span>(seed=ep); done, ret = <span class="tok-kw">False</span>, <span class="tok-num">0</span>
+        <span class="tok-kw">while</span> <span class="tok-kw">not</span> done:
+            <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():  <span class="tok-com"># 用分布均值 $\mathbb{E}[Z]$ 做贪心选动作，不用采样</span>
+                out = <span class="tok-fn">net</span>(torch.<span class="tok-fn">tensor</span>(s, dtype=torch.float32).<span class="tok-fn">unsqueeze</span>(<span class="tok-num">0</span>))
+                q = (F.<span class="tok-fn">softmax</span>(out, -<span class="tok-num">1</span>) * Z).<span class="tok-bi">sum</span>(-<span class="tok-num">1</span>) <span class="tok-kw">if</span> mode == <span class="tok-str">"c51"</span> <span class="tok-kw">else</span> out.<span class="tok-fn">mean</span>(-<span class="tok-num">1</span>)
+            a = env.action_space.<span class="tok-fn">sample</span>() <span class="tok-kw">if</span> random.<span class="tok-fn">random</span>() &lt; eps <span class="tok-kw">else</span> <span class="tok-bi">int</span>(q.<span class="tok-fn">argmax</span>())
+            s2, r, term, trunc, _ = env.<span class="tok-fn">step</span>(a); done = term <span class="tok-kw">or</span> trunc; ret += r
+            buf.<span class="tok-fn">append</span>((s, a, r, s2, <span class="tok-bi">float</span>(done))); buf = buf[-<span class="tok-num">5000</span>:]  <span class="tok-com"># 满了丢最旧样本</span>
+            s, step = s2, step + <span class="tok-num">1</span>
+            <span class="tok-kw">if</span> <span class="tok-bi">len</span>(buf) &gt;= BATCH <span class="tok-kw">and</span> step % <span class="tok-num">4</span> == <span class="tok-num">0</span>:  <span class="tok-com"># 每 4 步训一次，省算力且更稳定</span>
+                idx = np.random.<span class="tok-fn">choice</span>(<span class="tok-bi">len</span>(buf), BATCH, replace=<span class="tok-kw">False</span>)
+                sb, ab, rb, s2b, db = <span class="tok-bi">zip</span>(*[buf[i] <span class="tok-kw">for</span> i <span class="tok-kw">in</span> idx])
+                sb = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>(sb), dtype=torch.float32); s2b = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>(s2b), dtype=torch.float32)
+                ab = torch.<span class="tok-fn">tensor</span>(ab); rb = torch.<span class="tok-fn">tensor</span>(rb, dtype=torch.float32); db = torch.<span class="tok-fn">tensor</span>(db, dtype=torch.float32)
+                cur = <span class="tok-fn">net</span>(sb); nxt = <span class="tok-fn">tgt</span>(s2b)  <span class="tok-com"># 当前分布与目标网络的下一状态分布</span>
+                <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():
+                    qn = (F.<span class="tok-fn">softmax</span>(nxt, -<span class="tok-num">1</span>) * Z).<span class="tok-bi">sum</span>(-<span class="tok-num">1</span>) <span class="tok-kw">if</span> mode == <span class="tok-str">"c51"</span> <span class="tok-kw">else</span> nxt.<span class="tok-fn">mean</span>(-<span class="tok-num">1</span>)
+                    astar = qn.<span class="tok-fn">argmax</span>(<span class="tok-num">1</span>)  <span class="tok-com"># 目标动作 $a^*$：下一状态分布均值最大者</span>
+                bidx = torch.<span class="tok-fn">arange</span>(BATCH)
+                <span class="tok-kw">if</span> mode == <span class="tok-str">"c51"</span>:
+                    pn = F.<span class="tok-fn">softmax</span>(nxt[bidx, astar], -<span class="tok-num">1</span>)  <span class="tok-com"># $p_j(s', a^*)$</span>
+                    tz = torch.<span class="tok-fn">clamp</span>(rb[:, <span class="tok-kw">None</span>] + GAMMA * (<span class="tok-num">1</span> - db[:, <span class="tok-kw">None</span>]) * Z, VMIN, VMAX)  <span class="tok-com"># $Tz_j=r+\gamma z_j$，裁剪到值域</span>
+                    bj = (tz - VMIN) / DZ; lo = bj.<span class="tok-fn">floor</span>().<span class="tok-fn">long</span>(); hi = bj.<span class="tok-fn">ceil</span>().<span class="tok-fn">long</span>()  <span class="tok-com"># 投影位置与相邻支撑点</span>
+                    w_lo = (hi.<span class="tok-bi">float</span>() - bj); w_lo[lo == hi] = <span class="tok-num">1.0</span>  <span class="tok-com"># $b_j$ 恰为整数时质量全给该点</span>
+                    w_hi = (bj - lo.<span class="tok-bi">float</span>()); w_hi[lo == hi] = <span class="tok-num">0.0</span>
+                    m = torch.<span class="tok-fn">zeros</span>(BATCH, N); m.<span class="tok-fn">scatter_add_</span>(<span class="tok-num">1</span>, lo, pn * w_lo); m.<span class="tok-fn">scatter_add_</span>(<span class="tok-num">1</span>, hi, pn * w_hi)  <span class="tok-com"># 按距离分配概率质量</span>
+                    loss = -(m * torch.<span class="tok-fn">log</span>(F.<span class="tok-fn">softmax</span>(cur[bidx, ab], -<span class="tok-num">1</span>) + <span class="tok-num">1</span>e-<span class="tok-num">8</span>)).<span class="tok-bi">sum</span>(-<span class="tok-num">1</span>).<span class="tok-fn">mean</span>()  <span class="tok-com"># 交叉熵：目标分布 $m_i$ vs 预测 $p_i$</span>
+                <span class="tok-kw">else</span>:
+                    tz = rb[:, <span class="tok-kw">None</span>] + GAMMA * (<span class="tok-num">1</span> - db[:, <span class="tok-kw">None</span>]) * nxt[bidx, astar]  <span class="tok-com"># 目标分位数 $r+\gamma\theta_j(s',a^*)$</span>
+                    delta = tz[:, <span class="tok-kw">None</span>, :] - cur[bidx, ab][:, :, <span class="tok-kw">None</span>]  <span class="tok-com"># $\delta_{ij}$：目标 $j$ 减当前 $i$</span>
+                    huber = torch.<span class="tok-fn">where</span>(delta.<span class="tok-bi">abs</span>() &lt;= KAPPA, <span class="tok-num">0.5</span> * delta ** <span class="tok-num">2</span>, KAPPA * (delta.<span class="tok-bi">abs</span>() - <span class="tok-num">0.5</span> * KAPPA))
+                    loss = (torch.<span class="tok-bi">abs</span>(TAU[<span class="tok-kw">None</span>, :, <span class="tok-kw">None</span>] - (delta &lt; <span class="tok-num">0</span>).<span class="tok-bi">float</span>()) * huber / KAPPA).<span class="tok-fn">mean</span>()  <span class="tok-com"># 分位数 Huber 损失 $\rho_{\tau_i}^{\kappa}$</span>
+                opt.<span class="tok-fn">zero_grad</span>(); loss.<span class="tok-fn">backward</span>(); opt.<span class="tok-fn">step</span>()  <span class="tok-com"># 梯度下降更新 $\theta$</span>
+                <span class="tok-kw">if</span> step % <span class="tok-num">200</span> == <span class="tok-num">0</span>: tgt.<span class="tok-fn">load_state_dict</span>(net.<span class="tok-fn">state_dict</span>())  <span class="tok-com"># 每 200 步硬更新目标网络</span>
+        rets.<span class="tok-fn">append</span>(ret); eps = <span class="tok-bi">max</span>(<span class="tok-num">0.05</span>, eps * <span class="tok-num">0.98</span>)  <span class="tok-com"># 每幕衰减探索率</span>
+        <span class="tok-kw">if</span> (ep + <span class="tok-num">1</span>) % <span class="tok-num">20</span> == <span class="tok-num">0</span>: <span class="tok-bi">print</span>(f<span class="tok-str">"{mode}: ep={ep+1} 近20幕平均回报={np.mean(rets[-20:]):.1f}"</span>)
+    env.<span class="tok-fn">close</span>(); <span class="tok-kw">return</span> np.<span class="tok-fn">mean</span>(rets[-<span class="tok-num">20</span>:])
+
+<span class="tok-kw">if</span> __name__ == <span class="tok-str">"__main__"</span>:
+    <span class="tok-kw">for</span> mode <span class="tok-kw">in</span> (<span class="tok-str">"c51"</span>, <span class="tok-str">"qr"</span>):  <span class="tok-com"># 同一套循环跑两种算法，便于对比分布表示的差异</span>
+        <span class="tok-bi">print</span>(mode, <span class="tok-str">"最后20幕平均回报:"</span>, <span class="tok-fn">round</span>(<span class="tok-bi">float</span>(<span class="tok-fn">train</span>(mode)), <span class="tok-num">1</span>))
+</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>常量设定：$N=51$ 同时用作 C51 支撑点数与 QR-DQN 分位数个数；C51 预设值域为 $[V_{\min}, V_{\max}]=[0, 100]$，支撑点为等距的 $z_i$，间距为 $DZ=(V_{\max}-V_{\min})/(N-1)$；QR-DQN 的分位水平为 $\tau_i=(2i-1)/(2N)$，其中 $i=1,\dots,N$，它不需要预设值域，支撑位置由数据自适应确定；其余常量为折扣因子 $\gamma=0.99$、批量 $BATCH=32$ 与 Huber 阈值 $\kappa=1.0$。</li>
+<li>网络结构：$Net$ 的主体是两层 $64$ 维全连接加 $\text{ReLU}$，输出头为每个动作输出 $N$ 个数；同一份代码复用于两种算法，区别只在输出含义：C51 时输出为未归一化的 $\text{logits}$，经 $\text{softmax}$ 后得到概率 $p_i(s, a)$；QR-DQN 时输出直接就是分位数值 $\theta_i(s, a)$，对应分位水平 $\tau_i$。</li>
+<li>交互与动作选择：每回合用 $\epsilon$ 贪心探索，$\epsilon$ 从 $1.0$ 开始；贪心时不采样分布，而是先求分布均值 $\mathbb{E}[Z(s, a)]$，C51 用 $\sum_i p_i(s, a) z_i$ 计算，QR-DQN 用 $\frac{1}{N}\sum_i \theta_i(s, a)$ 计算，再取 $a=\arg\max_a \mathbb{E}[Z(s, a)]$；经验 $(s, a, r, s', d)$ 存入容量为 $5000$ 的回放缓冲，满了丢弃最旧样本，其中 $d$ 表示回合是否终止。</li>
+<li>采样与目标动作：当缓冲样本足够且全局步数每 $4$ 步时，随机抽取 $BATCH=32$ 条样本；用当前网络得到 $\text{cur}$，用目标网络 $\theta^-$ 得到下一状态分布 $\text{nxt}$，先由分布均值求出下一状态各动作的 $Q$ 值，再取 $a^*=\arg\max_{a'} \mathbb{E}[Z(s', a')]$ 作为目标动作，这一步两种算法共用，且都基于目标网络，避免当前网络自举带来的不稳定。</li>
+<li>C51 分支：先取目标动作对应的概率 $p_j(s', a^*)$，构造未投影目标 $Tz_j=r+\gamma(1-d)z_j$ 并裁剪到 $[V_{\min}, V_{\max}]$；再算投影位置 $b_j=(Tz_j-V_{\min})/DZ$，取相邻支撑点下标 $lo$ 与 $hi$，按距离分配权重 $w_{lo}$ 与 $w_{hi}$，用散射相加得到目标分布 $m_i$；最后用交叉熵损失 $-\sum_i m_i \log p_i(s, a)$ 训练当前网络的 $p_i(s, a)$，其中 $b_j$ 恰为整数时需把全部质量给该点。</li>
+<li>QR-DQN 分支与更新：目标分位数为 $Tz_j=r+\gamma(1-d)\theta_j(s', a^*)$，误差为 $\delta_{ij}=Tz_j-\theta_i(s, a)$，即目标分位数 $j$ 减当前分位数 $i$；先对 $\delta_{ij}$ 做 Huber 处理得到分段二次与线性部分，再乘以分位数权重 $|\tau_i-\mathbb{I}(\delta_{ij}&lt;0)|$ 得到分位数 Huber 损失 $\rho_{\tau_i}^{\kappa}(\delta_{ij})$ 并对 $i$ 与 $j$ 求平均；最后用 $\text{Adam}$ 梯度下降更新 $\theta$，每 $200$ 步把当前网络参数同步给目标网络 $\theta^-$。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>支撑点数 $N$</td><td>$51$</td><td>C51 的支撑点数与 QR-DQN 的分位数个数共用；$N$ 越大分布刻画越精细，但网络输出维度和 $N \times N$ 的 QR 损失计算量也越大，$51$ 是兼顾精度与算力的常用折中。</td></tr>
+<tr><td>C51 值域 $V_{\min}$ 与 $V_{\max}$</td><td>$[0, 100]$</td><td>只对 C51 生效，QR-DQN 不需要；需覆盖真实折扣回报范围，CartPole 每步奖励为 $1$，折扣回报上限约 $100$，设得过窄会使 $Tz_j$ 被大量裁剪，设得过宽会使支撑点过于稀疏。</td></tr>
+<tr><td>折扣因子 $\gamma$</td><td>$0.99$</td><td>控制未来回报的权重；$\gamma$ 越接近 $1$，分布的方差与支撑范围越大、学习越慢，$\gamma$ 过小则智能体只看眼前奖励，难以学会长期保持平衡。</td></tr>
+<tr><td>Huber 阈值 $\kappa$</td><td>$1.0$</td><td>只对 QR-DQN 生效；$\delta_{ij}$ 的绝对值小于 $\kappa$ 时用二次损失，大于 $\kappa$ 时用线性损失，可抑制大误差梯度爆炸，同时在小误差处保持平滑，$\kappa=1.0$ 为常用默认值。</td></tr>
+<tr><td>批量大小 $BATCH$ 与训练间隔</td><td>$32$，每 $4$ 步训练一次</td><td>每 $4$ 步从回放缓冲随机抽 $32$ 条样本训练一次；批量过小会使分布估计噪声大，过大则算力浪费且更新变慢，配合每 $200$ 步同步一次目标网络使用。</td></tr>
+<tr><td>学习率 $\text{lr}$</td><td>$10^{-3}$</td><td>配合 $\text{Adam}$ 优化器使用；学习率过大易使分布参数震荡、支撑点或分位数值跳变，过小则 $80$ 回合内难以收敛，演示中常固定为 $10^{-3}$。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>C51 投影丢质量：当 $b_j$ 恰为整数、即 $lo=hi$ 时，若仍按距离公式计算会得到 $w_{lo}=0$ 与 $w_{hi}=0$，该点概率质量会丢失；代码需显式把 $w_{lo}$ 置为 $1$、$w_{hi}$ 置为 $0$，调试时可检查每条样本的目标分布之和 $\sum_i m_i$ 是否约等于 $1$。</li>
+<li>C51 值域设错：若 $[V_{\min}, V_{\max}]$ 小于真实回报范围，大量 $Tz_j$ 会被裁剪到边界，分布质量堆积在 $z_1$ 或 $z_N$ 处，学习信号失真；若过大则中间支撑点几乎得不到质量；调试时可先打印折扣回报的经验范围，再据此设定值域，并观察边界点的概率是否异常偏高。</li>
+<li>QR-DQN 维度对齐错：$\delta_{ij}$ 的形状应为 $[BATCH, N, N]$，其中第一维 $N$ 对应当前分位数 $i$、第二维 $N$ 对应目标分位数 $j$，而 $\tau_i$ 必须与 $i$ 所在维对齐；若把 $\tau_i$ 与 $j$ 对齐或把 $\delta_{ij}$ 的符号写反，不对称惩罚方向会颠倒；调试时可检查损失是否下降，并观察分位数值是否大致满足 $\theta_1 \le \theta_2 \le \cdots \le \theta_N$。</li>
+<li>选动作误用原始输出：C51 的网络输出是 $\text{logits}$，必须先经 $\text{softmax}$ 得到 $p_i(s, a)$ 再求期望 $\mathbb{E}[Z(s, a)]$，直接对 $\text{logits}$ 求和或取最大值会得到错误动作；QR-DQN 则直接对 $\theta_i(s, a)$ 求均值即可；同时目标动作 $a^*$ 应由目标网络 $\theta^-$ 的分布均值决定，而不是由当前网络决定，写错会加剧自举偏差。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 经典 DQN 只学习 $Q(s, a)$，即折扣回报 $G_t$ 的条件期望。试从分布 Bellman 算子出发，说明：(1) 为什么只学期望会丢失信息，$Z(s, a)$ 如何保留完整分布；(2) C51 与 QR-DQN 分别如何表示 $Z(s, a)$，其目标分布或目标分位数如何构造，损失函数有何不同；(3) 为什么两者在执行时通常仍用 $\mathbb{E}[Z(s, a)]$ 贪心选动作？请结合 $V_{\min}$、$V_{\max}$、$z_i$、$p_i(s, a)$、$\tau_i$、$\theta_i(s, a)$、$\delta_{ij}$ 等概念回答。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>要点分三层。</p>
+<p>（1）只学期望会丢失信息。设 $G_t$ 为从时刻 $t$ 开始的折扣回报和，它满足 $G_t = R_{t+1} + \gamma G_{t+1}$；经典 $Q(s, a) = \mathbb{E}[G_t \mid s_t = s, a_t = a]$ 只保留 $G_t$ 的一阶矩。两个动作的 $G_t$ 可以均值相同，但一个集中、一个双峰或重尾，$Q(s, a)$ 无法区分，学习信号也只有一个标量目标。分布方法保留随机变量本身 $Z(s, a)$，即 $G_t$ 在 $s_t = s$、$a_t = a$ 下的分布，它满足分布 Bellman 方程 $Z(s, a) \stackrel{d}{=} r + \gamma Z(s', a^*)$，其中 $a^*$ 为下一状态的最优动作，$r$ 为即时奖励，$\gamma$ 为折扣因子。对上式两边取期望即回到 $Q(s, a) = r + \gamma Q(s', a^*)$，所以分布 Bellman 算子是经典 Bellman 方程在分布层面的推广：它把整个分布先缩放 $\gamma$ 倍再平移 $r$，而不是只推移均值。</p>
+<p>（2）C51：固定支撑点做分类。预设值域 $[V_{\min}, V_{\max}]$ 写为 $[V_{\min}, V_{\max}]$，取 $N = 51$ 个等距点 $z_i = V_{\min} + i \Delta z$，其中 $\Delta z = (V_{\max} - V_{\min}) / (N - 1)$，网络输出 $p_i(s, a)$，即 $Z(s, a)$ 落在 $z_i$ 处的概率，均值为 $Q(s, a) = \sum_i p_i(s, a) z_i$。目标 $Tz_j = r + \gamma z_j$ 一般不在支撑点上，不能直接做交叉熵，必须先投影：先裁剪到 $[V_{\min}, V_{\max}]$ 内，再按与相邻支撑点的距离反比分配 $p_j(s', a^*)$，得到目标概率 $m_i$，损失为 $-\sum_i m_i \log p_i(s, a)$。例如支撑点为 $0, 2, 4, 6, 8, 10$，$r = 1$、$\gamma = 0.9$、$z_j = 4$、$p_j(s', a^*) = 0.2$ 时，$Tz_j = 1 + 0.9 \times 4 = 4.6$，距 $4$ 与 $6$ 的权重分别为 $0.7$ 与 $0.3$，故 $0.14$ 分给 $4$、$0.06$ 分给 $6$。代价是必须事先知道 $V_{\min}$ 与 $V_{\max}$，超出部分被裁剪，分辨率固定。</p>
+<p>QR-DQN：固定分位水平、学分位数值。网络直接输出 $N$ 个分位数值 $\theta_i(s, a)$，对应 $\tau_i = (2i - 1) / (2N)$，无需预设 $V_{\min}$ 与 $V_{\max}$，支撑位置随数据自适应移动，均值仍为 $Q(s, a) = \frac{1}{N} \sum_i \theta_i(s, a)$。目标分位数为 $r + \gamma \theta_j(s', a^*)$，误差为 $\delta_{ij} = r + \gamma \theta_j(s', a^*) - \theta_i(s, a)$，用分位数 Huber 损失 $\rho_{\tau_i}^{\kappa}(\delta_{ij})$ 训练：$\tau_i$ 越大，正误差权重越大，越不愿低估；$\tau_i$ 越小，越不愿高估，从而把每个 $\theta_i(s, a)$ 推向真实分布的对应分位点。目标本身就是数值，可直接比较，不需要投影分配概率质量。</p>
+<p>（3）执行仍用期望。两者在选动作时通常取 $a = \arg\max_a \mathbb{E}[Z(s, a)]$。分布的价值主要在训练端：更丰富的目标、更稳定的梯度与更好的表示；以及评估端：可由分布算方差、尾部风险等。默认贪心规则不变，若要做风险厌恶或风险偏好，需另外把决策准则改为分位数的某种组合，而不是分布学习本身自动改变的。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 手算题：设 $r=1$，$\gamma=0.9$，并用同一组参数分别完成 C51 投影与 QR-DQN 分位数损失的完整手算。</p>
+<p class="qa-q">（1）C51 投影与交叉熵。取简化支撑点 $z_i=0,2,4,6,8,10$，即 $V_{\min}=0$，$V_{\max}=10$，$\Delta z=2$，$N=6$。下一状态最优动作的分布为：当 $z_j=0,2,4,6,8,10$ 时，$p_j(s',a^*)=0.1,0.2,0.2,0.3,0.1,0.1$；当前分布为：当 $z_i=0,2,4,6,8,10$ 时，$p_i(s,a)=0.1,0.2,0.2,0.2,0.2,0.1$。先对每个 $z_j$ 计算 $Tz_j=r+\gamma z_j$，把 $Tz_j$ 裁剪到 $[V_{\min},V_{\max}]$ 内，再按 $b_j=(Tz_j-V_{\min})/\Delta z$ 把概率质量分配到相邻支撑点上（若 $Tz_j$ 恰好落在支撑点上，则全部质量给该点），求目标概率 $m_i$；再计算交叉熵损失 $L_{C51}=-\sum_i m_i \log p_i(s,a)$（用自然对数），以及当前 $Q(s,a)=\sum_i p_i(s,a)z_i$ 与目标均值 $\mathbb{E}[r+\gamma Z(s',a^*)]$，并验证投影是否保持了均值。</p>
+<p class="qa-q">（2）QR-DQN 分位数 Huber 损失。取 $N=3$，分位水平 $\tau_i=(2i-1)/(2N)$，$i=1,2,3$；当前分位数值 $\theta_i(s,a)=2,4,6$，目标分位数值 $\theta_j(s',a^*)=2,4,6$；取 Huber 阈值 $\kappa=1$。先计算目标分位数 $T\theta_j=r+\gamma\theta_j(s',a^*)$ 与全部误差 $\delta_{ij}=r+\gamma\theta_j(s',a^*)-\theta_i(s,a)$，再按 $\rho_{\tau_i}^{\kappa}(\delta_{ij})=|\tau_i-\mathbb{1}\{\delta_{ij}&lt;0\}|\cdot \mathcal{L}_{\kappa}(\delta_{ij})/\kappa$ 计算每对 $(i,j)$ 的损失，其中当 $|\delta_{ij}|\le\kappa$ 时 $\mathcal{L}_{\kappa}(\delta_{ij})=\frac{1}{2}\delta_{ij}^2$，否则 $\mathcal{L}_{\kappa}(\delta_{ij})=\kappa(|\delta_{ij}|-\frac{1}{2}\kappa)$，最后求总损失 $L_{QR}=\frac{1}{N^2}\sum_{i=1}^{N}\sum_{j=1}^{N}\rho_{\tau_i}^{\kappa}(\delta_{ij})$，以及当前与目标的 $Q(s,a)$ 均值，并用 $\tau_1$ 与 $\tau_3$ 各举一例说明不对称惩罚的方向。</p>
+<p class="qa-q">（3）结合（1）（2）的数值，简要说明 C51 与 QR-DQN 在表示 $Z(s,a)$、是否需要预设 $V_{\min}$ 与 $V_{\max}$、以及损失形式上的主要区别。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>（1）C51 投影与交叉熵</p>
+<p>先算下一状态分布的均值，作为验证基准：$\mathbb{E}[Z(s',a^*)]=0.1 \times 0+0.2 \times 2+0.2 \times 4+0.3 \times 6+0.1 \times 8+0.1 \times 10=4.8$。</p>
+<p>逐个计算 $Tz_j=r+\gamma z_j$ 与 $b_j=(Tz_j-V_{\min})/\Delta z$，并分配 $p_j(s',a^*)$：</p>
+<p>- 当 $j=0$ 时，$z_0=0$，$Tz_0=1+0.9 \times 0=1$，$b_0=\frac{1-0}{2}=0.5$，介于 $0$ 与 $2$ 之间，分配权重为 $0.5$ 与 $0.5$，故 $0.1 \times 0.5=0.05$ 给 $0$，$0.1 \times 0.5=0.05$ 给 $2$。
+- 当 $j=1$ 时，$z_1=2$，$Tz_1=1+0.9 \times 2=2.8$，$b_1=\frac{2.8-0}{2}=1.4$，介于 $2$ 与 $4$ 之间，分配权重为 $0.6$ 与 $0.4$，故 $0.2 \times 0.6=0.12$ 给 $2$，$0.2 \times 0.4=0.08$ 给 $4$。
+- 当 $j=2$ 时，$z_2=4$，$Tz_2=1+0.9 \times 4=4.6$，$b_2=\frac{4.6-0}{2}=2.3$，介于 $4$ 与 $6$ 之间，分配权重为 $0.7$ 与 $0.3$，故 $0.2 \times 0.7=0.14$ 给 $4$，$0.2 \times 0.3=0.06$ 给 $6$。
+- 当 $j=3$ 时，$z_3=6$，$Tz_3=1+0.9 \times 6=6.4$，$b_3=\frac{6.4-0}{2}=3.2$，介于 $6$ 与 $8$ 之间，分配权重为 $0.8$ 与 $0.2$，故 $0.3 \times 0.8=0.24$ 给 $6$，$0.3 \times 0.2=0.06$ 给 $8$。
+- 当 $j=4$ 时，$z_4=8$，$Tz_4=1+0.9 \times 8=8.2$，$b_4=\frac{8.2-0}{2}=4.1$，介于 $8$ 与 $10$ 之间，分配权重为 $0.9$ 与 $0.1$，故 $0.1 \times 0.9=0.09$ 给 $8$，$0.1 \times 0.1=0.01$ 给 $10$。
+- 当 $j=5$ 时，$z_5=10$，$Tz_5=1+0.9 \times 10=10$，$b_5=5$，恰好落在 $10$ 上，故 $0.1$ 全部给 $10$。</p>
+<p>把同一支撑点上得到的全部质量相加，得到目标概率（按 $z_i=0,2,4,6,8,10$ 的顺序）：$m_0=0.05$，$m_1=0.05+0.12=0.17$，$m_2=0.08+0.14=0.22$，$m_3=0.06+0.24=0.30$，$m_4=0.06+0.09=0.15$，$m_5=0.01+0.10=0.11$。检验：$0.05+0.17+0.22+0.30+0.15+0.11=1.00$，概率质量守恒。</p>
+<p>交叉熵：$\log 0.1 \approx -2.303$，$\log 0.2 \approx -1.609$。于是 $L_{C51}=-\sum_i m_i \log p_i(s,a)=0.05 \times 2.303+0.17 \times 1.609+0.22 \times 1.609+0.30 \times 1.609+0.15 \times 1.609+0.11 \times 2.303 \approx 0.115+0.274+0.354+0.483+0.241+0.253=1.720$。</p>
+<p>均值：$Q(s,a)=0.1 \times 0+0.2 \times 2+0.2 \times 4+0.2 \times 6+0.2 \times 8+0.1 \times 10=5.0$；目标均值 $\sum_i m_i z_i=0.05 \times 0+0.17 \times 2+0.22 \times 4+0.30 \times 6+0.15 \times 8+0.11 \times 10=5.32$。另一方面，$\mathbb{E}[r+\gamma Z(s',a^*)]=1+0.9 \times 4.8=5.32$，与上式一致，说明本例中投影没有因裁剪损失质量，均值保持不变；当前 $Q(s,a)=5.0$ 低于目标均值 $5.32$，学习应把分布向右推。</p>
+<p>（2）QR-DQN 分位数 Huber 损失</p>
+<p>分位水平为 $\tau_1=\frac{1}{6}\approx0.167$，$\tau_2=\frac{1}{2}=0.5$，$\tau_3=\frac{5}{6}\approx0.833$。</p>
+<p>目标分位数为 $T\theta_1=1+0.9 \times 2=2.8$，$T\theta_2=1+0.9 \times 4=4.6$，$T\theta_3=1+0.9 \times 6=6.4$。</p>
+<p>误差 $\delta_{ij}=T\theta_j-\theta_i(s,a)$ 为：$i=1$，$\theta_1(s,a)=2$：$\delta_{11}=2.8-2=0.8$，$\delta_{12}=4.6-2=2.6$，$\delta_{13}=6.4-2=4.4$；$i=2$，$\theta_2(s,a)=4$：$\delta_{21}=2.8-4=-1.2$，$\delta_{22}=4.6-4=0.6$，$\delta_{23}=6.4-4=2.4$；$i=3$，$\theta_3(s,a)=6$：$\delta_{31}=2.8-6=-3.2$，$\delta_{32}=4.6-6=-1.4$，$\delta_{33}=6.4-6=0.4$。</p>
+<p>Huber 部分 $\mathcal{L}_{1}(\delta_{ij})$：当 $|\delta_{ij}|\le1$ 时取 $\frac{1}{2}\delta_{ij}^2$，否则取 $|\delta_{ij}|-0.5$（因 $\kappa=1$）。具体为 $\mathcal{L}_{1}(0.8)=\frac{1}{2}\times0.8^2=0.32$，$\mathcal{L}_{1}(2.6)=2.6-0.5=2.1$，$\mathcal{L}_{1}(4.4)=4.4-0.5=3.9$，$\mathcal{L}_{1}(-1.2)=1.2-0.5=0.7$，$\mathcal{L}_{1}(0.6)=\frac{1}{2}\times0.6^2=0.18$，$\mathcal{L}_{1}(2.4)=2.4-0.5=1.9$，$\mathcal{L}_{1}(-3.2)=3.2-0.5=2.7$，$\mathcal{L}_{1}(-1.4)=1.4-0.5=0.9$，$\mathcal{L}_{1}(0.4)=\frac{1}{2}\times0.4^2=0.08$。</p>
+<p>分位数权重为：当 $\delta_{ij}\ge0$ 时权重为 $\tau_i$，当 $\delta_{ij}&lt;0$ 时权重为 $1-\tau_i$。于是 $\rho_{\tau_i}^{1}(\delta_{ij})$ 如下：$i=1$ 时，$\rho_{11}=\frac{1}{6}\times0.32\approx0.053$，$\rho_{12}=\frac{1}{6}\times2.1=0.35$，$\rho_{13}=\frac{1}{6}\times3.9=0.65$，本行和为 $1.053$；$i=2$ 时，$\rho_{21}=0.5\times0.7=0.35$，$\rho_{22}=0.5\times0.18=0.09$，$\rho_{23}=0.5\times1.9=0.95$，本行和为 $1.39$；$i=3$ 时，$\rho_{31}=\frac{1}{6}\times2.7=0.45$，$\rho_{32}=\frac{1}{6}\times0.9=0.15$，$\rho_{33}=\frac{5}{6}\times0.08\approx0.067$，本行和为 $0.667$。</p>
+<p>总和为 $1.053+1.39+0.667=3.11$，故 $L_{QR}=\frac{3.11}{9}\approx0.346$。</p>
+<p>均值：当前 $Q(s,a)=\frac{2+4+6}{3}=4.0$，目标 $Q(s,a)=\frac{2.8+4.6+6.4}{3}=4.6$，平均误差为 $0.6$，同样是低估，应上调分位数。</p>
+<p>不对称惩罚：以 $\tau_3=\frac{5}{6}$ 为例，$\delta_{33}=0.4&gt;0$ 时权重为 $\frac{5}{6}\approx0.833$，而 $\delta_{31}=-3.2&lt;0$ 时权重仅为 $\frac{1}{6}\approx0.167$，低估的惩罚约为高估的 $5$ 倍，因此网络更不愿低估高分位数，$\theta_3(s,a)$ 有向上调整的趋势。以 $\tau_1=\frac{1}{6}$ 为例则相反，$\delta_{11}=0.8&gt;0$ 时权重仅为 $\frac{1}{6}\approx0.167$，若出现 $\delta_{ij}&lt;0$ 则权重为 $\frac{5}{6}\approx0.833$，高估受到更重惩罚，因此 $\theta_1(s,a)$ 更不愿被高估。这正是分位数回归能把 $\theta_i(s,a)$ 推到对应 $\tau_i$ 分位点的原因。</p>
+<p>（3）比较</p>
+<p>C51 用固定支撑点 $z_i$ 与概率 $p_i(s,a)$ 表示 $Z(s,a)$，必须预设 $V_{\min}$ 与 $V_{\max}$，目标要经投影得到 $m_i$，损失为分类交叉熵 $L_{C51}\approx1.720$；QR-DQN 用固定分位水平 $\tau_i$ 与可移动分位数值 $\theta_i(s,a)$ 表示 $Z(s,a)$，不需要预设 $V_{\min}$ 与 $V_{\max}$，目标直接是 $T\theta_j$，损失为成对分位数 Huber 损失 $L_{QR}\approx0.346$，两者数值不可直接比较，因为归一化与量纲不同。两者执行时仍常用均值选动作，即 $a=\arg\max_a \mathbb{E}[Z(s,a)]$，分布主要提供更丰富的学习信号。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 基于本课给出的 <code>Net</code> 与 <code>train(mode)</code> 代码（<code>CartPole-v1</code>，$N=51$，$V_{\min}=0.0$，$V_{\max}=100.0$，$\gamma=0.99$，批量大小为 $32$，$\kappa=1.0$），<code>train(mode)</code> 在算出目标网络的下一状态价值 <code>qn</code> 后就中断了：既没有算出 $a^*$、目标分布或目标分位数，也没有计算损失、更新网络、更新目标网络、衰减探索率和记录回报。请完成以下改造，并用对照实验验证 $V_{\min}$ 与 $V_{\max}$ 的作用。</p>
+<p class="qa-q">（1）补全损失与更新。在 <code>qn</code> 之后，先用目标网络的分布均值取 $a^*=\arg\max_a \mathbb{E}[Z(s',a)]$；当 <code>mode="c51"</code> 时，取目标网络在 $a^*$ 下的概率 $p_j(s',a^*)$，按 $Tz_j=r+\gamma(1-d)z_j$ 计算目标支撑点位置，其中 $d$ 为终止标志，$d=1$ 表示终止，$d=0$ 表示未终止，再把 $Tz_j$ 裁剪到 $[V_{\min},V_{\max}]$ 内并按 $b_j=(Tz_j-V_{\min})/\Delta z$ 投影得到目标概率 $m_i$，用交叉熵 $-\sum_i m_i \log p_i(s,a)$ 训练当前网络在动作 $a$ 下的分布；当 <code>mode="qr"</code> 时，取目标网络在 $a^*$ 下的分位数值 $\theta_j(s',a^*)$，按 $T\theta_j=r+\gamma(1-d)\theta_j(s',a^*)$ 计算目标分位数，再按 $\delta_{ij}=T\theta_j-\theta_i(s,a)$ 与分位数 Huber 损失 $\rho_{\tau_i}^{\kappa}(\delta_{ij})$ 计算 $L_{QR}=\frac{1}{N^2}\sum_{i=1}^{N}\sum_{j=1}^{N}\rho_{\tau_i}^{\kappa}(\delta_{ij})$。然后做一次梯度更新，并定期把当前网络参数复制给目标网络。</p>
+<p class="qa-q">（2）补全探索与记录。在每个回合结束时衰减探索率 $\epsilon$，并把本回合回报 $ret$ 记入 $rets$，每 $10$ 个回合打印一次最近 $10$ 个回合的平均回报。</p>
+<p class="qa-q">（3）对照实验。先分别运行 <code>train("c51")</code> 与 <code>train("qr")</code> 各 $80$ 个回合作为基线；然后只把 <code>VMIN, VMAX = 0.0, 100.0</code> 这一行改为 <code>VMIN, VMAX = 0.0, 10.0</code>，其余代码不变，重新启动进程再分别运行 <code>train("c51")</code> 与 <code>train("qr")</code> 各 $80$ 个回合。比较四组实验的平均回报变化趋势，并解释为什么 $V_{\max}$ 的改动会严重影响 C51 而对 QR-DQN 几乎没有影响。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>参考答案：</p>
+<p>1. 改动位置总览：只在 <code>train(mode)</code> 内补全，不改 <code>Net</code> 的结构。第一处在算出 <code>qn</code> 之后插入 $a^*$、损失与更新；第二处在每个回合结束时插入探索率衰减与回报记录；第三处只在对照实验时改值域那一行。</p>
+<p>（1）在 <code>qn</code> 之后插入以下代码，仍在 <code>if len(buf) &gt;= BATCH and step % 4 == 0:</code> 内：</p>
+<pre class="code"><code>astar = qn.argmax(dim=1)  # $a^*$，形状为 $[B]$，其中 $B$ 为批量大小
+if mode == "c51":
+    logits = cur.gather(1, ab.view(-1, 1, 1).expand(-1, 1, N)).squeeze(1)
+    logp = F.log_softmax(logits, dim=-1)  # $\log p_i(s,a)$
+    with torch.no_grad():
+        probs_next = F.softmax(nxt, dim=-1)
+        probs_astar = probs_next.gather(1, astar.view(-1, 1, 1).expand(-1, 1, N)).squeeze(1)
+        tz = rb.view(-1, 1) + GAMMA * (1.0 - db.view(-1, 1)) * Z.view(1, -1)
+        tz = tz.clamp(VMIN, VMAX)
+        b = (tz - VMIN) / DZ
+        lo = b.floor().long()
+        hi = b.ceil().long()
+        m = torch.zeros_like(probs_astar)
+        w_lo = hi.float() - b
+        w_hi = b - lo.float()
+        w_lo = torch.where(lo == hi, torch.ones_like(w_lo), w_lo)
+        m.scatter_add_(1, lo, probs_astar * w_lo)
+        m.scatter_add_(1, hi, probs_astar * w_hi)
+    loss = -(m * logp).sum(dim=-1).mean()
+else:
+    theta = cur.gather(1, ab.view(-1, 1, 1).expand(-1, 1, N)).squeeze(1)
+    with torch.no_grad():
+        theta_next = nxt.gather(1, astar.view(-1, 1, 1).expand(-1, 1, N)).squeeze(1)
+        t_theta = rb.view(-1, 1) + GAMMA * (1.0 - db.view(-1, 1)) * theta_next
+    delta = t_theta.unsqueeze(1) - theta.unsqueeze(2)
+    huber = torch.where(delta.abs() &lt;= KAPPA, 0.5 * delta ** 2, KAPPA * (delta.abs() - 0.5 * KAPPA))
+    weight = (TAU.view(1, -1, 1) - (delta &lt; 0).float()).abs() / KAPPA
+    loss = (weight * huber).mean()
+opt.zero_grad()
+loss.backward()
+opt.step()
+if step % 200 == 0:
+    tgt.load_state_dict(net.state_dict())</code></pre>
+<p>要点说明：$a^*$ 由目标网络的分布均值选出，即 $a^*=\arg\max_a \mathbb{E}[Z(s',a)]$，其中 $Z(s',a)$ 为下一状态的回报分布。C51 分支中，<code>tz</code> 就是 $Tz_j=r+\gamma(1-d)z_j$，其中 $d$ 为终止标志，$d=1$ 表示终止，$d=0$ 表示未终止，$(1-d)$ 用于在终止时去掉下一状态分布；<code>tz.clamp(VMIN, VMAX)</code> 把 $Tz_j$ 裁剪到 $[V_{\min},V_{\max}]$ 内；<code>b</code> 就是 $b_j=(Tz_j-V_{\min})/\Delta z$，<code>lo</code> 与 <code>hi</code> 分别为 $\lfloor b_j \rfloor$ 与 $\lceil b_j \rceil$，下界权重为 $u_j-b_j$，上界权重为 $b_j-l_j$，两者之和为 $1$。最易错的是 $l_j=u_j$ 的情形：此时 $u_j-b_j$ 与 $b_j-l_j$ 都为 $0$，若不处理会丢失概率质量，因此用 <code>torch.where(lo == hi, ...)</code> 把下界权重改为 $1$，保证目标概率 $m_i$ 每一行之和为 $1$；损失为 $L_{C51}=-\sum_i m_i \log p_i(s,a)$ 再对批量取平均。QR-DQN 分支中，<code>t_theta</code> 就是 $T\theta_j=r+\gamma(1-d)\theta_j(s',a^*)$，<code>delta</code> 就是 $\delta_{ij}=T\theta_j-\theta_i(s,a)$，其形状为 $[B,N,N]$，其中 $B$ 为批量大小，第一个 $N$ 维对应当前分位数下标 $i$，第二个 $N$ 维对应目标分位数下标 $j$；<code>weight</code> 就是 $|\tau_i-\mathbb{1}\{\delta_{ij}&lt;0\}|/\kappa$，注意必须用当前分位水平 $\tau_i$，不能误用 $\tau_j$，<code>huber</code> 就是 $\mathcal{L}_{\kappa}(\delta_{ij})$，最后 <code>.mean()</code> 对 $N^2$ 对取平均，得到 $L_{QR}=\frac{1}{N^2}\sum_{i=1}^{N}\sum_{j=1}^{N}\rho_{\tau_i}^{\kappa}(\delta_{ij})$。公共部分做一次梯度更新，并每 $200$ 步把当前网络参数复制给目标网络，否则目标网络一直停留在随机初始化，损失无法真正引导学习。</p>
+<p>（2）在 <code>while</code> 循环之后、<code>for ep</code> 循环体内加入探索率衰减与记录，并在函数末尾加 <code>return rets</code>：</p>
+<pre class="code"><code>eps = max(0.05, eps * 0.995)
+rets.append(ret)
+if (ep + 1) % 10 == 0:
+    print(f"ep {ep+1} ret {ret} avg10 {np.mean(rets[-10:]):.1f} eps {eps:.3f}")</code></pre>
+<p>若不衰减 $\epsilon$，$\epsilon$ 会一直保持为 $1.0$，动作始终随机采样，回报不会随训练上升，即使损失在下降也看不到策略改进。</p>
+<p>（3）对照实验只改一行，把 <code>VMIN, VMAX = 0.0, 100.0</code> 改为：</p>
+<pre class="code"><code>VMIN, VMAX = 0.0, 10.0</code></pre>
+<p>其余代码不变，每组实验都要重新启动进程再运行，以保证随机种子与初始状态一致。</p>
+<p><b>2. 预期现象：</b></p>
+<p>基线 C51 与基线 QR-DQN：损失总体呈下降趋势；前 $10$ 个回合平均回报约为 $20$ 左右，后 $10$ 个回合平均回报明显高于前 $10$ 个回合，常可达到几十到 $100$ 以上。由于只训练 $80$ 个回合，未必达到满分 $500$，关键看上升趋势而非某一回合的最高分。</p>
+<p>$V_{\max}=10.0$ 的 C51：回报基本停滞在随机水平，前 $10$ 个回合与后 $10$ 个回合平均回报无明显提升。因为 $Tz_j=r+\gamma z_j$ 大量超过 $10.0$，被裁剪到 $V_{\max}$ 后目标概率 $m_i$ 堆积在最大支撑点附近，$Q(s,a)=\sum_i p_i(s,a)z_i$ 被上限 $10.0$ 封顶，无法区分能存活很久与很快掉落的动作，贪心动作几乎失去依据；此时交叉熵损失仍可能下降，因为它只是在拟合一个被裁剪过的错误目标。</p>
+<p>$V_{\max}=10.0$ 的 QR-DQN：与基线 QR-DQN 的学习曲线几乎完全相同。QR-DQN 的动作选择用 $\theta_i(s,a)$ 的均值，目标用 $T\theta_j$，损失用 $\tau_i$、$\theta_i(s,a)$、$\delta_{ij}$ 与 $\kappa$，全程不使用 $V_{\min}$、$V_{\max}$、$z_i$ 与 $\Delta z$，因此改动 $V_{\max}$ 对它没有影响。这正好说明 C51 需要预设合理的值域，而 QR-DQN 的支撑位置由数据自适应确定。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Bellemare, Dabney &amp; Munos 2017, A Distributional Perspective on Reinforcement Learning, arXiv:1707.06887</li>
+<li>Dabney et al. 2018, Distributional Reinforcement Learning with Quantile Regression, arXiv:1710.10044</li>
+<li>Hessel et al. 2018, Rainbow: Combining Improvements in Deep Reinforcement Learning, arXiv:1710.02298</li>
+<li>Sutton &amp; Barto 2018, Reinforcement Learning: An Introduction (2nd ed.), 第 3 章</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-21.html">← 上一课：探索：RND 与好奇心驱动</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 23 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=1a05c16"></script>
+<script src="../assets/sub-effects.js?v=c053103"></script>
+</body>
+</html>
