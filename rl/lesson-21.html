@@ -12,14 +12,15 @@
   <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
 </head>
 <body>
-<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">日记</a><a href="../blog.html">博客</a></nav></div></header>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
 <div class="wrap">
 <h1>第 21 课 · 探索：RND 与好奇心驱动</h1>
 <p class="meta">第 21 课 · 探索：RND 与好奇心驱动 · RL 算法每日精讲 · 2026 年 12 月 5 日 · 技巧与扩展 · 高级 · 约 35 分钟</p>
 <p class="meta">前置知识：DQN / PPO</p>
 <div class="thesis">把没见过的状态当奖励，让智能体主动去好奇探索。</div>
 <div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
-<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 探索：RND 与好奇心驱动 · 35 分钟 · 制作中，完成后将更新到此处</p>
+<video controls preload="metadata" playsinline style="width:100%;border-radius:8px;display:block;background:#1a2332;" src="../assets/video/lesson-21-explainer.mp4"></video>
+<p style="margin:.7rem 0 0;font-size:.88rem;color:#5b6472;">讲解视频 · 探索：RND 与好奇心驱动 · 9 分 15 秒</p>
 </div>
 <details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
 <p>在奖励稀疏或只有终点奖励的环境中，智能体若只靠随机探索，很难偶然走出一条能获得外在奖励 $r^e$ 的轨迹，例如迷宫寻宝、蒙特祖玛的复仇、机械臂长程抓取等任务：状态空间 $\mathcal{S}$ 很大、动作空间 $\mathcal{A}$ 连续或离散、时间跨度 $T$ 很长，而大多数转移的 $r^e$ 都为 $0$，传统的 $\epsilon$-贪心或熵正则只能做局部扰动，无法系统地引导智能体去访问新区域。本课的输入是与环境交互得到的轨迹数据，包括当前状态 $s_t$、动作 $a_t$、下一状态 $s_{t+1}$ 与外在奖励 $r^e_t$，以及由策略 $\pi$ 生成的经验；输出是在内在奖励 $r^i_t$ 增强后的总奖励 $r_t = r^e_t + \beta r^i_t$ 下训练得到的策略 $\pi$ 与价值函数 $V^\pi(s)$，其中系数 $\beta$ 控制好奇心的权重，目标仍是最大化长期折扣回报 $G_t$，但探索过程被显式地奖励，从而先发现奖励、再学会利用奖励。适用场景是奖励稀疏、状态新颖性可度量、且探索成本可接受的任务；不适用于奖励已稠密、状态表示噪声极大或探索本身危险昂贵的场景。</p>
