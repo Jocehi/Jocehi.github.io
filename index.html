@@ -42,12 +42,13 @@
   <section class="card latest reveal split" id="briefing">
     <div class="card-img" style="--imgw:318px"><img src="assets/card-briefing.jpg" alt="World Model 每日简报"></div>
     <div class="card-body">
-    <p class="eyebrow">Daily Briefing · 11 Items</p>
+    <p class="eyebrow">Daily Briefing · 10 Items</p>
     <h2>📰 World Model 每日简报</h2>
-    <p class="meta">2026 年 12 月 5 日（周六）· 正式发布 1 条 · 论文 10 条</p>
-    <p><b>Kandinsky 世界模型 1.5：2B 参数驾驶世界模型</b>：Sber 开源，PAI-Bench 事故场景 81.8 分；另有 10 篇新论文。</p>
-    <p><a href="briefing/2026-12-05.html">阅读完整简报 →</a></p>
+    <p class="meta">2026 年 12 月 6 日（周日）· 正式发布 0 条 · 论文 10 条</p>
+    <p><b>SIP：只用成功 rollout 的自想象后训练对齐世界动作模型</b>：NTU 主导，LIBERO-Plus 零样本成功率升至 80.67%；另有 9 篇新论文。</p>
+    <p><a href="briefing/2026-12-06.html">阅读完整简报 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-12-06</span><a href="briefing/2026-12-06.html">世界模型日报</a></li>
       <li><span class="date">2026-12-05</span><a href="briefing/2026-12-05.html">世界模型日报</a></li>
       <li><span class="date">2026-12-04</span><a href="briefing/2026-12-04.html">世界模型日报</a></li>
       <li><span class="date">2026-12-03</span><a href="briefing/2026-12-03.html">世界模型日报</a></li>
@@ -77,12 +78,13 @@
   <section class="card latest reveal split" id="papers" style="--d:.08s">
     <div class="card-img" style="--imgw:318px"><img src="assets/card-papers.jpg" alt="Interactive World Model 论文精读"></div>
     <div class="card-body">
-    <p class="eyebrow">Paper Deep Read · Day 20</p>
+    <p class="eyebrow">Paper Deep Read · Day 21</p>
     <h2>📄 Interactive World Model 论文精读</h2>
-    <p class="meta">第 20 篇 · 2026 年 12 月 5 日 · Lifting Embodied World Models</p>
-    <p><b>Lifting Embodied World Models：把 48 维关节动作提升为 8 维路标</b> — 冻结 PEVA 世界模型、只训 58.1M 参数扩散策略，CEM 在路标空间搜索把 MJE 从 0.704 米降到 0.374 米；低层关节空间搜索只降到 0.616 米。</p>
-    <p><a href="papers/lifting-embodied-world-models.html">阅读完整精读 →</a></p>
+    <p class="meta">第 21 篇 · 2026 年 12 月 6 日 · Hourglass</p>
+    <p><b>Hourglass 跨具身规划：一个世界模型管所有机器人</b> — 世界模型只以相机自运动 Δξ 为条件、身体差异装进可微分动力学模板，B2 成功率 81.8%，距 MPPI 教师仅 1.4 个百分点，每步一次前向 18 毫秒。</p>
+    <p><a href="papers/hourglass.html">阅读完整精读 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-12-06</span><a href="papers/hourglass.html">第 21 篇 · Hourglass：Cross-Embodiment Motion Planning by Coupling Body-Agnostic World Model with Differentiable Ego-Dynamics</a><span class="note"> — Wang et al., 2026</span></li>
       <li><span class="date">2026-12-05</span><a href="papers/lifting-embodied-world-models.html">第 20 篇 · Lifting Embodied World Models：Lifting Embodied World Models for Planning and Control</a><span class="note"> — Wang et al., 2026</span></li>
       <li><span class="date">2026-12-04</span><a href="papers/embodied-world-models.html">第 19 篇 · Embodied World Models：World Models for Embodied Intelligence: From Plausible to Controllable to Actionable</a><span class="note"> — Yao et al., 2026</span></li>
       <li><span class="date">2026-12-03</span><a href="papers/multiworldbench.html">第 18 篇 · MultiWorldBench：MultiWorldBench: Do Independently Controlled Views Describe One Shared World?</a><span class="note"> — Xu et al., 2026</span></li>
@@ -111,12 +113,13 @@
   <section class="card latest reveal split" id="rl" style="--d:.16s">
     <div class="card-img" style="--imgw:318px"><img src="assets/card-rl.jpg" alt="RL 算法每日精讲"></div>
     <div class="card-body">
-    <p class="eyebrow">RL Lesson · Lesson 21</p>
+    <p class="eyebrow">RL Lesson · Lesson 22</p>
     <h2>🤖 RL 算法每日精讲</h2>
-    <p class="meta">第 21 课 · 2026 年 12 月 5 日 · 探索：RND 与好奇心驱动 · 约 35 分钟</p>
-    <p><b>探索：RND 与好奇心驱动</b> — 把没见过的状态当奖励：随机网络蒸馏用固定目标网络与可训练预测网络的预测误差度量新颖性，含 8 步流程图、4 张公式卡、LaTeX 推导、可运行的 RND + CartPole 代码、3 道练习题附参考答案。</p>
-    <p><a href="rl/lesson-21.html">开始学习 →</a></p>
+    <p class="meta">第 22 课 · 2026 年 12 月 6 日 · 分布式 RL：C51 与 QR-DQN · 约 35 分钟</p>
+    <p><b>分布式 RL：C51 与 QR-DQN</b> — 不只学回报均值，学整条回报分布再决策；含 7 步流程图、4 张公式卡、LaTeX 推导、可运行的 C51 + QR-DQN CartPole 代码、3 道练习题附参考答案。</p>
+    <p><a href="rl/lesson-22.html">开始学习 →</a></p>
     <ul class="archive">
+      <li><span class="date">2026-12-06</span><a href="rl/lesson-22.html">第 22 课 · 分布式 RL：C51 与 QR-DQN</a></li>
       <li><span class="date">2026-12-05</span><a href="rl/lesson-21.html">第 21 课 · 探索：RND 与好奇心驱动</a></li>
       <li><span class="date">2026-12-04</span><a href="rl/lesson-20.html">第 20 课 · HER 事后经验回放</a></li>
       <li><span class="date">2026-12-03</span><a href="rl/lesson-19.html">第 19 课 · Rainbow DQN</a></li>
@@ -198,7 +201,7 @@
 <script src="assets/effects.js?v=b3736fd"></script>
 <script src="assets/dissolve.js?v=b3736fd"></script>
 <script src="assets/player.js?v=b3736fd"></script>
-<script src="assets/search-index.js?v=9b97ba8"></script>
+<script src="assets/search-index.js?v=1a05c16"></script>
 <script src="assets/sub-effects.js?v=c053103"></script>
 
 <!-- 音乐播放器：加歌只改 assets/player.js?v=b3736fd 顶部的 PLAYLIST，并把音频传到 assets/music/ -->

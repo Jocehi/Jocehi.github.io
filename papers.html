@@ -15,18 +15,19 @@
 <header class="site-nav"><div class="nav-inner"><a class="brand" href="index.html"><img src="avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="papers.html" class="active">论文精读</a><a href="rl.html">RL 精讲</a><a href="briefing.html">每日简报</a><a href="coding.html">代码训练</a><a href="review.html">每日复盘</a><a href="diary.html">日记</a><a href="blog.html">博客</a></nav></div></header>
 <div class="wrap">
 
-<header class="space-header"><p class="eyebrow">每日精读 · INTERACTIVE WORLD MODELS</p><nav class="day-pills"><a href="papers/world-models.html">Day 1 · World Models</a><a href="papers/planet.html">Day 2 · PlaNet</a><a href="papers/dreamer.html">Day 3 · Dreamer</a><a href="papers/muzero.html">Day 4 · MuZero</a><a href="papers/dreamerv2.html">Day 5 · DreamerV2</a><a href="papers/iris.html">Day 6 · IRIS</a><a href="papers/dreamerv3.html">Day 7 · DreamerV3</a><a href="papers/tdmpc2.html">Day 8 · TD-MPC2</a><a href="papers/gaia-1.html">Day 9 · GAIA-1</a><a href="papers/genie.html">Day 10 · Genie</a><a href="papers/diamond.html">Day 11 · DIAMOND</a><a href="papers/gamengen.html">Day 12 · GameNGen</a><a href="papers/multigen.html">Day 13 · MultiGen</a><a href="papers/matrix-game-2.html">Day 14 · Matrix-Game 2.0</a><a href="papers/gamma-world.html">Day 15 · Gamma-World</a><a href="papers/matrix-game-3.html">Day 16 · Matrix-Game 3.0</a><a href="papers/solaris.html">Day 17 · Solaris</a><a href="papers/multiworldbench.html">Day 18 · MultiWorldBench</a><a href="papers/embodied-world-models.html">Day 19 · Embodied World Models</a><a class="active" href="papers/lifting-embodied-world-models.html">Day 20 · Lifting Embodied World Models</a></nav></header>
+<header class="space-header"><p class="eyebrow">每日精读 · INTERACTIVE WORLD MODELS</p><nav class="day-pills"><a href="papers/world-models.html">Day 1 · World Models</a><a href="papers/planet.html">Day 2 · PlaNet</a><a href="papers/dreamer.html">Day 3 · Dreamer</a><a href="papers/muzero.html">Day 4 · MuZero</a><a href="papers/dreamerv2.html">Day 5 · DreamerV2</a><a href="papers/iris.html">Day 6 · IRIS</a><a href="papers/dreamerv3.html">Day 7 · DreamerV3</a><a href="papers/tdmpc2.html">Day 8 · TD-MPC2</a><a href="papers/gaia-1.html">Day 9 · GAIA-1</a><a href="papers/genie.html">Day 10 · Genie</a><a href="papers/diamond.html">Day 11 · DIAMOND</a><a href="papers/gamengen.html">Day 12 · GameNGen</a><a href="papers/multigen.html">Day 13 · MultiGen</a><a href="papers/matrix-game-2.html">Day 14 · Matrix-Game 2.0</a><a href="papers/gamma-world.html">Day 15 · Gamma-World</a><a href="papers/matrix-game-3.html">Day 16 · Matrix-Game 3.0</a><a href="papers/solaris.html">Day 17 · Solaris</a><a href="papers/multiworldbench.html">Day 18 · MultiWorldBench</a><a href="papers/embodied-world-models.html">Day 19 · Embodied World Models</a><a href="papers/lifting-embodied-world-models.html">Day 20 · Lifting Embodied World Models</a><a class="active" href="papers/hourglass.html">Day 21 · Hourglass</a></nav></header>
 <div class="filter-bar" role="group" aria-label="筛选精读">
-<button class="filter-pill active" data-filter="all" aria-pressed="true">全部 · 20</button>
+<button class="filter-pill active" data-filter="all" aria-pressed="true">全部 · 21</button>
 <button class="filter-pill" data-filter="hafner" aria-pressed="false">Hafner 组 · 4</button>
-<button class="filter-pill" data-filter="other" aria-pressed="false">其他 · 16</button>
+<button class="filter-pill" data-filter="other" aria-pressed="false">其他 · 17</button>
 <input class="filter-search" type="search" placeholder="搜索标题、作者…" aria-label="搜索精读">
 </div>
 <div class="dots" aria-hidden="true"></div>
 <div class="layout"><main class="article">
 <h1>论文精读</h1>
 <p class="meta">Interactive World Model 系列 · 每天精读一篇经典论文</p>
-<div class="paper-card" data-cat="other"><span class="badge">最新</span><h2><a href="papers/lifting-embodied-world-models.html">Lifting Embodied World Models for Planning and Control</a></h2><p class="meta">第 20 篇 · 2026 年 12 月 5 日 · Alex N. Wang, Trevor Darrell, Pavel Izmailov 等，2026 年 · arXiv:2604.26182</p><p>不必重训世界模型：冻结第一视角人体世界模型 PEVA，只训一个 58.1M 参数的扩散策略、把 48 维关节动作翻译成图像上的 8 维路标动作，CEM 在路标空间搜索把平均关节误差从 0.704 米降到 0.374 米；直接在关节空间里搜索只降到 0.616 米，反而不如纯策略。</p></div>
+<div class="paper-card" data-cat="other"><span class="badge">最新</span><h2><a href="papers/hourglass.html">Cross-Embodiment Motion Planning by Coupling Body-Agnostic World Model with Differentiable Ego-Dynamics</a></h2><p class="meta">第 21 篇 · 2026 年 12 月 6 日 · Zhidong Wang, Zirui Li, Haoran Xu 等，2026 年 · arXiv:2610.41330</p><p>把跨具身运动规划在相机自运动 Δξ 一处切开：世界模型与身体无关、身体差异只进可微分动力学模板，通用策略零样本部署新机器人；B2 成功率 81.8%，比模仿基线高 10.6 个百分点，距 MPPI 教师仅 1.4 个百分点。</p></div>
+<div class="paper-card" data-cat="other"><h2><a href="papers/lifting-embodied-world-models.html">Lifting Embodied World Models for Planning and Control</a></h2><p class="meta">第 20 篇 · 2026 年 12 月 5 日 · Alex N. Wang, Trevor Darrell, Pavel Izmailov 等，2026 年 · arXiv:2604.26182</p><p>不必重训世界模型：冻结第一视角人体世界模型 PEVA，只训一个 58.1M 参数的扩散策略、把 48 维关节动作翻译成图像上的 8 维路标动作，CEM 在路标空间搜索把平均关节误差从 0.704 米降到 0.374 米；直接在关节空间里搜索只降到 0.616 米，反而不如纯策略。</p></div>
 <div class="paper-card" data-cat="other"><h2><a href="papers/embodied-world-models.html">World Models for Embodied Intelligence: From Plausible to Controllable to Actionable</a></h2><p class="meta">第 19 篇 · 2026 年 12 月 4 日 · Nanjie Yao, Hao Wang, Chong Cheng 等，2026 年 · arXiv:2609.16697</p><p>具身世界模型的价值不在画面有多逼真，而在预测能否分三级兑现——先保真任务相关的时空与物理结构，再正确响应干预，最终在规划、学习、验证与恢复中带来可测量的行为增益；三级阶梯加 3×4 接地–改进矩阵组织 275 篇文献，DreamerV3 单一配置解决 150 个以上不同任务。</p></div>
 <div class="paper-card" data-cat="other"><h2><a href="papers/multiworldbench.html">MultiWorldBench: Do Independently Controlled Views Describe One Shared World?</a></h2><p class="meta">第 18 篇 · 2026 年 12 月 3 日 · Zhangbo Xu, Ruoxi Zhang, Rui Hu 等，2026 年 · arXiv:2610.11723</p><p>MultiWorldBench 不造新模型、而是给多人世界模型立一把标尺：三轨十项能力诊断 495 个 Minecraft case，最好的生成系统 Gamma-World 总平均仅 21.39 分，与引擎真值 91.69 分相差约 70 分，状态持久、结构一致、空间推理与建筑身份保持几乎全军覆没。</p></div>
 <div class="paper-card" data-cat="other"><h2><a href="papers/solaris.html">Multiplayer Interactive World Models with Representation Autoencoders</a></h2><p class="meta">第 17 篇 · 2026 年 12 月 2 日 · Anthony Hu, Václav Volhejn, Adrien Ramanana Rahary 等，2026 年 · arXiv:2607.05352</p><p>Solaris（MIRA）的核心主张是：多人世界建模的关键不在更大的模型，而在共享世界的联合条件与为预测优化的潜空间——冻结 DINOv3 的表征自编码器把四名玩家的视角压进同一语义潜空间，再以潜扩散联合建模四路动作流，在单张 B200 上实时生成 20 fps 的《火箭联盟》2v2 对局，5 分钟 rollout 不漂移。</p></div>
@@ -55,11 +56,12 @@
 <li><a href="papers/solaris.html"><span class="daynum">Day 17</span>Multiplayer Interactive World Models with Representation Autoencoders</a></li>
 <li><a href="papers/multiworldbench.html"><span class="daynum">Day 18</span>MultiWorldBench: Do Independently Controlled Views Describe One Shared World?</a></li>
 <li><a href="papers/embodied-world-models.html"><span class="daynum">Day 19</span>World Models for Embodied Intelligence: From Plausible to Controllable to Actionable</a></li>
-<li><a class="active" href="papers/lifting-embodied-world-models.html"><span class="daynum">Day 20</span>Lifting Embodied World Models for Planning and Control</a></li>
+<li><a href="papers/lifting-embodied-world-models.html"><span class="daynum">Day 20</span>Lifting Embodied World Models for Planning and Control</a></li>
+<li><a class="active" href="papers/hourglass.html"><span class="daynum">Day 21</span>Cross-Embodiment Motion Planning by Coupling Body-Agnostic World Model with Differentiable Ego-Dynamics</a></li>
 </ol></aside></div>
 </div>
 <script src="assets/filters.js?v=b3736fd"></script>
-<script src="assets/search-index.js?v=9b97ba8"></script>
+<script src="assets/search-index.js?v=1a05c16"></script>
 <script src="assets/sub-effects.js?v=c053103"></script>
 </body>
 </html>
