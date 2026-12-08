@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 24 课 · 离线 RL：CQL · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 24 课 · 离线 RL：CQL</h1>
+<p class="meta">第 24 课 · 离线 RL：CQL · RL 算法每日精讲 · 2026 年 12 月 8 日 · 离线 RL · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：Q-Learning、分布偏移概念</p>
+<div class="thesis">对未见动作的 $Q$ 值加以惩罚，学得保守的价值估计。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 离线 RL：CQL · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>离线强化学习假设智能体不能再与环境交互，只能利用事先采集好的固定数据集 $\mathcal{D}$ 进行学习。数据集由某个或某些行为策略 $\mu$ 与环境交互产生，包含大量形如 $(s,a,r,s')$ 的转移样本，其中 $s$ 为状态，$a$ 为动作，$r$ 为奖励，$s'$ 为下一状态；学习目标是在不采集新数据的前提下，得到一个在真实环境中表现尽可能好的策略 $\pi$。这一设定贴合医疗、自动驾驶、推荐系统、工业控制等真实场景：在线试错成本高、风险大或不可行，但历史日志数据丰富。核心困难是分布偏移：普通离线 $Q$ 学习在贝尔曼更新时会查询数据集中未出现或很少出现的动作，这些动作的 $Q$ 值没有数据约束，容易被高估；策略随后会偏好这些被高估的动作，形成外推误差，并在真实部署时失效。CQL 正是为解决这一问题而设计的离线算法。输入为固定数据集 $\mathcal{D}$、折扣因子 $\gamma$、保守系数 $\alpha$ 与网络结构等超参数；输出为学到的 $Q$ 函数 $Q_\theta$ 与策略 $\pi_\phi$，部署时直接用 $\pi_\phi$ 选择动作，不再需要在线探索或环境模型。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>保守价值估计：CQL 在标准贝尔曼误差之外增加一个正则项，主动压低数据分布之外动作的 $Q$ 值，使学到的 $Q_\theta$ 成为真实 $Q$ 值的一个下界，避免策略被虚假高估误导。</li>
+<li>对数求和指数惩罚：正则项用 $\log\sum_a \exp(Q(s,a))$ 的形式衡量策略可能选到的所有动作的 $Q$ 值，并减去数据集中真实动作的 $Q(s,a)$，从而只惩罚未见动作而不压低已见动作。</li>
+<li>与行为策略对齐的下界：通过选择不同的采样分布 $\mu$，CQL 可以得到不同形式的下界；实践中常用当前策略 $\pi$ 与均匀分布的混合作为 $\mu$，既保留保守性又不过度限制策略改进。</li>
+<li>基于 $Q$ 学习的通用插件：CQL 不改变策略改进的基本结构，可以直接加在 $Q$ 学习、SAC 等算法之上；只要把 $Q$ 损失替换为贝尔曼误差加保守正则项，就能把在线算法改造为离线算法。</li>
+<li>可调的保守程度：系数 $\alpha$ 控制保守正则项的权重，$\alpha$ 越大 $Q$ 值越保守、策略越接近行为策略；$\alpha$ 越小则越接近普通 $Q$ 学习，学习更激进但外推风险更高。</li>
+<li>双 $Q$ 网络与目标网络：CQL 沿用双 $Q$ 网络取 $\min$ 的做法抑制高估，并用目标网络 $Q_{\bar{\theta}}$ 计算贝尔曼目标，使训练更稳定。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第21课的 RND 相比，CQL 不再鼓励探索未知状态，而是反其道而行之：在离线设定下探索是危险的，CQL 通过惩罚未知动作来抑制探索，这正是好奇心驱动方法在线上有效、在线下失效的原因。与第22课的 C51 与 QR-DQN 相比，CQL 关注的不是把 $Q$ 值建模为分布以刻画不确定性，而是直接修正 $Q$ 值的偏差；分布方法仍会高估未见动作，CQL 则通过保守正则项给出下界。与第23课的 Dyna-Q 与 MuZero 相比，CQL 不依赖学到的环境模型做规划或虚拟 rollout，避免了模型误差在离线数据外的放大，代价是无法像模型方法那样用想象数据扩展覆盖。与同类离线算法 BCQ 相比，CQL 不需要显式约束策略接近行为策略，也不需要学习行为策略的生成模型，适用动作空间更广；代价是需要仔细调节 $\alpha$，过大则策略过于保守、几乎退化为行为克隆，过小则保守性不足、仍会出现外推高估。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>初始化网络</b>初始化 $Q$ 网络参数 $\theta_1$ 与 $\theta_2$、目标网络参数 $\bar{\theta}_1$ 与 $\bar{\theta}_2$ 以及策略网络参数 $\phi$，为离线训练做准备。</li>
+<li><span class="chip kind-feedback">反馈</span><b>采样离线批次</b>从固定数据集 $\mathcal{D}$ 中采样一批转移 $(s,a,r,s')$，由数据集提供奖励 $r$ 与下一状态 $s'$，训练全程不再与真实环境交互。</li>
+<li><span class="chip kind-decide">决策</span><b>采样下一动作</b>用当前策略 $\pi_\phi$ 在下一状态 $s'$ 下采样动作 $a'$，作为计算贝尔曼目标的后续动作；输入为 $s'$，输出为 $a'$。</li>
+<li><span class="chip kind-compute">计算</span><b>计算目标值</b>用目标网络计算 $y=r+\gamma\min_{i=1,2}Q_{\bar{\theta}_i}(s',a')$，得到 $Q$ 网络的回归目标；输入为 $(r,s',a')$，输出为标量 $y$。</li>
+<li><span class="chip kind-compute">计算</span><b>计算保守正则</b>对状态 $s$ 计算 $\log\sum_a\exp(Q_{\theta}(s,a))-Q_{\theta}(s,a)$，得到保守正则项 $\mathcal{L}_{CQL}$；该项压低未见动作的 $Q$ 值，但不压低数据中的真实动作。</li>
+<li><span class="chip kind-update">更新</span><b>更新价值网络</b>以总损失 $\mathcal{L}=\mathcal{L}_{TD}+\alpha\mathcal{L}_{CQL}$ 对 $\theta_1$ 与 $\theta_2$ 做梯度更新，其中 $\mathcal{L}_{TD}$ 为贝尔曼误差；输入为批量样本，输出为更新后的 $Q$ 网络。</li>
+<li><span class="chip kind-update">更新</span><b>改进策略</b>用策略损失更新参数 $\phi$，使策略 $\pi_\phi$ 在状态 $s$ 下更偏好 $Q$ 值高的动作；输入为 $s$ 与 $Q_\theta$，输出为更新后的 $\pi_\phi$。</li>
+<li><span class="chip kind-loop">循环</span><b>软更新与循环</b>定期用 $\theta_1$ 与 $\theta_2$ 软更新目标网络参数 $\bar{\theta}_1$ 与 $\bar{\theta}_2$；若未收敛则返回第 2 步采样下一批数据继续训练，否则输出 $Q_{\theta_1}$ 与 $\pi_\phi$。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>双目标网络贝尔曼目标</h4>
+<div>$$y = r + \gamma \min_{i=1,2} Q_{\bar{\theta}_i}(s', a')$$</div>
+<p>目标值 $y$ 由即时奖励 $r$ 加上折扣后的下一状态价值构成，用下一状态 $s'$ 与策略采样的动作 $a'$ 计算。对两个目标网络 $Q_{\bar{\theta}_i}$ 取 $\min$ 可以抑制单个网络的高估，使目标更稳定；该目标随后作为 $Q_\theta(s,a)$ 回归的监督信号。</p>
+<ul>
+<li>$y$：贝尔曼目标值，作为价值回归的监督信号</li>
+<li>$r$：转移样本中的即时奖励</li>
+<li>$\gamma$：折扣因子，衡量未来奖励相对当前奖励的重要性</li>
+<li>$s'$：下一状态</li>
+<li>$a'$：由当前策略在下一状态下采样的动作</li>
+<li>$Q_{\bar{\theta}_i}$：第 $i$ 个目标网络给出的动作价值估计</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>保守正则项</h4>
+<div>$$\mathcal{L}_{CQL}(\theta) = \mathbb{E}_{s\sim\mathcal{D}}\left[\log\sum_{a}\exp(Q_{\theta}(s,a)) - Q_{\theta}(s,a)\right]$$</div>
+<p>$\log\sum_a\exp(Q_\theta(s,a))$ 是对状态 $s$ 下所有动作 $Q$ 值的光滑最大值，减去数据集中真实动作的 $Q_\theta(s,a)$ 后，只对未见动作形成惩罚。最小化该正则项会压低策略可能选到的高 $Q$ 动作，从而让学到的 $Q_\theta$ 成为真实 $Q$ 值的下界。</p>
+<ul>
+<li>$\mathcal{L}_{CQL}(\theta)$：CQL 保守正则项，惩罚未见动作的高价值估计</li>
+<li>$\mathcal{D}$：固定离线数据集</li>
+<li>$Q_{\theta}(s,a)$：参数为 $\theta$ 的 $Q$ 网络对状态 $s$ 与动作 $a$ 的价值估计</li>
+<li>$s$：当前状态</li>
+<li>$a$：在当前状态下考虑的动作</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>总损失函数</h4>
+<div>$$\mathcal{L}(\theta) = \mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}\left[(Q_{\theta}(s,a)-y)^2\right] + \alpha\,\mathbb{E}_{s\sim\mathcal{D}}\left[\log\sum_{a}\exp(Q_{\theta}(s,a)) - Q_{\theta}(s,a)\right]$$</div>
+<p>总损失把贝尔曼误差与保守正则项相加，前者让 $Q_\theta(s,a)$ 拟合目标值 $y$，后者防止对未见动作外推高估。系数 $\alpha$ 控制保守程度：$\alpha$ 越大，$Q$ 值越保守、策略越接近行为策略；$\alpha$ 越小则越接近普通 $Q$ 学习，学习更激进但外推风险更高。</p>
+<ul>
+<li>$\mathcal{L}(\theta)$：CQL 总损失，用于更新价值网络参数</li>
+<li>$\alpha$：保守系数，控制保守正则项的权重</li>
+<li>$y$：双目标网络计算得到的贝尔曼目标值</li>
+<li>$Q_{\theta}(s,a)$：参数为 $\theta$ 的 $Q$ 网络对状态 $s$ 与动作 $a$ 的价值估计</li>
+<li>$\mathcal{D}$：固定离线数据集</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第 1 步，从分布偏移出发：离线学习只能用固定数据集 $\mathcal{D}$，而普通 $Q$ 学习在更新时会查询 $\mathcal{D}$ 之外很少见或从未出现的动作。</p>
+</li>
+<li>
+<p>第 2 步，这些未见动作的 $Q$ 值没有数据约束，容易被贝尔曼更新高估，策略随后会偏好这些虚假高价值动作，造成外推误差。</p>
+</li>
+<li>
+<p>第 3 步，CQL 的思路是主动压低未见动作的 $Q$ 值，同时保留数据中真实动作的 $Q$ 值，使学到的 $Q_\theta$ 成为真实 $Q$ 值的一个下界。</p>
+</li>
+<li>
+<p>第 4 步，贝尔曼目标仍用双 $Q$ 网络取最小值计算，目标值 $y$ 满足 $y=r+\gamma\min_{i=1,2}Q_{\bar{\theta}_i}(s',a')$，其中 $a'$ 由当前策略 $\pi_\phi$ 在 $s'$ 下采样得到。</p>
+</li>
+<li>
+<p>第 5 步，为此引入对数求和指数形式的保守正则项，其关键公式为：</p>
+<div>$$\mathcal{L}_{CQL}(\theta)=\mathbb{E}_{s\sim\mathcal{D}}\left[\log\sum_{a}\exp(Q_{\theta}(s,a))-Q_{\theta}(s,a)\right]$$</div>
+</li>
+<li>
+<p>第 6 步，$\log\sum_a\exp(Q_\theta(s,a))$ 是对状态 $s$ 下所有动作 $Q$ 值的光滑最大值，它近似 $\max_a Q_\theta(s,a)$，因此能覆盖策略 $\pi$ 可能选到的动作。</p>
+</li>
+<li>
+<p>第 7 步，减去数据集中真实动作的 $Q_\theta(s,a)$ 后，正则项只惩罚未见动作而不压低已见动作；若某未见动作的 $Q$ 值虚高，该项会增大并在梯度更新中把它拉低。</p>
+</li>
+<li>
+<p>第 8 步，把正则项加到贝尔曼误差上，得到总损失，其关键公式为：</p>
+<div>$$\mathcal{L}(\theta)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}\left[(Q_{\theta}(s,a)-y)^2\right]+\alpha\,\mathbb{E}_{s\sim\mathcal{D}}\left[\log\sum_{a}\exp(Q_{\theta}(s,a))-Q_{\theta}(s,a)\right]$$</div>
+</li>
+<li>
+<p>第 9 步，系数 $\alpha$ 调节保守程度：$\alpha$ 越大，$Q$ 值越保守，策略 $\pi_\phi$ 越接近行为策略 $\mu$；$\alpha$ 越小则越接近普通 $Q$ 学习，但外推风险越高。</p>
+</li>
+<li>
+<p>第 10 步，小数值例子：设某状态 $s$ 有两个动作，数据中的动作 $a_1$ 满足 $Q_\theta(s,a_1)=1$，未见动作 $a_2$ 满足 $Q_\theta(s,a_2)=10$，取 $\alpha=0.5$。</p>
+</li>
+<li>
+<p>第 11 步，此时 $\log\sum_a\exp(Q_\theta(s,a))$ 约为 $10.00012$，减去 $Q_\theta(s,a_1)=1$ 后正则项约为 $9.00012$，乘以 $\alpha=0.5$ 后保守部分约为 $4.50006$。</p>
+</li>
+<li>
+<p>第 12 步，结论：未见动作 $a_2$ 的虚高 $Q$ 值贡献了很大的正则惩罚，梯度会优先把它压低，而数据动作 $a_1$ 的 $Q$ 值主要由贝尔曼误差决定，因此策略更不容易被 $a_2$ 误导。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>输入：离线数据集 $\mathcal{D}$，折扣因子 $\gamma$，保守系数 $\alpha$，批量大小 $B$，学习率 $\eta$</h4>
+<div class="step"><span class="stepnum">·</span> 初始化：$Q$ 网络参数 $\theta_1$ 与 $\theta_2$，目标网络参数 $\bar{\theta}_1$ 与 $\bar{\theta}_2$，策略网络参数 $\phi$</div>
+</div>
+<div class="pseudo">
+<h4>重复以下步骤直至收敛：</h4>
+<div class="step"><span class="stepnum">·</span> 从 $\mathcal{D}$ 中采样一批转移 $\{(s,a,r,s')\}$</div>
+<div class="step"><span class="stepnum">·</span> 用当前策略 $\pi_\phi$ 在状态 $s$ 下采样动作 $a'$，并计算目标值 $y=r+\gamma \min_{i=1,2} Q_{\bar{\theta}_i}(s',a')$</div>
+<div class="step"><span class="stepnum">·</span> 计算贝尔曼误差 $\mathcal{L}_{TD}=\mathbb{E}[(Q_{\theta_i}(s,a)-y)^2]$</div>
+<div class="step"><span class="stepnum">·</span> 计算保守正则项 $\mathcal{L}_{CQL}=\mathbb{E}[\log\sum_{a} \exp(Q_{\theta_i}(s,a)) - Q_{\theta_i}(s,a)]$</div>
+<div class="step"><span class="stepnum">·</span> 用总损失 $\mathcal{L}=\mathcal{L}_{TD}+\alpha \mathcal{L}_{CQL}$ 更新 $\theta_1$ 与 $\theta_2$</div>
+<div class="step"><span class="stepnum">·</span> 用策略损失更新 $\phi$，使策略 $\pi_\phi$ 偏好 $Q$ 值高的动作</div>
+<div class="step"><span class="stepnum">·</span> 定期用 $\theta_1$ 与 $\theta_2$ 软更新 $\bar{\theta}_1$ 与 $\bar{\theta}_2$</div>
+</div>
+<div class="pseudo">
+<h4>输出：学到的 $Q$ 网络 $Q_{\theta_1}$ 与策略 $\pi_\phi$</h4>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80</span><code><span class="tok-kw">import</span> random
+<span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+<span class="tok-kw">import</span> torch
+<span class="tok-kw">import</span> torch.nn <span class="tok-kw">as</span> nn
+<span class="tok-kw">import</span> torch.nn.functional <span class="tok-kw">as</span> F
+<span class="tok-kw">import</span> gymnasium <span class="tok-kw">as</span> gym
+
+torch.<span class="tok-fn">manual_seed</span>(<span class="tok-num">0</span>); np.random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>); random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>)
+env = gym.<span class="tok-fn">make</span>(<span class="tok-str">"CartPole-v1"</span>)
+S, A = <span class="tok-num">4</span>, <span class="tok-num">2</span>  <span class="tok-com"># 状态维数与离散动作数</span>
+<span class="tok-com"># 1. 采集离线数据集:带噪声的启发式行为策略,训练阶段不再与环境交互</span>
+<span class="tok-kw">def</span> <span class="tok-fn">behavior</span>(s):  <span class="tok-com"># 杆向右倒就向右推,反之向左推</span>
+    <span class="tok-kw">return</span> <span class="tok-num">1</span> <span class="tok-kw">if</span> s[<span class="tok-num">2</span>] + <span class="tok-num">0.1</span> * s[<span class="tok-num">3</span>] &gt; <span class="tok-num">0</span> <span class="tok-kw">else</span> <span class="tok-num">0</span>
+buf = []
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">120</span>):
+    s, _ = env.<span class="tok-fn">reset</span>(); done = <span class="tok-kw">False</span>
+    <span class="tok-kw">while</span> <span class="tok-kw">not</span> done:
+        a = random.<span class="tok-fn">randrange</span>(A) <span class="tok-kw">if</span> random.<span class="tok-fn">random</span>() &lt; <span class="tok-num">0.2</span> <span class="tok-kw">else</span> <span class="tok-fn">behavior</span>(s)  <span class="tok-com"># 20%随机动作保证数据覆盖</span>
+        ns, r, term, trunc, _ = env.<span class="tok-fn">step</span>(a); done = term <span class="tok-kw">or</span> trunc
+        buf.<span class="tok-fn">append</span>((s, a, <span class="tok-bi">float</span>(r), ns, <span class="tok-bi">float</span>(done))); s = ns
+<span class="tok-bi">print</span>(f<span class="tok-str">"离线数据集大小: {len(buf)}"</span>)
+<span class="tok-com"># 转为张量,便于批量采样</span>
+s_arr = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>([b[<span class="tok-num">0</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> buf], dtype=np.float32))
+a_arr = torch.<span class="tok-fn">tensor</span>([b[<span class="tok-num">1</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> buf])
+r_arr = torch.<span class="tok-fn">tensor</span>([b[<span class="tok-num">2</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> buf], dtype=torch.float32)
+ns_arr = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>([b[<span class="tok-num">3</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> buf], dtype=np.float32))
+d_arr = torch.<span class="tok-fn">tensor</span>([b[<span class="tok-num">4</span>] <span class="tok-kw">for</span> b <span class="tok-kw">in</span> buf], dtype=torch.float32)
+
+<span class="tok-kw">class</span> <span class="tok-fn">Net</span>(nn.Module):  <span class="tok-com"># Q网络与策略网络共用结构,输出为各动作Q值/logits</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, out):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>()
+        self.net = nn.<span class="tok-fn">Sequential</span>(nn.<span class="tok-fn">Linear</span>(S, <span class="tok-num">128</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">128</span>, <span class="tok-num">128</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">128</span>, out))
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, x):
+        <span class="tok-kw">return</span> self.<span class="tok-fn">net</span>(x)
+
+q1, q2 = <span class="tok-fn">Net</span>(A), <span class="tok-fn">Net</span>(A)  <span class="tok-com"># 双Q网络,取min抑制高估</span>
+tq1, tq2 = <span class="tok-fn">Net</span>(A), <span class="tok-fn">Net</span>(A)
+tq1.<span class="tok-fn">load_state_dict</span>(q1.<span class="tok-fn">state_dict</span>()); tq2.<span class="tok-fn">load_state_dict</span>(q2.<span class="tok-fn">state_dict</span>())
+pi = <span class="tok-fn">Net</span>(A)  <span class="tok-com"># 策略网络,输出动作logits</span>
+opt_q = torch.optim.<span class="tok-fn">Adam</span>(<span class="tok-bi">list</span>(q1.<span class="tok-fn">parameters</span>()) + <span class="tok-bi">list</span>(q2.<span class="tok-fn">parameters</span>()), lr=<span class="tok-num">1</span>e-<span class="tok-num">3</span>)
+opt_pi = torch.optim.<span class="tok-fn">Adam</span>(pi.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">1</span>e-<span class="tok-num">3</span>)
+gamma, alpha, tau = <span class="tok-num">0.99</span>, <span class="tok-num">0.5</span>, <span class="tok-num">0.005</span>  <span class="tok-com"># alpha越大越保守,越贴近行为策略</span>
+<span class="tok-com"># 2. 离线CQL训练:只从数据集采样,不再采集新数据</span>
+<span class="tok-kw">for</span> step <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">400</span>):
+    idx = torch.<span class="tok-fn">randint</span>(<span class="tok-num">0</span>, <span class="tok-bi">len</span>(buf), (<span class="tok-num">256</span>,))
+    s, a, r, ns, d = s_arr[idx], a_arr[idx], r_arr[idx], ns_arr[idx], d_arr[idx]
+    <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():
+        probs = torch.<span class="tok-fn">softmax</span>(<span class="tok-fn">pi</span>(ns), dim=-<span class="tok-num">1</span>)
+        na = torch.<span class="tok-fn">multinomial</span>(probs, <span class="tok-num">1</span>).<span class="tok-fn">squeeze</span>(-<span class="tok-num">1</span>)  <span class="tok-com"># 从当前策略采样下一动作a'</span>
+        tq = torch.<span class="tok-bi">min</span>(<span class="tok-fn">tq1</span>(ns).<span class="tok-fn">gather</span>(<span class="tok-num">1</span>, na[:, <span class="tok-kw">None</span>]), <span class="tok-fn">tq2</span>(ns).<span class="tok-fn">gather</span>(<span class="tok-num">1</span>, na[:, <span class="tok-kw">None</span>])).<span class="tok-fn">squeeze</span>(-<span class="tok-num">1</span>)
+        y = r + gamma * (<span class="tok-num">1</span> - d) * tq  <span class="tok-com"># 贝尔曼目标,目标网络计算</span>
+    q1s, q2s = <span class="tok-fn">q1</span>(s), <span class="tok-fn">q2</span>(s)
+    qa1 = q1s.<span class="tok-fn">gather</span>(<span class="tok-num">1</span>, a[:, <span class="tok-kw">None</span>]).<span class="tok-fn">squeeze</span>(-<span class="tok-num">1</span>); qa2 = q2s.<span class="tok-fn">gather</span>(<span class="tok-num">1</span>, a[:, <span class="tok-kw">None</span>]).<span class="tok-fn">squeeze</span>(-<span class="tok-num">1</span>)
+    td = F.<span class="tok-fn">mse_loss</span>(qa1, y) + F.<span class="tok-fn">mse_loss</span>(qa2, y)  <span class="tok-com"># 贝尔曼误差</span>
+    <span class="tok-com"># CQL核心: logsumexp压低所有动作Q,减数据动作Q只惩罚未见动作,使Q成下界</span>
+    cql = (torch.<span class="tok-fn">logsumexp</span>(q1s, -<span class="tok-num">1</span>) - qa1).<span class="tok-fn">mean</span>() + (torch.<span class="tok-fn">logsumexp</span>(q2s, -<span class="tok-num">1</span>) - qa2).<span class="tok-fn">mean</span>()
+    loss_q = td + alpha * cql
+    opt_q.<span class="tok-fn">zero_grad</span>(); loss_q.<span class="tok-fn">backward</span>(); opt_q.<span class="tok-fn">step</span>()
+    probs = torch.<span class="tok-fn">softmax</span>(<span class="tok-fn">pi</span>(s), dim=-<span class="tok-num">1</span>)  <span class="tok-com"># 策略改进:最大化策略下Q期望</span>
+    q_min = torch.<span class="tok-bi">min</span>(q1s, q2s).<span class="tok-fn">detach</span>()
+    ent = -(probs * torch.<span class="tok-fn">log</span>(probs + <span class="tok-num">1</span>e-<span class="tok-num">8</span>)).<span class="tok-bi">sum</span>(-<span class="tok-num">1</span>).<span class="tok-fn">mean</span>()  <span class="tok-com"># 熵项防策略过早坍缩</span>
+    loss_pi = -(probs * q_min).<span class="tok-bi">sum</span>(-<span class="tok-num">1</span>).<span class="tok-fn">mean</span>() - <span class="tok-num">0.01</span> * ent
+    opt_pi.<span class="tok-fn">zero_grad</span>(); loss_pi.<span class="tok-fn">backward</span>(); opt_pi.<span class="tok-fn">step</span>()
+    <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():  <span class="tok-com"># 软更新目标网络</span>
+        <span class="tok-kw">for</span> t, q <span class="tok-kw">in</span> [(tq1, q1), (tq2, q2)]:
+            <span class="tok-kw">for</span> tp, p <span class="tok-kw">in</span> <span class="tok-bi">zip</span>(t.<span class="tok-fn">parameters</span>(), q.<span class="tok-fn">parameters</span>()):
+                tp.data.<span class="tok-fn">mul_</span>(<span class="tok-num">1</span> - tau).<span class="tok-fn">add_</span>(tau * p.data)
+    <span class="tok-kw">if</span> (step + <span class="tok-num">1</span>) % <span class="tok-num">100</span> == <span class="tok-num">0</span>:
+        <span class="tok-bi">print</span>(f<span class="tok-str">"step {step+1}: TD={td.item():.3f} CQL={cql.item():.3f}"</span>)
+<span class="tok-com"># 3. 评估:贪心执行学到的Q(离线训练结束后才与环境交互)</span>
+rets = []
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">10</span>):
+    s, _ = env.<span class="tok-fn">reset</span>(); tot, done = <span class="tok-num">0</span>, <span class="tok-kw">False</span>
+    <span class="tok-kw">while</span> <span class="tok-kw">not</span> done:
+        <span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():
+            st = torch.<span class="tok-fn">tensor</span>(s, dtype=torch.float32).<span class="tok-fn">unsqueeze</span>(<span class="tok-num">0</span>)
+            a = torch.<span class="tok-fn">argmax</span>(torch.<span class="tok-bi">min</span>(<span class="tok-fn">q1</span>(st), <span class="tok-fn">q2</span>(st)), dim=-<span class="tok-num">1</span>).<span class="tok-fn">item</span>()
+        s, r, term, trunc, _ = env.<span class="tok-fn">step</span>(a); tot += r; done = term <span class="tok-kw">or</span> trunc
+    rets.<span class="tok-fn">append</span>(tot)
+<span class="tok-bi">print</span>(f<span class="tok-str">"评估10局平均回报: {np.mean(rets):.1f} (满分500)"</span>)</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>离线数据采集：先用带噪声的启发式行为策略收集数据，杆向右倒时向右推、向左倒时向左推，并在每一步以 $20\%$ 的概率执行随机动作以保证覆盖；共收集 $120$ 条轨迹并存入数据集 $\mathcal{D}$，随后把状态、动作、奖励、下一状态和终止标志转成张量，训练阶段只从 $\mathcal{D}$ 中采样，不再与环境交互。</li>
+<li>网络与优化器初始化：$Q$ 网络与策略网络共用同一多层感知机结构，输入维度为 $S=4$，动作数为 $A=2$，隐藏层为 $128$ 维；同时建立双 $Q$ 网络 $Q_1$ 与 $Q_2$ 及其目标网络 $Q_{\bar{\theta}}$，并用 Adam 优化器分别优化 $Q$ 网络与策略网络 $\pi$，学习率为 $10^{-3}$。</li>
+<li>贝尔曼目标与 $\text{TD}$ 误差：每步从 $\mathcal{D}$ 中随机抽取批量大小为 $256$ 的样本 $(s, a, r, s', d)$，在不计算梯度的模式下从当前策略 $\pi(\cdot|s')$ 采样下一动作 $a'$，用双目标网络取 $\min$ 计算 $Q$ 值，得到贝尔曼目标 $y = r + \gamma (1 - d) Q_{\bar{\theta}}(s', a')$，再对 $Q_1$ 与 $Q_2$ 分别计算与 $y$ 的均方误差作为 $\text{TD}$ 误差。</li>
+<li>CQL 保守正则核心：对同一状态 $s$，用 $\log\sum_a \exp(Q(s,a))$ 衡量所有动作的 $Q$ 值之和的对数，再减去数据集中真实动作的 $Q(s,a)$，对 $Q_1$ 与 $Q_2$ 求和取平均得到 $\mathcal{L}_{\text{CQL}}$；最终 $Q$ 损失为 $\mathcal{L}_Q = \mathcal{L}_{\text{TD}} + \alpha \mathcal{L}_{\text{CQL}}$，其中 $\alpha=0.5$，从而只压低未见动作的 $Q$ 值，使学到的 $Q$ 成为真实 $Q$ 值的下界。</li>
+<li>策略改进与目标网络软更新：策略损失通过最大化策略分布 $\pi(\cdot|s)$ 下 $\min(Q_1, Q_2)$ 的期望来更新 $\pi$，同时加入系数为 $0.01$ 的熵项 $\mathcal{H}(\pi)$ 防止策略过早坍缩；注意计算 $Q$ 期望时先对 $Q$ 值截断梯度，避免策略梯度反向影响 $Q$ 网络；每步再用 $\tau=0.005$ 对目标网络做软更新 $\bar{\theta} \leftarrow (1-\tau)\bar{\theta} + \tau\theta$。</li>
+<li>离线评估：训练结束后才重新与环境交互，用贪心动作 $a = \arg\max_a \min(Q_1(s,a), Q_2(s,a))$ 执行 $10$ 局，统计平均回报，满分为 $500$；评估结果只反映离线学到的 $Q$ 与策略的泛化能力，不应把评估中的交互数据混回训练集。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>$\alpha$（保守系数）</td><td>$0.5$</td><td>$\alpha$ 越大，$\mathcal{L}_{\text{CQL}}$ 的权重越大，$Q$ 值越保守，策略越接近行为策略；$\alpha$ 越小则越接近普通 $Q$ 学习，但未见动作的外推高估风险越高，可在 $0.1$ 到 $1.0$ 之间结合评估回报调参。</td></tr>
+<tr><td>$\gamma$（折扣因子）</td><td>$0.99$</td><td>控制贝尔曼目标 $y = r + \gamma (1 - d) Q_{\bar{\theta}}(s', a')$ 中未来 $Q$ 值的权重；$\gamma$ 过小会使策略短视，过大则会放大离线数据中的 $Q$ 估计误差与分布偏移影响。</td></tr>
+<tr><td>$\tau$（目标网络软更新系数）</td><td>$0.005$</td><td>控制目标网络参数 $\bar{\theta}$ 向当前参数 $\theta$ 靠拢的速度，更新为 $\bar{\theta} \leftarrow (1-\tau)\bar{\theta} + \tau\theta$；$\tau$ 过大目标不稳定，过小则目标网络学习过慢。</td></tr>
+<tr><td>学习率 $\text{lr}$</td><td>$10^{-3}$</td><td>$Q$ 网络与策略网络 $\pi$ 在本课中都使用 $10^{-3}$ 的学习率；学习率过大容易导致 $Q$ 值震荡与 $\mathcal{L}_{\text{CQL}}$ 发散，过小则 $400$ 步训练难以收敛，可先固定 $10^{-3}$ 再单独调 $\alpha$。</td></tr>
+<tr><td>批量大小</td><td>$256$</td><td>每步从数据集 $\mathcal{D}$ 中采样的样本数；批量过大单步更稳定但计算更慢，过小则 $\mathcal{L}_{\text{TD}}$ 与 $\mathcal{L}_{\text{CQL}}$ 的梯度噪声大，$128$ 到 $512$ 是常用范围。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>$\alpha$ 调得过大或过小：$\alpha$ 过大时 $Q$ 值被整体压低，策略几乎复制行为策略，评估回报长期停留在行为策略水平；$\alpha$ 过小时 $\mathcal{L}_{\text{CQL}}$ 几乎不起作用，未见动作仍被高估，训练后期回报可能突然下降；建议先固定 $\alpha=0.5$，打印 $\mathcal{L}_{\text{TD}}$ 与 $\mathcal{L}_{\text{CQL}}$ 的变化曲线，再在 $0.1$、$0.5$、$1.0$ 三档做对比实验。</li>
+<li>离线数据集覆盖不足：若去掉 $20\%$ 随机动作或只用确定性行为策略收集数据，数据集中动作分布会非常集中，CQL 会把所有未见动作的 $Q$ 值压低，策略几乎没有改进空间；调试时先统计数据集中两种动作的占比与轨迹长度，必要时提高随机动作比例或增加轨迹条数，训练中不要偷偷加入在线交互数据。</li>
+<li>贝尔曼目标未阻断梯度或目标网络更新错误：若计算 $y$ 时忘记在不计算梯度的模式下运行，或把目标网络 $Q_{\bar{\theta}}$ 当作普通网络直接优化，$Q$ 目标会随当前 $Q$ 一起漂移，训练容易发散；检查 $y$ 的计算是否处于不计算梯度的模式、目标网络是否只通过 $\tau=0.005$ 的软更新变化，并确认使用 $\min(Q_1, Q_2)$ 而非 $\max$。</li>
+<li>策略更新反向影响 $Q$ 网络或评估方式错误：策略损失中用于加权的 $\min(Q_1, Q_2)$ 若未截断梯度，优化 $\pi$ 的梯度会同时改变 $Q$ 网络，破坏保守估计；另外评估时应使用贪心动作 $a = \arg\max_a \min(Q_1(s,a), Q_2(s,a))$，而不是从 $\pi$ 中随机采样动作，否则评估回报方差大且与训练目标不一致。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 在离线强化学习中，为什么不能直接把在线 $Q$ 学习应用到固定数据集 $\mathcal{D}$ 上？CQL 是如何通过保守正则项解决分布偏移带来的外推误差的？请结合 $\mathcal{L}_{CQL}(\theta)=\mathbb{E}_{s\sim\mathcal{D}}[\log\sum_{a}\exp(Q_{\theta}(s,a))-Q_{\theta}(s,a)]$ 和总损失 $\mathcal{L}(\theta)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}[(Q_{\theta}(s,a)-y)^2]+\alpha\,\mathbb{E}_{s\sim\mathcal{D}}[\log\sum_{a}\exp(Q_{\theta}(s,a))-Q_{\theta}(s,a)]$，其中 $y=r+\gamma\min_{i=1,2}Q_{\bar{\theta}_{i}}(s',a')$，说明该正则项为什么只惩罚未见动作而不压低数据中的动作、系数 $\alpha$ 如何调节保守程度，以及为什么学到的 $Q_{\theta}$ 可以被理解为真实 $Q$ 值的一个下界。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>要点有三：分布偏移导致未见动作被高估；CQL 用对数求和指数正则项主动压低未见动作；$\alpha$ 在保守性与改进空间之间做权衡。</p>
+<p>离线学习只能使用由行为策略 $\mu$ 采集的固定数据集 $\mathcal{D}$，训练过程中不再与环境交互。普通 $Q$ 学习在计算贝尔曼目标时，会查询 $\mathcal{D}$ 之外很少见或从未出现的动作，例如由当前策略 $\pi_{\phi}$ 在 $s'$ 下选出的 $a'$。这些未见动作的 $Q$ 值没有数据约束，容易在贝尔曼更新中被高估，高估又会通过自举传播给其他状态和动作。策略随后会偏好这些虚假的高价值动作，这就是分布偏移引起的外推误差。在线学习可以用新数据纠正这种高估，离线学习则不能，因此直接套用在线 $Q$ 学习往往学到一个被严重高估的 $Q_{\theta}$，并得到一个在真实环境中表现很差的策略。</p>
+<p>CQL 的思路不是去准确估计未见动作的 $Q$ 值，而是主动把它们压低，同时用贝尔曼误差保留数据中真实动作的 $Q$ 值，使学到的 $Q_{\theta}$ 成为真实 $Q$ 值的一个下界。这样一来，策略 $\pi_{\phi}$ 在 $Q_{\theta}$ 上做改进时，就不会被那些没有数据支撑的虚假高值误导。其总损失为 $\mathcal{L}(\theta)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}[(Q_{\theta}(s,a)-y)^2]+\alpha\,\mathbb{E}_{s\sim\mathcal{D}}[\log\sum_{a}\exp(Q_{\theta}(s,a))-Q_{\theta}(s,a)]$，其中 $y=r+\gamma\min_{i=1,2}Q_{\bar{\theta}_{i}}(s',a')$，$a'$ 由当前策略 $\pi_{\phi}$ 在 $s'$ 下采样得到。第一项是标准贝尔曼误差，第二项就是保守正则项。</p>
+<p>$\log\sum_{a}\exp(Q_{\theta}(s,a))$ 是对状态 $s$ 下所有动作 $Q$ 值的光滑最大值，它近似 $\max_{a}Q_{\theta}(s,a)$，因此能覆盖策略 $\pi$ 可能选到的动作，而不只是数据中出现过的动作。再减去数据集中真实动作的 $Q_{\theta}(s,a)$，正则项就变为 $\mathcal{L}_{CQL}(\theta)=\mathbb{E}_{s\sim\mathcal{D}}[\log\sum_{a}\exp(Q_{\theta}(s,a))-Q_{\theta}(s,a)]$。如果数据动作本身就是 $Q$ 值最大的动作，该项很小；如果某个未见动作的 $Q$ 值虚高，该项就会变大，梯度更新会优先把它拉低，而数据动作的 $Q$ 值主要仍由贝尔曼误差决定。因此正则项只惩罚未见动作，不系统性压低已见动作，这正是减去 $Q_{\theta}(s,a)$ 的关键作用。</p>
+<p>例如，设某状态 $s$ 有两个动作，数据中的动作 $a_{1}$ 满足 $Q_{\theta}(s,a_{1})=1$，未见动作 $a_{2}$ 满足 $Q_{\theta}(s,a_{2})=10$，取 $\alpha=0.5$。此时 $\log\sum_{a}\exp(Q_{\theta}(s,a))\approx 10.00012$，减去 $Q_{\theta}(s,a_{1})=1$ 后正则项约为 $9.00012$，乘以 $\alpha=0.5$ 后保守部分约为 $4.50006$。未见动作 $a_{2}$ 的虚高 $Q$ 值贡献了很大的惩罚，而数据动作 $a_{1}$ 的 $Q$ 值不会因此被同等压低。</p>
+<p>系数 $\alpha$ 控制保守程度：$\alpha$ 越大，$Q$ 值越保守，策略 $\pi_{\phi}$ 越接近行为策略 $\mu$，改进空间越小；$\alpha$ 越小，则越接近普通 $Q$ 学习，策略可以更激进地改进，但外推风险越高。实践中常把采样分布 $\mu$ 取为当前策略 $\pi$ 与均匀分布的混合，既保留保守性，又不过度限制策略改进；选择不同的 $\mu$，对应不同形式的下界。</p>
+<p>CQL 还沿用双 $Q$ 网络取 $\min$ 的做法抑制高估，并用目标网络 $Q_{\bar{\theta}}$ 计算贝尔曼目标 $y$，使训练更稳定。它不改变策略改进的基本结构，可以直接加在 $Q$ 学习、SAC 等算法之上，只要把 $Q$ 损失替换为贝尔曼误差加保守正则项，就能把在线算法改造为离线算法。总之，CQL 用保守下界换取可靠性：宁可低估未见动作，也不让策略去追逐没有数据支撑的虚假高值；$\alpha$ 就是在这一保守性与策略改进之间调节的旋钮。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 在离线数据集 $\mathcal{D}$ 的某状态 $s$ 下只有两个离散动作 $a_1$ 与 $a_2$，其中 $a_1$ 是 $\mathcal{D}$ 中的真实动作，$a_2$ 是 $\mathcal{D}$ 中未见过的动作。当前 $Q$ 网络给出 $Q_\theta(s,a_1)=1$，$Q_\theta(s,a_2)=10$，保守系数为 $\alpha=0.5$，该样本的贝尔曼目标为 $y=2$。请按 CQL 的总损失 $\mathcal{L}(\theta)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}[(Q_\theta(s,a)-y)^2]+\alpha\,\mathbb{E}_{s\sim\mathcal{D}}[\log\sum_a\exp(Q_\theta(s,a))-Q_\theta(s,a)]$，完成以下手算：（1）先算 $\log\sum_a\exp(Q_\theta(s,a))$，再算单个样本的 CQL 正则项及其乘以 $\alpha$ 后的保守惩罚；（2）再算贝尔曼误差 $(Q_\theta(s,a_1)-y)^2$，并把两部分相加得到总损失 $\mathcal{L}(\theta)$；（3）假设经过一次更新后 $Q_\theta(s,a_2)$ 被压低到 $2$，而 $Q_\theta(s,a_1)=1$ 与 $y=2$ 不变，重新计算 CQL 正则项、保守惩罚和总损失，并说明惩罚下降了多少；（4）用 $\text{softmax}$ 权重说明在初始 $Q$ 值下，CQL 正则项的梯度主要压低哪一个动作的 $Q$ 值。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>先写出单个样本的 CQL 总损失：$\mathcal{L}(\theta)=(Q_\theta(s,a_1)-y)^2+\alpha\left[\log\sum_a\exp(Q_\theta(s,a))-Q_\theta(s,a_1)\right]$。其中第一项只用到数据动作 $a_1$，第二项中的 $\log\sum_a\exp(Q_\theta(s,a))$ 会覆盖 $a_1$ 与 $a_2$。</p>
+<p>步骤 1：计算对数求和指数项。$\log\sum_a\exp(Q_\theta(s,a))=\log\left[\exp(Q_\theta(s,a_1))+\exp(Q_\theta(s,a_2))\right]=\log\left[\exp(1)+\exp(10)\right]$。$\exp(1)\approx 2.71828$，$\exp(10)\approx 22026.46579$，故 $\exp(1)+\exp(10)\approx 22029.18407$。又 $\log(22029.18407)=10+\log\left[1+\exp(-9)\right]\approx 10+0.00012=10.00012$，更精确为 $10.0001234$。</p>
+<p>步骤 2：计算 CQL 正则项与保守惩罚。正则项为 $\log\sum_a\exp(Q_\theta(s,a))-Q_\theta(s,a_1)\approx 10.00012-1=9.00012$，更精确为 $9.0001234$。乘以 $\alpha=0.5$ 后，保守惩罚为 $\alpha\left[\log\sum_a\exp(Q_\theta(s,a))-Q_\theta(s,a_1)\right]\approx 0.5\times 9.00012=4.50006$，更精确为 $4.5000617$。</p>
+<p>步骤 3：计算贝尔曼误差与总损失。贝尔曼误差为 $(Q_\theta(s,a_1)-y)^2=(1-2)^2=1$。因此总损失为 $\mathcal{L}(\theta)\approx 1+4.50006=5.50006$，更精确为 $5.5000617$。可见总损失中保守惩罚占主导，说明虚高的未见动作 $a_2$ 正在被大幅惩罚。</p>
+<p>步骤 4：$Q_\theta(s,a_2)$ 压低到 $2$ 后重新计算。此时 $\log\sum_a\exp(Q_\theta(s,a))=\log\left[\exp(1)+\exp(2)\right]$，$\exp(2)\approx 7.38906$，故 $\exp(1)+\exp(2)\approx 10.10734$，$\log(10.10734)=2+\log\left[1+\exp(-1)\right]\approx 2+0.31326=2.31326$，更精确为 $2.3132617$。正则项为 $2.31326-1=1.31326$，更精确为 $1.3132617$；保守惩罚为 $0.5\times 1.31326=0.65663$，更精确为 $0.6566308$。贝尔曼误差仍为 $(1-2)^2=1$，故总损失为 $\mathcal{L}(\theta)\approx 1+0.65663=1.65663$，更精确为 $1.6566308$。与初始相比，总损失下降了 $5.50006-1.65663=3.84343$，其中保守惩罚下降了 $4.50006-0.65663=3.84343$，贝尔曼误差没有变化。</p>
+<p>步骤 5：用 $\text{softmax}$ 权重看梯度方向。初始时 $a_1$ 的权重为 $\frac{\exp(Q_\theta(s,a_1))}{\exp(Q_\theta(s,a_1))+\exp(Q_\theta(s,a_2))}\approx 0.00012$，$a_2$ 的权重为 $\frac{\exp(Q_\theta(s,a_2))}{\exp(Q_\theta(s,a_1))+\exp(Q_\theta(s,a_2))}\approx 0.99988$。正则项对 $Q_\theta(s,a_2)$ 的偏导数约为 $\frac{\partial}{\partial Q_\theta(s,a_2)}\left[\log\sum_a\exp(Q_\theta(s,a))-Q_\theta(s,a_1)\right]\approx 0.99988$，对 $Q_\theta(s,a_1)$ 的偏导数约为 $\frac{\partial}{\partial Q_\theta(s,a_1)}\left[\log\sum_a\exp(Q_\theta(s,a))-Q_\theta(s,a_1)\right]\approx 0.00012-1=-0.99988$。因此梯度下降主要把未见动作 $a_2$ 的 $Q$ 值向下拉，而数据动作 $a_1$ 的 $Q$ 值同时受到贝尔曼误差向 $y=2$ 的锚定，所以不会被一同压低。结论：CQL 通过 $\log\sum_a\exp(Q_\theta(s,a))-Q_\theta(s,a)$ 把策略可能选到的虚高未见动作的 $Q$ 值压低，使学到的 $Q_\theta$ 更接近真实 $Q$ 值的一个下界，从而避免策略被 $a_2$ 误导。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 基于本课给出的离线 $Q$ 学习代码完成一次 $\alpha$ 消融实验。代码中已经用带噪声的启发式行为策略采集了固定数据集 $\mathcal{D}$，用双 $Q$ 网络计算贝尔曼目标 $y=r+\gamma\min_{i=1,2}Q_{\bar{\theta}_i}(s',a')$，并在训练循环 <code>for step in range(400):</code> 内用 <code>cql = (torch.logsumexp(q1s, -1) - qa1).mean() + (torch.logsumexp(q2s, -1) - qa2).mean()</code> 与 <code>loss_q = td + alpha * cql</code> 实现保守正则项，其中超参数行是 <code>gamma, alpha, tau = 0.99, 0.5, 0.005</code>。</p>
+<p class="qa-q">请完成以下改造并记录结果：</p>
+<p class="qa-q">（1）保持 $\gamma$ 与 $\tau$ 不变，先后把 $\alpha$ 改为 $0.0$、$0.5$、$5.0$，各完整训练一次，说明每一组中 <code>loss_q</code> 的实际含义有何不同。</p>
+<p class="qa-q">（2）在训练循环内，在 <code>loss_q = td + alpha * cql</code> 这一行之后加入诊断打印，每 $100$ 步打印一次 <code>td</code>、<code>cql</code>、数据动作的平均 $Q$ 值，以及 $\log\sum_a\exp(Q_\theta(s,a))$ 的平均值，并记录三组实验在训练末期的数值趋势。</p>
+<p class="qa-q">（3）训练循环结束后加入一段贪心评估代码：用当前策略 $\pi$ 在每个状态下取 $Q$ 值最大的动作，即取 $\arg\max_a$ 对应的动作，在环境中完整运行 $20$ 个回合，记录平均回合回报；对比三组实验的平均回报、稳定性与诊断指标，解释 $\alpha$ 的变化如何影响保守程度、$Q$ 值高估与策略表现。</p>
+<p class="qa-q">注意：不要改动 <code>cql</code> 的定义式与双 $Q$ 网络取 $\min$ 的贝尔曼目标，只通过 $\alpha$ 与诊断、评估代码做消融；由于批量采样存在随机性，单次结果会有波动，结论应以三组之间的趋势为主。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>**改动 1：只改 $\alpha$ 所在的一行，其他行不动**</p>
+<p>原行：
+</p>
+<pre class="code"><code>gamma, alpha, tau = 0.99, 0.5, 0.005</code></pre>
+<p>
+先后改为：
+</p>
+<pre class="code"><code>gamma, alpha, tau = 0.99, 0.0, 0.005  # 去掉保守项
+
+gamma, alpha, tau = 0.99, 0.5, 0.005  # 本课基线
+
+gamma, alpha, tau = 0.99, 5.0, 0.005  # 极度保守</code></pre>
+<p>
+不用改动 <code>cql</code> 的定义行与 <code>loss_q = td + alpha * cql</code> 这一行。当 $\alpha=0.0$ 时，总损失只剩下贝尔曼误差，相当于普通离线 $Q$ 学习；当 $\alpha=0.5$ 时，贝尔曼误差与保守正则项按本课基线比例相加；当 $\alpha=5.0$ 时，保守正则项占主导，$Q$ 值会被大幅压低。</p>
+<p>**改动 2：在循环内加入诊断打印**</p>
+<p>在 <code>loss_q = td + alpha * cql</code> 这一行之后加入：
+</p>
+<pre class="code"><code>if step % 100 == 0:
+    print(f"step={step} td={td.item():.3f} cql={cql.item():.3f} "
+          f"qa_mean={(qa1.mean().item() + qa2.mean().item()) / 2:.3f} "
+          f"logsumexp_mean={torch.logsumexp(q1s, dim=-1).mean().item():.3f}")</code></pre>
+<p>
+这里的 <code>qa1</code> 与 <code>qa2</code> 是数据动作的 $Q$ 值，<code>torch.logsumexp(q1s, dim=-1)</code> 是 $\log\sum_a\exp(Q_\theta(s,a))$ 的批量实现。即使 $\alpha=0.0$，<code>cql</code> 本身仍会被计算，因此仍能观察到未见动作造成的 $Q$ 值差距是否在扩大。</p>
+<p>**改动 3：训练结束后加入贪心评估**</p>
+<p>在 <code>for step in range(400):</code> 循环结束后加入：
+</p>
+<pre class="code"><code>eval_returns = []
+for _ in range(20):
+    s, _ = env.reset()
+    total = 0.0
+    done = False
+    while not done:
+        with torch.no_grad():
+            a = torch.argmax(pi(torch.tensor(s, dtype=torch.float32)), dim=-1).item()
+        s, r, term, trunc, _ = env.step(a)
+        total += r
+        done = term or trunc
+    eval_returns.append(total)
+print(f"eval_mean={sum(eval_returns) / len(eval_returns):.1f}")</code></pre>
+<p>
+这段代码用策略 $\pi$ 的输出取 $\arg\max_a$ 对应的动作，不再使用行为策略，也不加入随机动作。</p>
+<p>**预期现象**</p>
+<p>- 当 $\alpha=0.0$ 时：诊断中的 <code>cql</code> 值通常持续上升，$\log\sum_a\exp(Q_\theta(s,a))-Q_\theta(s,a)$ 明显变大；数据动作的平均 $Q$ 值也容易被抬高，因为贝尔曼目标 $y$ 中的下一动作 $a'$ 来自当前策略 $\pi$，而 $\pi$ 会倾向于选择被高估的未见动作，误差会通过 $y=r+\gamma\min_{i=1,2}Q_{\bar{\theta}_i}(s',a')$ 不断传递；贪心评估的平均回报通常较低且波动较大，小车常常较早倒下。
+- 当 $\alpha=0.5$ 时：<code>cql</code> 值先上升后趋于稳定，差距保持在较小水平；数据动作的平均 $Q$ 值比较温和，更接近由 $y$ 决定的合理范围；贪心评估的平均回报通常是三组中最高且最稳定的一组，策略在保留行为策略合理部分的同时有所改进。
+- 当 $\alpha=5.0$ 时：<code>cql</code> 值很快被压到接近 $0$，$\log\sum_a\exp(Q_\theta(s,a))$ 与 $Q_\theta(s,a)$ 的差距很小，但数据动作的平均 $Q$ 值也被过度压低，出现明显低估；总损失主要由保守项主导，策略 $\pi$ 更接近行为策略 $\mu$，学习变慢，贪心评估的平均回报通常不会明显超过行为策略的水平，改进空间有限。</p>
+<p>**结论**：$\alpha$ 越大，学到的 $Q_\theta$ 越保守，越不容易被未见动作的虚假高值误导，但也越难超越行为策略；$\alpha$ 越小，学习越激进，但外推误差与 $Q$ 值高估的风险越高。本课的 $0.5$ 是一个折中选择，实验的重点不是记住某一组的具体回报数值，而是观察 $Q$ 值差距、平均 $Q$ 值与评估回报随 $\alpha$ 变化的趋势。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Kumar et al. 2020, Conservative Q-Learning for Offline Reinforcement Learning, arXiv:2006.04779</li>
+<li>Levine et al. 2020, Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems, arXiv:2005.01643</li>
+<li>Fujimoto et al. 2019, Off-Policy Deep Reinforcement Learning without Exploration</li>
+<li>Sutton &amp; Barto 2018, Reinforcement Learning: An Introduction, 第11章 使用函数近似的离线策略方法</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-23.html">← 上一课：基于模型的 RL：Dyna-Q 与 MuZero</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 25 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=f00ce28"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
