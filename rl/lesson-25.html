@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 25 课 · IQL 与 Decision Transformer · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 25 课 · IQL 与 Decision Transformer</h1>
+<p class="meta">第 25 课 · IQL 与 Decision Transformer · RL 算法每日精讲 · 2026 年 12 月 9 日 · 离线 RL · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：离线 RL 基础、Transformer 概念</p>
+<div class="thesis">离线学最优价值不问未见动作，决策则按目标回报生成序列。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · IQL 与 Decision Transformer · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>本课面对纯离线强化学习问题：智能体不能再与环境交互，只能利用事先采集的固定数据集 $\mathcal{D}$ 学习策略。$\mathcal{D}$ 由行为策略 $\mu$ 与环境交互产生的轨迹组成，每条轨迹是一串 $(s_t, a_t, r_t, s_{t+1})$，其中 $s_t$ 为状态，$a_t$ 为动作，$r_t$ 为奖励，$s_{t+1}$ 为下一状态，折扣因子为 $\gamma$，回报定义为 $G_t=\sum_{k=0}^{\infty}\gamma^{k}r_{t+k}$。目标是学到在真实环境中期望回报 $\mathbb{E}[G_0]$ 尽可能高的策略 $\pi$，而不是简单模仿 $\mu$。适用场景包括机器人操作、自动驾驶、推荐系统、医疗与工业控制等交互成本高、试错危险或数据已大量积累的领域。输入是 $\mathcal{D}$，以及可选的期望目标回报 $\hat{R}$、上下文长度 $K$ 等超参数；输出是可部署的策略 $\pi$，IQL 输出由价值函数 $V(s)$、动作价值函数 $Q(s,a)$ 与策略 $\pi(a|s)$ 组成的模型，Decision Transformer 输出给定历史与目标回报后直接预测动作 $a_t$ 的序列模型。核心难点是分布偏移：若对数据集中未出现过的动作 $a$ 高估其 $Q(s,a)$，学到的策略在部署时会失效，因此两种算法用不同方式避免显式查询未见动作。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>IQL 不直接对所有动作取最大值，而是用期望回归学习价值函数 $V(s)$：损失为 $L_V(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}[L_2^{\tau}(Q(s,a)-V(s))]$，其中 $\tau\in(0.5,1)$，当 $\tau$ 接近 $1$ 时，$V(s)$ 逼近数据集中较好动作对应的 $Q(s,a)$，从而在不查询未见动作的前提下逼近最优价值 $V^*(s)$。</li>
+<li>固定 $V(s)$ 后，IQL 用单步贝尔曼备份学习 $Q(s,a)$，即最小化 $(r+\gamma V(s')-Q(s,a))^2$ 的期望，其中 $s'$ 为下一状态；随后用优势加权回归提取策略 $\pi$，权重为 $\exp(\beta(Q(s,a)-V(s)))$，其中 $\beta$ 为温度系数，只在数据集内动作上加权，避免外推。</li>
+<li>Decision Transformer 把强化学习重写为序列建模：把轨迹表示为回报、状态、动作交替的序列 $(\hat{R}_1,s_1,a_1,\hat{R}_2,s_2,a_2,\dots)$，其中 $\hat{R}_t$ 为从 $t$ 起的期望剩余回报，用因果 Transformer 自回归地根据历史与目标回报预测下一个动作 $a_t$。</li>
+<li>DT 的训练是监督学习：在数据集 $\mathcal{D}$ 的轨迹片段上最小化预测动作与真实动作 $a_t$ 之间的均方误差或交叉熵；推理时人为设定较高的目标回报 $\hat{R}_1$，模型据此生成动作，执行后按实际奖励 $r_t$ 更新剩余目标回报 $\hat{R}_{t+1}=\hat{R}_t-r_t$，从而实现条件生成式控制。</li>
+<li>两种算法都不需要显式学习环境模型，也不做在线探索：IQL 仍保留价值函数 $Q(s,a)$ 与 $V(s)$ 的动态规划结构，适合需要价值估计与策略改进的任务；DT 则完全抛弃贝尔曼备份与价值函数，依赖大规模数据与 Transformer 的泛化能力，更适合长程依赖明显、数据多模态的任务。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第24课的 CQL 相比，IQL 不再对未见动作的 $Q(s,a)$ 施加显式保守惩罚，而是通过期望回归只在数据集内动作上估计 $V(s)$ 的上界，避免了 CQL 需要调保守系数且可能过度悲观、以及需要对策略分布外动作采样的难题，代价是 $\tau$ 的选择影响最优性，且策略提取仍依赖优势加权回归的近似。与第22课的 C51 与 QR-DQN 相比，IQL 与 DT 都不以建模回报分布 $Z(s,a)$ 为目标：C51 与 QR-DQN 仍是在线或离线价值学习中刻画不确定性，而 IQL 关注离线最优价值的可行估计，DT 则完全绕过价值分布。DT 与行为克隆相比，优势是能以目标回报 $\hat{R}_t$ 为条件缝合不同轨迹的优良片段，实现超越数据集中单条轨迹的性能；代价是它对目标回报设定敏感、缺乏贝尔曼最优性保证、在随机环境中可能把运气当作能力，且需要大量数据与 Transformer 计算资源。总体上，IQL 更稳健、样本效率较高，DT 更简单、易于规模化，但理论保证更弱。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>初始化并采样</b>初始化 $V_\psi$、$Q_\theta$、$\pi_\phi$ 与因果 Transformer $f_\theta$，从 $\mathcal{D}$ 采样小批量 $(s,a,r,s')$ 或长度为 $K$ 的轨迹片段 $(\hat{R}_t,s_t,a_t)$ 作为输入。</li>
+<li><span class="chip kind-compute">计算</span><b>期望回归学价值</b>用 $Q_\theta$ 计算 $Q(s,a)$，用 $V_\psi$ 计算 $V(s)$，按 $\tau$ 加权的平方误差得到 $L_V(\psi)$，使 $V(s)$ 逼近数据集中较好动作的 $Q(s,a)$。</li>
+<li><span class="chip kind-update">更新</span><b>更新动作价值</b>以 $r+\gamma V(s')$ 为目标，最小化其与 $Q_\theta(s,a)$ 的平方误差，更新 $Q_\theta$，定期同步目标网络 $Q_{\bar{\theta}}$。</li>
+<li><span class="chip kind-update">更新</span><b>优势加权提策略</b>计算优势 $Q(s,a)-V(s)$，以 $\exp(\beta(Q(s,a)-V(s)))$ 为权重加权 $\log\pi_\phi(a|s)$，只在数据集内动作上更新 $\pi_\phi$。</li>
+<li><span class="chip kind-compute">计算</span><b>序列预测动作</b>将回报、状态、动作交替序列 $(\hat{R}_t,s_t,a_t)$ 输入因果 Transformer $f_\theta$，自回归预测下一个动作 $\hat{a}_t$，输出与真实动作 $a_t$ 对比的监督损失。</li>
+<li><span class="chip kind-decide">决策</span><b>设定目标回报</b>推理时人为设定较高的目标回报 $\hat{R}_1$，观测初始状态 $s_1$，由 $f_\theta$ 根据最近 $K$ 步历史预测动作 $a_t$ 并执行。</li>
+<li><span class="chip kind-feedback">反馈</span><b>执行更新目标回报</b>执行 $a_t$ 后观测奖励 $r_t$ 与下一状态 $s_{t+1}$，按 $\hat{R}_{t+1}=\hat{R}_t-r_t$ 更新剩余目标回报，并把新三元组加入历史。</li>
+<li><span class="chip kind-loop">循环</span><b>循环直至收敛</b>重复采样、计算损失与更新参数直至 $V_\psi$、$Q_\theta$ 与 $f_\theta$ 收敛，或推理中 $t$ 递增进入下一时间步，直至回合结束。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>IQL 期望回归损失</h4>
+<div>$$L_V(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}\left[|\tau-\mathbb{1}(Q(s,a)-V(s)&lt;0)|\cdot(Q(s,a)-V(s))^2\right]$$</div>
+<p>当残差 $Q(s,a)-V(s)$ 为正时权重为 $\tau$，为负时权重为 $1-\tau$，取 $\tau$ 接近 $1$ 会让正残差受到更大惩罚，从而把 $V(s)$ 向上拉向数据集中较大的 $Q(s,a)$。这样 $V(s)$ 不必对未见动作取最大值，就能在数据集内逼近最优价值 $V^*(s)$，避免了离线学习中的外推高估。</p>
+<ul>
+<li>$L_V(\psi)$：价值网络的期望回归损失</li>
+<li>$\tau$：期望回归参数，越接近上限，价值越偏向数据集中较大的动作价值</li>
+<li>$Q(s,a)$：在当前状态下执行数据集内动作的动作价值估计</li>
+<li>$V(s)$：待学习的状态价值，目标是逼近数据集中较好动作的价值水平</li>
+<li>$\mathbb{1}(Q(s,a)-V(s)&lt;0)$：指示函数，残差为负时取一，否则取零</li>
+<li>$\mathcal{D}$：事先采集的固定离线数据集</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>IQL 单步贝尔曼备份</h4>
+<div>$$L_Q(\theta)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}\left[\left(r+\gamma V(s')-Q_\theta(s,a)\right)^2\right]$$</div>
+<p>固定 $V(s')$ 后，目标 $r+\gamma V(s')$ 只用到下一状态的价值，不对下一状态的所有动作取最大值，因此不会查询数据集外的动作。最小化该目标与当前 $Q_\theta(s,a)$ 的平方误差，就完成了对 $Q(s,a)$ 的单步贝尔曼备份，为后续优势计算提供依据。</p>
+<ul>
+<li>$L_Q(\theta)$：动作价值网络的均方贝尔曼损失</li>
+<li>$r$：当前一步获得的奖励</li>
+<li>$\gamma$：折扣因子，衡量未来奖励相对当前奖励的重要性</li>
+<li>$V(s')$：下一状态的状态价值估计</li>
+<li>$Q_\theta(s,a)$：动作价值网络对当前状态动作的估计</li>
+<li>$s'$：执行动作后环境转移到的下一状态</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>IQL 优势加权策略提取</h4>
+<div>$$\mathcal{L}_\pi(\phi)=-\mathbb{E}_{(s,a)\sim\mathcal{D}}\left[\exp\left(\beta\left(Q(s,a)-V(s)\right)\right)\cdot\log\pi_\phi(a|s)\right]$$</div>
+<p>优势 $Q(s,a)-V(s)$ 越大，权重 $\exp(\beta(Q(s,a)-V(s)))$ 越大，对应的数据集内动作在策略更新中被越强地模仿。温度系数 $\beta$ 控制加权的尖锐程度，取较大值时策略更集中于优势最大的动作，取较小值时更接近行为策略的整体分布。</p>
+<ul>
+<li>$\mathcal{L}_\pi(\phi)$：策略网络的加权负对数似然损失</li>
+<li>$\beta$：温度系数，控制优势加权的尖锐程度</li>
+<li>$Q(s,a)-V(s)$：优势，表示该动作相对状态平均水平的优劣</li>
+<li>$\pi_\phi(a|s)$：待学习的策略，在给定状态下选择动作的概率</li>
+<li>$\exp(\cdot)$：指数函数，把优势映射为正的模仿权重</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>Decision Transformer 训练损失</h4>
+<div>$$L_{DT}(\theta)=\mathbb{E}_{(\hat{R}_t,s_t,a_t)\sim\mathcal{D}}\left[\left\|\hat{a}_t-a_t\right\|^2\right]$$</div>
+<p>模型输入历史回报、状态与动作序列后，输出预测动作 $\hat{a}_t$，损失只比较它与同一轨迹中真实动作 $a_t$ 的差距，因此训练完全是监督学习，不需要贝尔曼备份。推理时只要把目标回报 $\hat{R}_1$ 设得较高，模型就会按高回报轨迹的模式条件生成动作。</p>
+<ul>
+<li>$L_{DT}(\theta)$：序列模型的动作预测均方误差损失</li>
+<li>$\hat{a}_t$：模型根据历史与目标回报预测的动作</li>
+<li>$a_t$：数据集轨迹中在该位置实际执行的动作</li>
+<li>$\hat{R}_t$：从当前时刻起期望的剩余回报，即回报到目标</li>
+<li>$s_t$：当前时刻观测到的状态</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步：从回报出发，$G_t$ 是从 $t$ 时刻起未来奖励的折扣和，$V^\pi(s)$ 与 $Q^\pi(s,a)$ 分别是遵循策略 $\pi$ 时 $G_t$ 在状态与状态动作上的期望。</p>
+</li>
+<li>
+<p>第二步：最优价值满足贝尔曼最优关系，$V^*(s)$ 应等于数据集中最优动作对应的 $Q^*(s,a)$，但离线时不能对所有动作取 $\max_{a} Q(s,a)$，因为未见动作的 $Q(s,a)$ 可能被高估。</p>
+</li>
+<li>
+<p>第三步：IQL 改用期望回归估计 $V(s)$，当残差 $u=Q(s,a)-V(s)$ 为正时权重为 $\tau$，为负时权重为 $1-\tau$，损失为加权平方误差。</p>
+<div>$$L_V(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}\left[|\tau-\mathbb{1}(u&lt;0)|\cdot u^2\right]$$</div>
+</li>
+<li>
+<p>第四步：取 $\tau=0.9$ 时，正残差权重是负残差权重的 $9$ 倍，$V(s)$ 会被向上拉动，直到它接近数据集中较大 $Q(s,a)$ 所在的分位点，而不是所有 $Q(s,a)$ 的均值。</p>
+</li>
+<li>
+<p>第五步：固定 $V(s)$ 后，用单步目标 $r+\gamma V(s')$ 学习 $Q(s,a)$，目标只依赖下一状态的价值，避免了对下一动作取最大值。</p>
+<div>$$L_Q(\theta)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}\left[\left(r+\gamma V(s')-Q_\theta(s,a)\right)^2\right]$$</div>
+</li>
+<li>
+<p>第六步：由 $Q(s,a)$ 与 $V(s)$ 得到优势 $A(s,a)=Q(s,a)-V(s)$，优势为正则该动作优于平均水平，优势加权回归按 $\exp(\beta A(s,a))$ 放大好动作的模仿权重。</p>
+</li>
+<li>
+<p>第七步：Decision Transformer 换一条路，把轨迹写成 $(\hat{R}_1,s_1,a_1,\hat{R}_2,s_2,a_2,\dots)$，其中 $\hat{R}_t$ 是剩余目标回报，模型用因果注意力根据历史预测 $a_t$。</p>
+</li>
+<li>
+<p>第八步：训练是监督学习，最小化预测动作 $\hat{a}_t$ 与真实动作 $a_t$ 的均方误差；推理时设定较高的 $\hat{R}_1$，执行后按 $\hat{R}_{t+1}=\hat{R}_t-r_t$ 递减目标回报。</p>
+</li>
+<li>
+<p>第九步：小数值例子：设 $\gamma=0.9$，$r=1$，$V(s')=10$，则单步目标为 $1+0.9\times 10=10$，若当前 $Q(s,a)=8$，平方误差为 $(10-8)^2=4$，$Q(s,a)$ 会向 $10$ 更新。</p>
+</li>
+<li>
+<p>第十步：同一状态下设 $V(s)=9$，两个动作的 $Q(s,a)$ 分别为 $7$ 与 $11$，优势分别为 $-2$ 与 $2$；取 $\beta=0.5$ 时权重分别为 $\exp(-1)=0.37$ 与 $\exp(1)=2.72$，好动作被放大了约 $7.4$ 倍。</p>
+</li>
+<li>
+<p>第十一步：若目标回报 $\hat{R}_1=100$，第一步执行后得到 $r_1=10$，则 $\hat{R}_2=100-10=90$，模型在下一步按剩余 $90$ 的目标继续生成动作。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>IQL 伪代码：</h4>
+<div class="step"><span class="stepnum">·</span> 输入：离线数据集 $\mathcal{D}$，折扣因子 $\gamma$，期望回归参数 $\tau$，温度系数 $\beta$，学习率 $\alpha$</div>
+<div class="step"><span class="stepnum">·</span> 初始化价值网络 $V_\psi$，动作价值网络 $Q_\theta$，策略网络 $\pi_\phi$，目标网络 $Q_{\bar{\theta}}$</div>
+<div class="step"><span class="stepnum">·</span> 重复以下步骤直至收敛：</div>
+<div class="step"><span class="stepnum">·</span> 从 $\mathcal{D}$ 中采样小批量 $(s,a,r,s')$</div>
+<div class="step"><span class="stepnum">·</span> 用 $Q_\theta$ 计算 $Q(s,a)$，用 $V_\psi$ 计算 $V(s)$</div>
+<div class="step"><span class="stepnum">·</span> 更新 $V_\psi$：最小化期望回归损失 $L_V(\psi)=\mathbb{E}[|\tau-\mathbb{1}(Q(s,a)-V(s)&lt;0)|\cdot(Q(s,a)-V(s))^2]$</div>
+<div class="step"><span class="stepnum">·</span> 更新 $Q_\theta$：最小化 $(r+\gamma V(s')-Q(s,a))^2$ 的均值</div>
+<div class="step"><span class="stepnum">·</span> 定期用 $Q_\theta$ 更新目标网络 $Q_{\bar{\theta}}$</div>
+<div class="step"><span class="stepnum">·</span> 更新 $\pi_\phi$：最大化 $\mathbb{E}[\exp(\beta(Q(s,a)-V(s)))\cdot\log\pi_\phi(a|s)]$</div>
+<div class="step"><span class="stepnum">·</span> 输出：策略 $\pi_\phi$，价值函数 $V_\psi$ 与 $Q_\theta$</div>
+</div>
+<div class="pseudo">
+<h4>Decision Transformer 伪代码：</h4>
+<div class="step"><span class="stepnum">·</span> 输入：离线数据集 $\mathcal{D}$，上下文长度 $K$，目标回报 $\hat{R}_1$</div>
+<div class="step"><span class="stepnum">·</span> 初始化因果 Transformer 模型 $f_\theta$，含状态、动作与回报的嵌入层</div>
+<div class="step"><span class="stepnum">·</span> 重复以下步骤直至收敛：</div>
+<div class="step"><span class="stepnum">·</span> 从 $\mathcal{D}$ 中采样长度为 $K$ 的轨迹片段 $(\hat{R}_t,s_t,a_t)_{t=1}^{K}$</div>
+<div class="step"><span class="stepnum">·</span> 将片段输入 $f_\theta$，得到每个位置的预测动作 $\hat{a}_t$</div>
+<div class="step"><span class="stepnum">·</span> 更新 $f_\theta$：最小化预测动作 $\hat{a}_t$ 与真实动作 $a_t$ 之间的损失 $L=\mathbb{E}[\|\hat{a}_t-a_t\|^2]$</div>
+<div class="step"><span class="stepnum">·</span> 推理时执行以下步骤：</div>
+<div class="step"><span class="stepnum">·</span> 设定目标回报 $\hat{R}_1$，观测初始状态 $s_1$，初始化历史为空</div>
+<div class="step"><span class="stepnum">·</span> 对于每个时间步 $t=1,2,\dots$：</div>
+<div class="step"><span class="stepnum">·</span> 用 $f_\theta$ 根据最近 $K$ 步历史与 $\hat{R}_t$ 预测动作 $a_t$</div>
+<div class="step"><span class="stepnum">·</span> 执行 $a_t$，观测奖励 $r_t$ 与下一状态 $s_{t+1}$</div>
+<div class="step"><span class="stepnum">·</span> 更新目标回报 $\hat{R}_{t+1}=\hat{R}_t-r_t$</div>
+<div class="step"><span class="stepnum">·</span> 输出：按目标回报条件生成动作的策略模型 $f_\theta$</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80
+81
+82
+83
+84</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+<span class="tok-kw">import</span> torch
+<span class="tok-kw">import</span> torch.nn <span class="tok-kw">as</span> nn
+<span class="tok-kw">import</span> torch.nn.functional <span class="tok-kw">as</span> F
+torch.<span class="tok-fn">manual_seed</span>(<span class="tok-num">0</span>); np.random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定随机种子,保证可复现</span>
+N, A, GOAL, K = <span class="tok-num">5</span>, <span class="tok-num">4</span>, <span class="tok-num">24</span>, <span class="tok-num">5</span>  <span class="tok-com"># 5x5 GridWorld,4个动作,目标24,上下文长度K=5</span>
+<span class="tok-kw">def</span> <span class="tok-fn">step</span>(s, a):  <span class="tok-com"># 确定性转移:0上1下2左3右,撞墙不动;到目标+1,否则-0.01</span>
+    r, c = <span class="tok-fn">divmod</span>(s, N); nr, nc = r + [-<span class="tok-num">1</span>, <span class="tok-num">1</span>, <span class="tok-num">0</span>, <span class="tok-num">0</span>][a], c + [<span class="tok-num">0</span>, <span class="tok-num">0</span>, -<span class="tok-num">1</span>, <span class="tok-num">1</span>][a]
+    ns = nr * N + nc <span class="tok-kw">if</span> <span class="tok-num">0</span> &lt;= nr &lt; N <span class="tok-kw">and</span> <span class="tok-num">0</span> &lt;= nc &lt; N <span class="tok-kw">else</span> s
+    <span class="tok-kw">return</span> ns, <span class="tok-num">1.0</span> <span class="tok-kw">if</span> ns == GOAL <span class="tok-kw">else</span> -<span class="tok-num">0.01</span>
+trajs = []  <span class="tok-com"># 收集离线数据:70%向目标走的次优行为策略,30%随机探索</span>
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">300</span>):
+    s, ss, aa, rr, sn = <span class="tok-num">0</span>, [], [], [], []
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">30</span>):
+        r, c = <span class="tok-fn">divmod</span>(s, N)
+        a = (<span class="tok-num">3</span> <span class="tok-kw">if</span> c &lt; <span class="tok-num">4</span> <span class="tok-kw">else</span> <span class="tok-num">1</span> <span class="tok-kw">if</span> r &lt; <span class="tok-num">4</span> <span class="tok-kw">else</span> <span class="tok-num">0</span>) <span class="tok-kw">if</span> np.random.<span class="tok-fn">rand</span>() &lt; <span class="tok-num">0.7</span> <span class="tok-kw">else</span> np.random.<span class="tok-fn">randint</span>(A)
+        ns, rew = <span class="tok-fn">step</span>(s, a); ss.<span class="tok-fn">append</span>(s); aa.<span class="tok-fn">append</span>(a); rr.<span class="tok-fn">append</span>(rew); sn.<span class="tok-fn">append</span>(ns); s = ns
+        <span class="tok-kw">if</span> s == GOAL: <span class="tok-kw">break</span>
+    rtg = np.<span class="tok-fn">cumsum</span>(rr[::-<span class="tok-num">1</span>])[::-<span class="tok-num">1</span>]  <span class="tok-com"># 每步的回报-to-go</span>
+    trajs.<span class="tok-fn">append</span>((ss, aa, rr, sn, rtg))
+S = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">concatenate</span>([t[<span class="tok-num">0</span>] <span class="tok-kw">for</span> t <span class="tok-kw">in</span> trajs])); A_ = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">concatenate</span>([t[<span class="tok-num">1</span>] <span class="tok-kw">for</span> t <span class="tok-kw">in</span> trajs]))
+R = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">concatenate</span>([t[<span class="tok-num">2</span>] <span class="tok-kw">for</span> t <span class="tok-kw">in</span> trajs]), dtype=torch.float32)
+S2 = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">concatenate</span>([t[<span class="tok-num">3</span>] <span class="tok-kw">for</span> t <span class="tok-kw">in</span> trajs])); D = torch.<span class="tok-fn">tensor</span>([s == GOAL <span class="tok-kw">for</span> t <span class="tok-kw">in</span> trajs <span class="tok-kw">for</span> s <span class="tok-kw">in</span> t[<span class="tok-num">3</span>]], dtype=torch.float32)
+s_oh = F.<span class="tok-fn">one_hot</span>(S, <span class="tok-num">25</span>).<span class="tok-bi">float</span>(); s2_oh = F.<span class="tok-fn">one_hot</span>(S2, <span class="tok-num">25</span>).<span class="tok-bi">float</span>(); a_oh = F.<span class="tok-fn">one_hot</span>(A_, A).<span class="tok-bi">float</span>()
+<span class="tok-kw">class</span> <span class="tok-fn">MLP</span>(nn.Module):  <span class="tok-com"># 通用两层MLP,用于V/Q/策略</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self, i, o):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>(); self.net = nn.<span class="tok-fn">Sequential</span>(nn.<span class="tok-fn">Linear</span>(i, <span class="tok-num">64</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">64</span>, <span class="tok-num">64</span>), nn.<span class="tok-fn">ReLU</span>(), nn.<span class="tok-fn">Linear</span>(<span class="tok-num">64</span>, o))
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, x): <span class="tok-kw">return</span> self.<span class="tok-fn">net</span>(x)
+V, Q, pi = <span class="tok-fn">MLP</span>(<span class="tok-num">25</span>, <span class="tok-num">1</span>), <span class="tok-fn">MLP</span>(<span class="tok-num">29</span>, <span class="tok-num">1</span>), <span class="tok-fn">MLP</span>(<span class="tok-num">25</span>, <span class="tok-num">4</span>)
+optV = torch.optim.<span class="tok-fn">Adam</span>(V.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">3</span>e-<span class="tok-num">3</span>); optQ = torch.optim.<span class="tok-fn">Adam</span>(Q.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">3</span>e-<span class="tok-num">3</span>); optP = torch.optim.<span class="tok-fn">Adam</span>(pi.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">3</span>e-<span class="tok-num">3</span>)
+<span class="tok-kw">for</span> it <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">400</span>):  <span class="tok-com"># ---- IQL训练 ----</span>
+    idx = torch.<span class="tok-fn">randint</span>(<span class="tok-num">0</span>, <span class="tok-bi">len</span>(S), (<span class="tok-num">256</span>,)); s, a, r, s2, d = s_oh[idx], a_oh[idx], R[idx], s2_oh[idx], D[idx]
+    q = <span class="tok-fn">Q</span>(torch.<span class="tok-fn">cat</span>([s, a], <span class="tok-num">1</span>)).<span class="tok-fn">squeeze</span>(<span class="tok-num">1</span>); v = <span class="tok-fn">V</span>(s).<span class="tok-fn">squeeze</span>(<span class="tok-num">1</span>)
+    diff = q.<span class="tok-fn">detach</span>() - v  <span class="tok-com"># 期望回归:tau=0.9时V逼近数据中较好动作的Q,避免查询未见动作</span>
+    lossV = (torch.<span class="tok-bi">abs</span>(<span class="tok-num">0.9</span> - (diff &lt; <span class="tok-num">0</span>).<span class="tok-bi">float</span>()) * diff ** <span class="tok-num">2</span>).<span class="tok-fn">mean</span>()
+    optV.<span class="tok-fn">zero_grad</span>(); lossV.<span class="tok-fn">backward</span>(); optV.<span class="tok-fn">step</span>()
+    target = r + <span class="tok-num">0.99</span> * (<span class="tok-num">1</span> - d) * <span class="tok-fn">V</span>(s2).<span class="tok-fn">squeeze</span>(<span class="tok-num">1</span>).<span class="tok-fn">detach</span>()  <span class="tok-com"># 固定V做单步贝尔曼备份学Q</span>
+    lossQ = F.<span class="tok-fn">mse_loss</span>(q, target); optQ.<span class="tok-fn">zero_grad</span>(); lossQ.<span class="tok-fn">backward</span>(); optQ.<span class="tok-fn">step</span>()
+    adv = q.<span class="tok-fn">detach</span>() - v.<span class="tok-fn">detach</span>(); w = torch.<span class="tok-fn">exp</span>(<span class="tok-num">2.0</span> * adv).<span class="tok-fn">clamp</span>(<span class="tok-bi">max</span>=<span class="tok-num">10</span>)  <span class="tok-com"># beta=2优势加权,只在数据集动作上加权</span>
+    lossP = -(w * F.<span class="tok-fn">log_softmax</span>(<span class="tok-fn">pi</span>(s), <span class="tok-num">1</span>)[torch.<span class="tok-fn">arange</span>(<span class="tok-num">256</span>), A_[idx]]).<span class="tok-fn">mean</span>()
+    optP.<span class="tok-fn">zero_grad</span>(); lossP.<span class="tok-fn">backward</span>(); optP.<span class="tok-fn">step</span>()
+<span class="tok-kw">class</span> <span class="tok-fn">DT</span>(nn.Module):  <span class="tok-com"># ---- Decision Transformer:回报/状态/动作交替序列 ----</span>
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>(); self.re = nn.<span class="tok-fn">Linear</span>(<span class="tok-num">1</span>, <span class="tok-num">64</span>); self.se = nn.<span class="tok-fn">Linear</span>(<span class="tok-num">25</span>, <span class="tok-num">64</span>); self.ae = nn.<span class="tok-fn">Linear</span>(<span class="tok-num">4</span>, <span class="tok-num">64</span>)
+        self.pos = nn.<span class="tok-fn">Embedding</span>(<span class="tok-num">30</span>, <span class="tok-num">64</span>); self.tr = nn.<span class="tok-fn">TransformerEncoder</span>(nn.<span class="tok-fn">TransformerEncoderLayer</span>(<span class="tok-num">64</span>, <span class="tok-num">4</span>, <span class="tok-num">128</span>, dropout=<span class="tok-num">0.0</span>, batch_first=<span class="tok-kw">True</span>), <span class="tok-num">2</span>)
+        self.head = nn.<span class="tok-fn">Linear</span>(<span class="tok-num">64</span>, <span class="tok-num">4</span>)
+    <span class="tok-kw">def</span> <span class="tok-fn">forward</span>(self, rtg, s, a):
+        B, L = s.shape[:<span class="tok-num">2</span>]; x = torch.<span class="tok-fn">stack</span>([self.<span class="tok-fn">re</span>(rtg), self.<span class="tok-fn">se</span>(s), self.<span class="tok-fn">ae</span>(a)], <span class="tok-num">2</span>).<span class="tok-fn">reshape</span>(B, <span class="tok-num">3</span> * L, <span class="tok-num">64</span>)
+        x = x + self.<span class="tok-fn">pos</span>(torch.<span class="tok-fn">arange</span>(<span class="tok-num">3</span> * L)); mask = torch.<span class="tok-fn">triu</span>(torch.<span class="tok-fn">full</span>((<span class="tok-num">3</span> * L, <span class="tok-num">3</span> * L), <span class="tok-bi">float</span>(<span class="tok-str">'-inf'</span>)), <span class="tok-num">1</span>)
+        <span class="tok-kw">return</span> self.<span class="tok-fn">head</span>(self.<span class="tok-fn">tr</span>(x, mask=mask)[:, <span class="tok-num">1</span>::<span class="tok-num">3</span>])  <span class="tok-com"># 只在状态位置预测动作</span>
+<span class="tok-kw">def</span> <span class="tok-fn">dt_batch</span>():  <span class="tok-com"># 从轨迹随机截取长度K的片段,构造(R,s,a)序列</span>
+    rs, ss, aa = [], [], []
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">32</span>):
+        tr = trajs[np.random.<span class="tok-fn">randint</span>(<span class="tok-bi">len</span>(trajs))]; st = np.random.<span class="tok-fn">randint</span>(<span class="tok-num">0</span>, <span class="tok-bi">max</span>(<span class="tok-num">1</span>, <span class="tok-bi">len</span>(tr[<span class="tok-num">0</span>]) - K + <span class="tok-num">1</span>))
+        seg = <span class="tok-fn">slice</span>(st, st + K); rs.<span class="tok-fn">append</span>(tr[<span class="tok-num">4</span>][seg]); ss.<span class="tok-fn">append</span>(tr[<span class="tok-num">0</span>][seg]); aa.<span class="tok-fn">append</span>(tr[<span class="tok-num">1</span>][seg])
+    rtg = torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>(rs), dtype=torch.float32).<span class="tok-fn">unsqueeze</span>(-<span class="tok-num">1</span>)
+    <span class="tok-kw">return</span> rtg, F.<span class="tok-fn">one_hot</span>(torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>(ss)), <span class="tok-num">25</span>).<span class="tok-bi">float</span>(), F.<span class="tok-fn">one_hot</span>(torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>(aa)), <span class="tok-num">4</span>).<span class="tok-bi">float</span>(), torch.<span class="tok-fn">tensor</span>(np.<span class="tok-fn">array</span>(aa))
+dt = <span class="tok-fn">DT</span>(); optD = torch.optim.<span class="tok-fn">Adam</span>(dt.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">3</span>e-<span class="tok-num">3</span>)
+<span class="tok-kw">for</span> it <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">300</span>):  <span class="tok-com"># ---- DT训练:监督学习预测动作 ----</span>
+    rtg, s, a, at = <span class="tok-fn">dt_batch</span>(); logits = <span class="tok-fn">dt</span>(rtg, s, a)
+    loss = F.<span class="tok-fn">cross_entropy</span>(logits.<span class="tok-fn">reshape</span>(-<span class="tok-num">1</span>, <span class="tok-num">4</span>), at.<span class="tok-fn">reshape</span>(-<span class="tok-num">1</span>))
+    optD.<span class="tok-fn">zero_grad</span>(); loss.<span class="tok-fn">backward</span>(); optD.<span class="tok-fn">step</span>()
+dt.<span class="tok-fn">eval</span>()  <span class="tok-com"># 推理时关闭dropout等训练模式</span>
+<span class="tok-kw">def</span> <span class="tok-fn">evaluate</span>(policy, dt_model=<span class="tok-kw">None</span>):  <span class="tok-com"># 在真实环境中评测:成功率与平均回报</span>
+    succ, ret = <span class="tok-num">0</span>, <span class="tok-num">0.0</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">50</span>):
+        s, hist, Rtarget, ep_ret = <span class="tok-num">0</span>, [], <span class="tok-num">1.0</span>, <span class="tok-num">0.0</span>
+        <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">30</span>):
+            <span class="tok-kw">if</span> dt_model <span class="tok-kw">is</span> <span class="tok-kw">None</span>: a = <span class="tok-bi">int</span>(torch.<span class="tok-fn">argmax</span>(<span class="tok-fn">policy</span>(F.<span class="tok-fn">one_hot</span>(torch.<span class="tok-fn">tensor</span>(s), <span class="tok-num">25</span>).<span class="tok-bi">float</span>())))
+            <span class="tok-kw">else</span>:
+                hist.<span class="tok-fn">append</span>((Rtarget, s, <span class="tok-num">0</span>)); h = hist[-K:]
+                rtg = torch.<span class="tok-fn">tensor</span>([[x[<span class="tok-num">0</span>]] <span class="tok-kw">for</span> x <span class="tok-kw">in</span> h], dtype=torch.float32).<span class="tok-fn">unsqueeze</span>(<span class="tok-num">0</span>)
+                st = F.<span class="tok-fn">one_hot</span>(torch.<span class="tok-fn">tensor</span>([x[<span class="tok-num">1</span>] <span class="tok-kw">for</span> x <span class="tok-kw">in</span> h]), <span class="tok-num">25</span>).<span class="tok-bi">float</span>().<span class="tok-fn">unsqueeze</span>(<span class="tok-num">0</span>)
+                at = F.<span class="tok-fn">one_hot</span>(torch.<span class="tok-fn">tensor</span>([x[<span class="tok-num">2</span>] <span class="tok-kw">for</span> x <span class="tok-kw">in</span> h]), <span class="tok-num">4</span>).<span class="tok-bi">float</span>().<span class="tok-fn">unsqueeze</span>(<span class="tok-num">0</span>)
+                a = <span class="tok-bi">int</span>(torch.<span class="tok-fn">argmax</span>(<span class="tok-fn">dt_model</span>(rtg, st, at)[<span class="tok-num">0</span>, -<span class="tok-num">1</span>]))
+            s, rew = <span class="tok-fn">step</span>(s, a); ep_ret += rew; Rtarget -= rew
+            <span class="tok-kw">if</span> dt_model <span class="tok-kw">is</span> <span class="tok-kw">not</span> <span class="tok-kw">None</span>: hist[-<span class="tok-num">1</span>] = (hist[-<span class="tok-num">1</span>][<span class="tok-num">0</span>], hist[-<span class="tok-num">1</span>][<span class="tok-num">1</span>], a)  <span class="tok-com"># 把真实动作补入历史供下一步使用</span>
+            <span class="tok-kw">if</span> s == GOAL: succ += <span class="tok-num">1</span>; <span class="tok-kw">break</span>
+        ret += ep_ret
+    <span class="tok-kw">return</span> succ / <span class="tok-num">50</span>, ret / <span class="tok-num">50</span>
+<span class="tok-bi">print</span>(<span class="tok-str">'IQL  成功率/平均回报:'</span>, <span class="tok-fn">evaluate</span>(pi))
+<span class="tok-bi">print</span>(<span class="tok-str">'DT   成功率/平均回报:'</span>, <span class="tok-fn">evaluate</span>(<span class="tok-kw">None</span>, dt))
+<span class="tok-bi">print</span>(<span class="tok-str">'起点最优动作 IQL:'</span>, <span class="tok-bi">int</span>(torch.<span class="tok-fn">argmax</span>(<span class="tok-fn">pi</span>(F.<span class="tok-fn">one_hot</span>(torch.<span class="tok-fn">tensor</span>(<span class="tok-num">0</span>), <span class="tok-num">25</span>).<span class="tok-bi">float</span>()))), <span class="tok-str">'(1=下,3=右为佳)'</span>)
+</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>环境与离线数据：代码先定义 $5\times5$ 的网格世界，状态 $s$ 用 $0$ 至 $24$ 编号，目标状态为 $s=24$，动作为上、下、左、右共 $4$ 个；转移是确定性的，撞墙则停在原地，到达目标奖励为 $1.0$，其余每步奖励为 $-0.01$。接着用 $300$ 条轨迹收集离线数据，每条最长 $30$ 步，起点均为 $s=0$，行为策略以 $70\%$ 的概率向目标贪心移动、以 $30\%$ 的概率随机探索，到达目标即截断；随后用反向累积和计算每一步的回报到目标 $\hat{R}_t$，即从 $t$ 时刻起未来奖励之和，为后续的 $V(s)$、$Q(s,a)$ 学习与决策 Transformer 提供同一份数据集 $\mathcal{D}$。</li>
+<li>数据张量化与独热编码：代码把 $300$ 条轨迹展平拼接成状态 $s$、动作 $a$、奖励 $r$、下一状态 $s'$ 与终止标志 $d$ 的批量张量，其中 $d=1$ 表示下一状态到达目标，否则 $d=0$；再把状态做成 $25$ 维独热向量、动作做成 $4$ 维独热向量，$Q(s,a)$ 的输入因此是 $25+4=29$ 维的拼接向量。这样做的好处是小规模离散环境无需学习嵌入即可直接输入多层感知机，同时要特别注意 $s'$ 与 $d$ 必须与 $(s,a,r)$ 严格对齐，否则贝尔曼目标会用错下一状态。</li>
+<li>价值网络与策略网络：代码定义了一个通用的两层多层感知机，隐藏层宽度为 $64$，激活函数为 $\mathrm{ReLU}$；$V(s)$ 与策略 $\pi$ 各自以 $25$ 维状态独热向量为输入，分别输出 $1$ 维价值与 $4$ 维动作分数，$Q(s,a)$ 则以 $29$ 维状态动作拼接向量为输入输出 $1$ 维动作价值。三个网络都用学习率为 $3\times10^{-3}$ 的 $\mathrm{Adam}$ 优化器独立优化，这一步把动态规划所需的 $V(s)$、$Q(s,a)$ 与行为克隆式的策略 $\pi$ 先搭建好，为后续交替更新做准备。</li>
+<li>IQL 训练循环：每轮随机抽取 $256$ 个样本，先用期望回归更新 $V(s)$，损失为 $L_V(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}[L_2^{\tau}(Q(s,a)-V(s))]$，其中 $\tau=0.9$，当 $Q(s,a)-V(s)$ 为负时权重较小、为正时权重较大，因此 $V(s)$ 会逼近数据集中较好动作的 $Q(s,a)$，且更新时阻断 $Q(s,a)$ 的梯度，不查询数据集外的动作；再固定 $V(s)$，用单步贝尔曼目标 $r+\gamma V(s')$ 更新 $Q(s,a)$，其中 $\gamma=0.99$，终止时乘以 $1-d$ 以去掉后续价值；最后用优势 $Q(s,a)-V(s)$ 做优势加权回归提取策略，权重为 $\exp(\beta(Q(s,a)-V(s)))$，其中 $\beta=2.0$，并把权重截断到 $10$，只在数据集内出现过的动作上加权学习 $\pi$。整个循环共 $400$ 轮，三类损失交替下降，$V(s)$、$Q(s,a)$ 与 $\pi$ 逐步协同改进。</li>
+<li>决策 Transformer 结构：代码把一条长度为 $K=5$ 的轨迹片段展开为回报、状态、动作交替的序列 $(\hat{R}_1,s_1,a_1,\hat{R}_2,s_2,a_2,\dots)$，回报、状态、动作分别经线性层映射到 $64$ 维，再加上位置编码，送入 $2$ 层、$4$ 个注意力头、前馈维度为 $128$ 的因果 Transformer 编码器；注意力掩码为上三角负无穷矩阵，保证每个位置只能看到过去与当前的信息。模型只在状态所在的位置输出动作分数，即每 $3$ 个词元取第 $2$ 个，共输出 $K=5$ 个动作预测，这与用历史与目标回报 $\hat{R}_t$ 自回归预测 $a_t$ 的思想完全对应。</li>
+<li>决策 Transformer 训练与数据采样：每次从 $300$ 条轨迹中随机选 $32$ 条轨迹，再随机选一个起点截取长度为 $K=5$ 的片段，构造对应的回报到目标、状态与动作序列；训练是监督学习，用交叉熵比较模型在状态位置预测的动作分数与真实动作 $a_t$，共训练 $300$ 轮。推理时不再使用数据集的真实回报到目标，而是人为设定一个较高的初始目标回报 $\hat{R}_1$，执行动作得到奖励 $r_t$ 后按 $\hat{R}_{t+1}=\hat{R}_t-r_t$ 更新剩余目标回报，再把新的 $(\hat{R}_{t+1},s_{t+1})$ 送入模型预测下一个动作，从而实现条件生成式控制。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>期望回归分位数 $\tau$</td><td>$0.9$</td><td>控制 $V(s)$ 逼近数据集中多好的动作：$\tau$ 越接近 $1$，$V(s)$ 越接近较好动作的 $Q(s,a)$，越能逼近最优价值 $V^*(s)$；$\tau$ 太小则 $V(s)$ 接近 $Q(s,a)$ 的均值，策略改进不足，$\tau$ 太大则对噪声与稀疏好样本更敏感。离线小数据常先取 $0.7$ 至 $0.9$，再按评估回报微调。</td></tr>
+<tr><td>优势加权温度 $\beta$</td><td>$2.0$</td><td>决定优势加权回归中权重 $\exp(\beta(Q(s,a)-V(s)))$ 的陡峭程度：$\beta$ 越大，优势大的动作被放大的倍数越大，策略越接近数据集中最好的动作，但权重越容易爆炸，代码因此把权重截断到 $10$；$\beta$ 越小，策略越接近行为策略，改进有限。调试时可先固定 $\beta$ 再观察权重分布是否集中在少数样本上。</td></tr>
+<tr><td>折扣因子 $\gamma$</td><td>$0.99$</td><td>用于贝尔曼目标 $r+\gamma V(s')$：$\gamma$ 越接近 $1$，越重视到达目标的远期奖励，适合本课 $5\times5$ 网格这种需要多步规划的任务；$\gamma$ 太小会使智能体只看眼前每步 $-0.01$ 的代价而缺乏走向目标的动力，$\gamma$ 太大则价值传播更慢、训练更不稳定。</td></tr>
+<tr><td>决策 Transformer 上下文长度 $K$</td><td>$5$</td><td>每次输入的轨迹片段长度，对应 $3K$ 个词元，即 $15$ 个词元：$K$ 太小会丢失长程依赖，模型难以从较早的回报与状态推断当前动作；$K$ 太大则可训练的完整片段变少、计算量上升，且短轨迹需要特殊处理。网格任务中 $K=5$ 已能覆盖从起点到目标附近的关键局部历史，更长任务应适当增大。</td></tr>
+<tr><td>推理目标回报 $\hat{R}_1$</td><td>$0.9$</td><td>决策 Transformer 推理时人为设定的期望总回报：本课最优轨迹约 $8$ 步到达目标，总回报约为 $0.93$，因此把 $\hat{R}_1$ 设为 $0.9$ 左右是既高又在数据支持范围内的目标；设得过低模型会复现次优行为，设得远高于 $0.93$ 则超出数据集分布，模型可能生成不可信的动作。训练时 $\hat{R}_t$ 一律使用真实回报到目标，不应把推理目标混入训练。</td></tr>
+<tr><td>学习率 $\text{lr}$</td><td>$3\times10^{-3}$</td><td>代码中 $V(s)$、$Q(s,a)$、$\pi$ 与决策 Transformer 的优化器都使用该学习率：对本课 $64$ 维隐藏层的小网络与 $256$ 的批量大小而言，该值收敛较快且相对稳定；若学习率过大，期望回归与优势加权容易震荡，若过小则 $400$ 轮内 $V(s)$ 与 $Q(s,a)$ 可能欠拟合。放大网络或批量时应先降低学习率再逐步调回。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>期望回归忘记阻断 $Q(s,a)$ 的梯度：更新 $V(s)$ 时必须阻断 $Q(s,a)$ 的梯度，只让 $V(s)$ 向 $Q(s,a)$ 靠拢；若不阻断，$Q(s,a)$ 会与 $V(s)$ 互相牵引，损失 $L_V(\psi)$ 的分位数含义被破坏，$V(s)$ 可能坍缩到 $Q(s,a)$ 的均值附近。调试时可先固定 $Q(s,a)$ 单独训练 $V(s)$，检查 $V(s)$ 是否随训练逐渐高于 $Q(s,a)$ 在随机动作上的均值。</li>
+<li>优势权重爆炸导致策略只学少数样本：权重为 $\exp(\beta(Q(s,a)-V(s)))$，当 $\beta$ 较大或优势估计 $Q(s,a)-V(s)$ 偏大时，权重会迅速超过 $10$，加权交叉熵几乎只由少数高优势样本主导，策略 $\pi$ 变得过拟合且不稳定。代码用截断到 $10$ 缓解该问题，若仍不稳定，应先减小 $\beta$，或检查 $Q(s,a)$ 与 $V(s)$ 是否尚未收敛、优势是否被高估，再考虑对权重取对数或分批归一化。</li>
+<li>因果掩码或状态位置对齐错误会造成信息泄露：决策 Transformer 必须用上三角掩码保证预测 $a_t$ 时只能看到 $\hat{R}_t$、$s_t$ 及之前的信息，且只取状态位置的输出；若掩码方向写反或取了动作位置的输出，训练损失会虚假地很低，但推理时模型看不到未来的 $a_t$，效果会大幅下降。调试方法是先做一次掩码检查：把未来词元置为极大值，确认预测结果不变，再检查输出位置是否与真实动作 $a_t$ 一一对应。</li>
+<li>回报到目标在训练与推理时口径不一致：训练用的 $\hat{R}_t$ 是真实轨迹的反向累积和，推理时必须按 $\hat{R}_{t+1}=\hat{R}_t-r_t$ 递减更新，绝不能每步重新查表或把已获得的奖励重复计入；同时要注意终止标志 $d$，到达目标后目标 $r+\gamma V(s')$ 中的后续价值应乘以 $1-d$ 归零，否则 $Q(s,a)$ 会把目标后的价值也算进去。还应检查状态独热维度是否为 $25$、动作维度是否为 $4$，维度错位会直接导致张量拼接失败或学到错误的映射。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 在离线强化学习中，为什么不能直接用 $\max_{a} Q(s,a)$ 来学习最优价值函数？IQL 的期望回归与 Decision Transformer 的序列建模分别是如何绕开这一困难的？请结合 IQL 的价值损失 $L_V(\psi)$、优势加权回归和 Decision Transformer 的轨迹序列 $(\hat{R}_1,s_1,a_1,\hat{R}_2,s_2,a_2,\dots)$，比较两种算法在是否保留贝尔曼备份与价值函数、对数据分布的要求以及适用任务上的异同。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>一、共同的起点：离线数据不能随意查询未见动作</p>
+<p>离线数据集 $\mathcal{D}$ 只包含行为策略实际执行过的 $(s,a)$ 组合，最优价值本应满足 $V^*(s)=\max_{a} Q^*(s,a)$，但如果在训练中对所有 $a$ 求 $\max_{a} Q(s,a)$，就会对数据集中没有出现过的 $a$ 也做查询和最大化。这些未见动作的 $Q(s,a)$ 没有数据约束，容易被函数逼近高估，最大化又会系统地挑选被高估的动作，造成外推误差，并在贝尔曼备份中不断放大。CQL 的做法是显式惩罚未见动作的 $Q$ 值，而本课的两种算法则从不同方向绕开对所有动作取最大值这一步。</p>
+<p>二、IQL：用期望回归在数据集内逼近最优价值</p>
+<p>IQL 不直接学习 $\max_{a} Q(s,a)$，而是先用期望回归学习 $V(s)$：$L_V(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}[L_2^{\tau}(Q(s,a)-V(s))]$。令 $u=Q(s,a)-V(s)$，则该损失也可写为 $L_V(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}[|\tau-\mathbb{1}(u&lt;0)|\cdot u^2]$，其中 $\tau\in(0.5,1)$ 为期望分位参数。当 $u&gt;0$ 时权重为 $\tau$，当 $u&lt;0$ 时权重为 $1-\tau$。取 $\tau=0.9$ 时，正残差权重是负残差权重的 $9$ 倍，因此 $V(s)$ 不再是 $Q(s,a)$ 的条件均值，而是被向上拉到数据集中较大 $Q(s,a)$ 所在的上分位点。当 $\tau$ 接近 $1$ 时，$V(s)$ 逼近数据集中较好动作对应的 $Q(s,a)$，从而在不查询任何未见动作的前提下逼近 $V^*(s)$。</p>
+<p>固定 $V(s)$ 后，$Q(s,a)$ 用只含下一状态价值的单步贝尔曼目标学习，避免了对下一动作取最大值：$L_Q(\theta)=\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}[(r+\gamma V(s')-Q_\theta(s,a))^2]$，其中 $\gamma$ 为折扣因子，$s'$ 为下一状态，目标 $r+\gamma V(s')$ 只依赖 $V(s')$，不依赖 $\max_{a'} Q(s',a')$。例如 $\gamma=0.9$，$r=1$，$V(s')=10$ 时，目标为 $1+0.9\times 10=10$；若 $Q(s,a)=8$，则平方误差为 $(10-8)^2=4$，$Q(s,a)$ 会向 $10$ 更新。</p>
+<p>策略提取也不做显式最大化，而是做优势加权回归。定义优势 $A(s,a)=Q(s,a)-V(s)$，策略损失对数据集内动作按 $\exp(\beta A(s,a))$ 加权，其中 $\beta$ 为温度系数。优势为正的动作被放大、为负的动作被缩小，但加权对象始终是 $\mathcal{D}$ 中真实出现过的 $a$，因此仍不外推到未见动作。例如 $V(s)=9$，两个动作的 $Q(s,a)$ 分别为 $7$ 与 $11$，优势分别为 $-2$ 与 $2$；取 $\beta=0.5$ 时权重分别为 $\exp(-1)=0.37$ 与 $\exp(1)=2.72$，好动作被放大了约 $7.4$ 倍。</p>
+<p>三、Decision Transformer：把控制问题改写为条件序列生成，彻底去掉价值函数</p>
+<p>Decision Transformer 不学习 $Q(s,a)$、$V(s)$，也不做贝尔曼备份，而是把轨迹写成回报、状态、动作交替的序列 $(\hat{R}_1,s_1,a_1,\hat{R}_2,s_2,a_2,\dots)$，其中 $\hat{R}_t$ 是从 $t$ 起的期望剩余回报。因果 Transformer 根据历史 $(\hat{R}_1,s_1,a_1,\dots,\hat{R}_t,s_t)$ 自回归地预测下一个动作 $a_t$，即学习条件分布 $p(a_t\mid \hat{R}_1,s_1,a_1,\dots,\hat{R}_t,s_t)$。训练是纯监督学习：在 $\mathcal{D}$ 的轨迹片段上最小化预测动作 $\hat{a}_t$ 与真实动作 $a_t$ 之间的均方误差或交叉熵，连续动作时常用 $\mathbb{E}[(\hat{a}_t-a_t)^2]$，目标中没有任何 $\max_{a} Q(s,a)$ 或 $r+\gamma V(s')$。</p>
+<p>推理时人为设定一个较高的目标回报 $\hat{R}_1$，模型按该目标生成 $a_1$，执行得到真实奖励 $r_1$ 后按 $\hat{R}_{t+1}=\hat{R}_t-r_t$ 递减剩余目标，再生成下一步动作。例如 $\hat{R}_1=100$，第一步 $r_1=10$，则 $\hat{R}_2=100-10=90$，下一步按剩余 $90$ 继续生成。这样，Decision Transformer 绕开最大值问题的方式不是估计一个更安全的最大值，而是根本不估计价值、不做最大化，把选好动作转化为在给定高回报条件下模仿历史上能拿到高回报的动作序列。</p>
+<p>四、异同与适用场景</p>
+<p>相同点：两者都不需要显式学习环境模型，也不做在线探索，只用离线数据 $\mathcal{D}$ 训练；都避免对未见动作的 $Q(s,a)$ 取最大值，从而避免外推高估。不同点：IQL 仍保留动态规划结构，保留 $Q(s,a)$ 与 $V(s)$，通过贝尔曼备份实现价值传播与轨迹拼接，即可以把不同轨迹中好的片段组合成更好的策略；Decision Transformer 完全抛弃贝尔曼备份与价值函数，依赖大规模数据与 Transformer 的泛化能力，擅长建模长程依赖与数据中的多模态行为，但拼接能力与对目标回报外推的稳健性相对较弱。适用性上，需要准确价值估计、策略改进和数据拼接，或数据量有限、行为多为次优轨迹时，IQL 通常更合适；长程依赖明显、数据量大且多模态、希望用统一序列模型处理轨迹时，Decision Transformer 更有优势。反之，若给 Decision Transformer 设定数据集中从未达到的过高 $\hat{R}_1$，或给 IQL 设定过大的 $\tau$ 或 $\beta$，都会放大外推风险，需要谨慎调参。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 设某一状态 $s$ 在离线数据集 $\mathcal{D}$ 中出现 $4$ 次，对应的 $Q(s,a)$ 值分别为 $6$、$8$、$11$、$13$，当前价值 $V(s)=10$，取 $\tau=0.9$，$\beta=0.5$，$\gamma=0.9$。另有一条转移 $ (s,a,r,s') $，其中 $r=2$，$V(s')=10$，当前 $Q(s,a)=8$，且 $s'$ 不是终止状态。另有一条 Decision Transformer 推理轨迹，设初始目标回报 $\hat{R}_1=60$，前两步实际奖励分别为 $r_1=8$ 和 $r_2=7$，且某一步预测动作 $\hat{a}_t=0.6$，真实动作 $a_t=1.0$。请完成以下计算。第一，计算每个样本的残差 $u=Q(s,a)-V(s)$、期望回归权重 $|\tau-\mathbb{1}(u&lt;0)|$ 与单样本损失，并求平均损失 $L_V(\psi)$，说明当 $\tau=0.9$ 时正残差权重与负残差权重之比。第二，用 $V(s')$ 计算单步贝尔曼目标 $r+\gamma V(s')$ 与 $Q$ 损失 $ (r+\gamma V(s')-Q(s,a))^2 $，并说明 $Q(s,a)$ 应向哪个方向更新。第三，由 $V(s)=10$ 计算 $4$ 个动作的优势 $A(s,a)=Q(s,a)-V(s)$ 与优势加权回归权重 $\exp(\beta A(s,a))$，并求最好动作与最差动作的权重之比与归一化权重。第四，计算 Decision Transformer 推理中的 $\hat{R}_2$ 与 $\hat{R}_3$，并计算该步动作预测的均方误差 $ (\hat{a}_t-a_t)^2 $，说明目标回报如何随实际奖励更新。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>第一部分，期望回归。残差分别为 $u_1=6-10=-4$，$u_2=8-10=-2$，$u_3=11-10=1$，$u_4=13-10=3$。当 $u&lt;0$ 时权重为 $|\tau-\mathbb{1}(u&lt;0)|=|0.9-1|=0.1$，当 $u&gt;0$ 时权重为 $|\tau-\mathbb{1}(u&lt;0)|=|0.9-0|=0.9$。单样本损失分别为 $0.1\times (-4)^2=0.1\times 16=1.6$，$0.1\times (-2)^2=0.1\times 4=0.4$，$0.9\times 1^2=0.9$，$0.9\times 3^2=0.9\times 9=8.1$。平均损失为 $L_V(\psi)=\frac{1.6+0.4+0.9+8.1}{4}=\frac{11.0}{4}=2.75$。正残差权重与负残差权重之比为 $0.9/0.1=9$，即正残差权重是负残差权重的 $9$ 倍，因此 $V(s)$ 被向上拉动的程度远大于被向下拉动的程度，会逼近数据集中较大 $Q(s,a)$ 所在的上分位点，而不是 $4$ 个 $Q(s,a)$ 的均值 $9.5$，事实上均值为 $\frac{6+8+11+13}{4}=\frac{38}{4}=9.5$，而当前 $V(s)=10$ 已高于均值。第二部分，单步贝尔曼备份。单步目标为 $r+\gamma V(s')=2+0.9\times 10=2+9=11$，误差为 $11-8=3$，损失为 $ (11-8)^2=3^2=9 $，即 $L_Q(\theta)=(r+\gamma V(s')-Q(s,a))^2=9$，因为目标 $11$ 大于当前 $Q(s,a)=8$，所以 $Q(s,a)$ 应向上更新，向 $11$ 靠拢，且目标只用 $V(s')$，不对下一动作取最大值，从而避免查询未见动作。第三部分，优势加权回归。优势分别为 $A_1=6-10=-4$，$A_2=8-10=-2$，$A_3=11-10=1$，$A_4=13-10=3$。权重分别为 $\exp(\beta A_1)=\exp(0.5\times (-4))=\exp(-2)\approx 0.1353$，$\exp(\beta A_2)=\exp(0.5\times (-2))=\exp(-1)\approx 0.3679$，$\exp(\beta A_3)=\exp(0.5\times 1)=\exp(0.5)\approx 1.6487$，$\exp(\beta A_4)=\exp(0.5\times 3)=\exp(1.5)\approx 4.4817$。最好动作与最差动作的权重之比为 $\frac{4.4817}{0.1353}\approx 33.12$，即最好动作的模仿权重约为最差动作的 $33.12$ 倍。权重之和为 $0.1353+0.3679+1.6487+4.4817=6.6336$，归一化权重分别为 $\frac{0.1353}{6.6336}\approx 0.0204$，$\frac{0.3679}{6.6336}\approx 0.0555$，$\frac{1.6487}{6.6336}\approx 0.2485$，$\frac{4.4817}{6.6336}\approx 0.6756$，四者之和约为 $1.0$，最好动作占 $0.6756$，最差动作仅占 $0.0204$，策略提取时几乎只模仿数据集内的好动作。第四部分，Decision Transformer。目标回报更新为 $\hat{R}_2=\hat{R}_1-r_1=60-8=52$，$\hat{R}_3=\hat{R}_2-r_2=52-7=45$，即每步按 $\hat{R}_{t+1}=\hat{R}_t-r_t$ 递减。动作预测的均方误差为 $ (\hat{a}_t-a_t)^2=(0.6-1.0)^2=(-0.4)^2=0.16 $。综合结论，最终数值为平均期望回归损失 $L_V(\psi)=2.75$，单步贝尔曼目标为 $11$，$Q$ 损失为 $9$，最好动作与最差动作的权重之比约为 $33.12$，$\hat{R}_2=52$，$\hat{R}_3=45$，动作均方误差为 $0.16$。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 基于本课给出的 IQL 代码，做一次关于期望回归分位点 $\tau$ 的消融实验，并加入贪心评估。原代码在训练循环内用下面一行学习 $V(s)$：</p>
+<p class="qa-q"><code>lossV = (torch.abs(0.9 - (diff &lt; 0).float()) * diff ** 2).mean()</code></p>
+<p class="qa-q">其中 <code>diff</code> 为 $u=Q(s,a)-V(s)$，$0.9$ 就是 $\tau=0.9$。请完成以下改造：</p>
+<p class="qa-q">1. 在 <code>N, A, GOAL, K = 5, 4, 24, 5</code> 所在行附近定义一个可调的 $\tau$，并把上面 <code>lossV</code> 一行中的 $0.9$ 改为该变量，使 $\tau$ 只需改一处就能生效。
+2. 分别取 $\tau=0.5$、$\tau=0.9$ 和 $\tau=0.99$，每次都从头完整重新运行整个脚本，不要在一次训练中途改 $\tau$，也不要同时改动 $\beta$、学习率、训练轮数、批量大小等其他超参数，其中 $\beta$ 保持为 $\beta=2.0$，折扣因子保持为 $\gamma=0.99$。
+3. 在 $400$ 轮 IQL 训练循环结束后加入评估代码：先输出 $V(0)$，其中 $s=0$ 为起始状态；再从 $s=0$ 出发，用 $a=\arg\max_a \pi(a\mid s)$ 贪心执行策略 $\pi$，最多执行 $30$ 步，记录到达目标状态 $s=24$ 所需的步数、累计奖励和是否到达目标。
+4. 比较三组实验的 $V(0)$、步数与累计奖励，并结合 $L_V(\psi)$ 中正残差与负残差的权重解释 $\tau$ 是如何改变 $V(s)$，进而影响 $Q(s,a)$ 与策略 $\pi$ 的。</p>
+<p class="qa-q">说明：只需要说明改哪几行、改成什么，并给出你预期的现象与原因，不需要提交完整运行日志。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>**1. 改哪几行、改成什么**</p>
+<p>（1）在开头常量行 <code>N, A, GOAL, K = 5, 4, 24, 5</code> 之后加一行：</p>
+<pre class="code"><code>TAU = 0.9</code></pre>
+<p>分别做对比时，把这一行改为 <code>TAU = 0.5</code> 或 <code>TAU = 0.99</code> 即可。</p>
+<p>（2）把训练循环内原来的一行</p>
+<pre class="code"><code>lossV = (torch.abs(0.9 - (diff &lt; 0).float()) * diff ** 2).mean()</code></pre>
+<p>改为</p>
+<pre class="code"><code>lossV = (torch.abs(TAU - (diff &lt; 0).float()) * diff ** 2).mean()</code></pre>
+<p>其余代码不动，$\beta$ 仍为 $\beta=2.0$，$\gamma$ 仍为 $\gamma=0.99$，学习率、批量大小与 $400$ 轮训练都不改。</p>
+<p>**2. 在训练循环后加入评估代码**</p>
+<p>在 <code>for it in range(400):</code> 循环结束后，另起一行加入：</p>
+<pre class="code"><code>with torch.no_grad():
+    s0 = F.one_hot(torch.tensor(0), 25).float().unsqueeze(0)
+    print('V(0) =', V(s0).item())
+    s = 0
+    total = 0.0
+    steps = 0
+    for _ in range(30):
+        a = int(torch.argmax(pi(F.one_hot(torch.tensor(s), 25).float().unsqueeze(0)), dim=1))
+        s, rew = step(s, a)
+        total += rew
+        steps += 1
+        if s == GOAL:
+            break
+    print('steps =', steps, 'return =', total, 'reached =', s == GOAL)</code></pre>
+<p>**3. 预期现象**</p>
+<p>| $\tau$ | 正残差权重 | 负残差权重 | 权重比 | $V(0)$ 的预期 | 贪心结果的预期 |
+|---|---|---|---|---|---|
+| $\tau=0.5$ | $0.5$ | $0.5$ | $1$ | 约 $0.4$，三组中最小 | 约 $10\sim15$ 步，累计奖励约 $0.85\sim0.90$，常绕路 |
+| $\tau=0.9$ | $0.9$ | $0.1$ | $9$ | 约 $0.7\sim0.9$ | 约 $8$ 步，累计奖励为 $1-0.01\times7=0.93$，到达目标 |
+| $\tau=0.99$ | $0.99$ | $0.01$ | $99$ | 约 $0.85\sim0.95$，三组中最大 | 约 $8$ 步，累计奖励为 $1-0.01\times7=0.93$，到达目标 |</p>
+<p>注：$8$ 步是最优步数，因为从 $s=0$ 到 $s=24$ 需要向右 $4$ 步、向下 $4$ 步，前 $7$ 步每步奖励为 $-0.01$，最后一步奖励为 $1$。</p>
+<p>**4. 原因解释**</p>
+<p>当 $\tau=0.5$ 时，$|\tau-\mathbb{1}(u&lt;0)|$ 对正残差与负残差都等于 $0.5$，$L_V(\psi)$ 退化为对 $Q(s,a)$ 的均值回归，$V(s)$ 接近数据集中动作的平均 $Q(s,a)$，而不是较好动作的 $Q(s,a)$。于是单步目标 $r+\gamma V(s')$ 被拉低，$Q(s,a)$ 低估最优价值，优势 $A(s,a)=Q(s,a)-V(s)$ 虽然仍能通过 $\exp(\beta A(s,a))$ 加权模仿好动作，但整体改进幅度有限，策略 $\pi$ 更容易学到行为策略的绕路动作，步数偏多。</p>
+<p>当 $\tau=0.9$ 时，正残差权重为 $0.9$，负残差权重为 $0.1$，$V(s)$ 被向上拉到数据集中较大 $Q(s,a)$ 所在的分位点附近，从而在不查询未见动作的前提下逼近 $V^*(s)$。此时 $Q(s,a)$ 的目标更高、更接近最优，优势加权回归能更清晰地区分好动作与差动作，贪心策略通常走最优的 $8$ 步路径。</p>
+<p>当 $\tau=0.99$ 时，正残差权重为 $0.99$，负残差权重为 $0.01$，$V(s)$ 更接近数据集中最大的 $Q(s,a)$，所以 $V(0)$ 最大，贪心步数仍为 $8$ 步左右。但收益会饱和：在这个确定性小网格中，$\tau=0.9$ 已经足以找到最优路径，$\tau=0.99$ 不一定明显更好；同时 $L_V(\psi)$ 对正残差的惩罚极大，$V(s)$ 更容易被少数偏高的 $Q(s,a)$ 样本拉动，在有噪声或函数近似误差较大的任务中可能更不稳定。</p>
+<p>**5. 注意**</p>
+<p>每次只改 $\tau$，改完从头完整运行整个脚本，随机种子已固定为 $0$，数据集相同，三组才可比。不同实现细节下 $V(0)$ 的具体数值可能略有出入，但 $\tau=0.5$ 时 $V(0)$ 最小、$\tau=0.99$ 时 $V(0)$ 最大，以及 $\tau=0.5$ 时步数偏多的趋势应当成立。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Kostrikov et al. 2021, Offline Reinforcement Learning with Implicit Q-Learning, arXiv:2110.06169</li>
+<li>Chen et al. 2021, Decision Transformer: Reinforcement Learning via Sequence Modeling, arXiv:2106.01345</li>
+<li>Kumar et al. 2020, Conservative Q-Learning for Offline Reinforcement Learning, arXiv:2006.04779</li>
+<li>Levine et al. 2020, Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems, arXiv:2005.01643</li>
+<li>Sutton &amp; Barto 2018, Reinforcement Learning: An Introduction, 第6章</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-24.html">← 上一课：离线 RL：CQL</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 26 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=97754f1"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
