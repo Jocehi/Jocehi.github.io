@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 26 课 · 模仿学习：行为克隆与 DAgger · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 26 课 · 模仿学习：行为克隆与 DAgger</h1>
+<p class="meta">第 26 课 · 模仿学习：行为克隆与 DAgger · RL 算法每日精讲 · 2026 年 12 月 10 日 · 模仿与逆 RL · 进阶 · 约 30 分钟</p>
+<p class="meta">前置知识：监督学习、MDP</p>
+<div class="thesis">照抄专家示范，跑偏时请专家现场纠正。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 模仿学习：行为克隆与 DAgger · 30 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>在许多任务中，设计奖励函数非常困难或代价高昂，但人类专家或已有优秀策略的示范却相对容易获得，例如自动驾驶中的人类驾驶轨迹、机器人操作中的遥操作示范、游戏高手的对局记录等。模仿学习要解决的正是：不依赖显式奖励函数，仅从专家示范中学习一个与专家行为尽可能一致的策略。形式上，考虑一个马尔可夫决策过程，状态为 $s \in \mathcal{S}$，动作为 $a \in \mathcal{A}$，转移为 $P(s' \mid s, a)$，回合长度为 $T$，专家策略记为 $\pi_E$。输入是专家轨迹集合 $\mathcal{D} = \{\tau^{(i)}\}_{i=1}^{N}$，其中每条轨迹为 $\tau = (s_0, a_0, s_1, a_1, \dots, s_T)$，动作 $a_t$ 由专家在状态 $s_t$ 下给出；在 DAgger 的设定中，还假设学习过程中可以与环境交互并随时向专家查询新状态下的正确动作。输出是学习到的策略 $\pi_\theta$ 或 $\hat{\pi}$，它在新状态下输出与专家相似的动作。评价通常不是奖励，而是任务成功率、与专家轨迹的偏离程度，或在环境中实际展开后的表现。适用场景包括奖励难定义、试错成本高、已有大量高质量示范的任务；不适用于专家本身次优、示范覆盖不足或需要超越专家的场景。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>行为克隆把模仿变成监督学习：把专家轨迹拆成状态动作对 $\{(s, a)\}$，用分类或回归损失训练 $\pi_\theta$，使它在专家到访的状态上尽量复现专家动作。</li>
+<li>行为克隆的核心缺陷是分布偏移与误差累积：训练时只见专家状态，部署时一旦犯小错就会进入未见过的新状态，错误不断放大，理论上累积误差可达 $O(T^2)$ 量级。</li>
+<li>DAgger 通过迭代聚合数据纠正分布偏移：先用当前策略 $\pi_i$ 在环境中展开收集新状态，再请专家标注这些状态下的正确动作，把新数据并入 $\mathcal{D}$ 后重新训练。</li>
+<li>DAgger 常以混合策略保证早期安全与数据质量：以概率 $\beta_i$ 执行专家策略 $\pi_E$、以概率 $1 - \beta_i$ 执行当前策略，并随迭代 $i$ 增大逐渐减小 $\beta_i$，让学习者逐步承担更多控制权。</li>
+<li>模仿学习没有奖励信号的优化目标，因此简单稳定、不需要试错探索，但上限就是专家水平，无法超越专家，且对示范质量、覆盖度和多模态动作分布非常敏感。</li>
+<li>从理论上看，DAgger 把模仿学习归约为无悔在线学习：每轮都在学习者实际访问的状态分布上训练，累积误差可从行为克隆的 $O(T^2)$ 降至 $O(T)$ 量级。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第 23 课的 Dyna-Q 与 MuZero 相比，行为克隆与 DAgger 不需要学习环境模型、奖励函数或做规划，训练只是监督学习，因而简单、稳定且样本效率高，但代价是完全受限于专家，无法通过探索发现更优策略，也无法处理奖励明确但示范稀缺的任务。与第 24 课的 CQL、第 25 课的 IQL 与 Decision Transformer 等离线强化学习方法相比，模仿学习不需要带奖励的 $\{(s, a, r, s')\}$ 数据，也不需要价值自举或保守约束，避免了外推误差，但它不能从次优数据中提炼更优策略，也不能像 Decision Transformer 那样用目标回报条件化来调节行为水平。DAgger 相比纯行为克隆解决了分布偏移导致的误差累积问题，代价是需要在线交互环境并能随时查询专家，失去了纯离线学习的便利性，专家标注成本也更高。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>读取专家示范</b>读取专家轨迹集合 $\mathcal{D}_0$，将其拆成状态动作对 $\{(s_i, a_i)\}$，作为行为克隆的监督训练数据。</li>
+<li><span class="chip kind-update">更新</span><b>行为克隆训练</b>在 $\mathcal{D}_0$ 上最小化监督损失 $\mathcal{L}_{\mathrm{BC}}(\theta)$，用梯度下降更新 $\theta$，得到初始策略 $\pi_1$ 并令 $\mathcal{D} = \mathcal{D}_0$。</li>
+<li><span class="chip kind-decide">决策</span><b>选择混合动作</b>在第 $i$ 轮的每个状态 $s$ 下，以概率 $\beta_i$ 选择专家策略 $\pi_E$，以概率 $1 - \beta_i$ 选择当前策略 $\pi_i$，决定本步由谁输出动作。</li>
+<li><span class="chip kind-act">行动</span><b>混合策略展开</b>执行选定的动作，与环境交互并转移到下一状态 $s'$，持续展开并记录学习者实际访问的状态集合 $\mathcal{S}_i$。</li>
+<li><span class="chip kind-feedback">反馈</span><b>专家标注状态</b>请专家为 $\mathcal{S}_i$ 中的每个状态 $s$ 标注正确动作 $a = \pi_E(s)$，得到新数据集 $\mathcal{D}_i = \{(s, \pi_E(s)) \mid s \in \mathcal{S}_i\}$。</li>
+<li><span class="chip kind-update">更新</span><b>聚合数据训练</b>聚合数据 $\mathcal{D} = \mathcal{D} \cup \mathcal{D}_i$，并在聚合后的 $\mathcal{D}$ 上重新训练，得到下一轮策略 $\pi_{i+1}$。</li>
+<li><span class="chip kind-loop">循环</span><b>循环或输出策略</b>若 $i &lt; K$，令 $i$ 增大并减小 $\beta_i$ 后返回选择混合动作继续下一轮；否则终止并输出最终策略 $\pi_{K+1}$。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>行为克隆监督损失</h4>
+<div>$$\mathcal{L}_{\mathrm{BC}}(\theta) = \frac{1}{N} \sum_{i=1}^{N} \ell\big(\pi_\theta(s_i), a_i\big)$$</div>
+<p>这是把模仿变成监督学习的核心目标：对每个专家样本 $(s_i, a_i)$，比较策略输出 $\pi_\theta(s_i)$ 与专家动作 $a_i$ 的差异并取平均。离散动作时 $\ell$ 常取负对数似然，连续动作时常取均方误差；最小化该损失就是让 $\pi_\theta$ 在专家到访的状态上尽量复现专家行为。</p>
+<ul>
+<li>$\mathcal{L}_{\mathrm{BC}}(\theta)$：行为克隆的监督损失，是待最小化的训练目标</li>
+<li>$\theta$：策略 $\pi_\theta$ 的可训练参数</li>
+<li>$N$：专家状态动作对的总数</li>
+<li>$(s_i, a_i)$：第 $i$ 个专家样本，$s_i$ 为状态，$a_i$ 为专家动作</li>
+<li>$\pi_\theta(s_i)$：策略在状态 $s_i$ 下预测的动作</li>
+<li>$\ell$：逐样本的监督损失，如分类的负对数似然或回归的均方误差</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>行为克隆误差累积上界</h4>
+<div>$$J(\hat{\pi}) - J(\pi_E) \le O(T^2 \epsilon)$$</div>
+<p>该式刻画了分布偏移的代价：$\epsilon$ 只是在专家状态分布下测得的单步误差，但一次偏离会把智能体带入未见过的新状态，使后续误差放大。把每步可能造成的剩余代价累加后，总代价差距不再是 $T \epsilon$，而是随 $T$ 二次增长的 $T^2 \epsilon$ 量级。</p>
+<ul>
+<li>$J(\hat{\pi})$：学习策略 $\hat{\pi}$ 的回合总代价，越小越好</li>
+<li>$J(\pi_E)$：专家策略 $\pi_E$ 的回合总代价，作为参照基准</li>
+<li>$T$：回合长度，即每条轨迹包含的步数</li>
+<li>$\epsilon$：在专家状态分布下策略的单步犯错概率</li>
+<li>$O(T^2 \epsilon)$：量级记号，表示上界随 $T^2 \epsilon$ 增长</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>DAgger 混合展开策略</h4>
+<div>$$\pi_i^{\mathrm{mix}}(a \mid s) = \beta_i \pi_E(a \mid s) + (1 - \beta_i) \pi_i(a \mid s)$$</div>
+<p>DAgger 展开时不只用当前策略，而是以概率 $\beta_i$ 让专家兜底、以概率 $1 - \beta_i$ 让学习者自己控制，从而在安全与收集真实访问状态之间折中。随迭代 $i$ 增大逐步减小 $\beta_i$，学习者承担的控制权越来越大，收集到的状态也越来越接近其真实部署分布。</p>
+<ul>
+<li>$\pi_i^{\mathrm{mix}}$：第 $i$ 轮实际用于展开的混合策略</li>
+<li>$\beta_i$：第 $i$ 轮执行专家策略的概率，随 $i$ 增大而减小</li>
+<li>$\pi_E$：专家策略，用于标注正确动作并在早期兜底</li>
+<li>$\pi_i$：第 $i$ 轮学到的当前策略</li>
+<li>$a \mid s$：在状态 $s$ 下采取动作 $a$ 的条件概率</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>DAgger 聚合再训练目标</h4>
+<div>$$\pi_{i+1} = \arg\min_{\pi \in \Pi} \frac{1}{|\mathcal{D}|} \sum_{(s, a) \in \mathcal{D}} \ell(\pi(s), a)$$</div>
+<p>这是 DAgger 每轮的更新规则：先把新标注的数据并入旧数据，得到聚合数据集 $\mathcal{D} = \mathcal{D} \cup \mathcal{D}_i$，再在 $\mathcal{D}$ 上重新做监督训练。关键在于 $\mathcal{D}$ 不再只是专家轨迹，而是包含了学习者自己访问过的状态，从而直接纠正分布偏移。</p>
+<ul>
+<li>$\pi_{i+1}$：聚合数据上重新训练得到的新策略</li>
+<li>$\Pi$：候选策略集合，$\pi$ 在其中搜索最优解</li>
+<li>$\mathcal{D}$：聚合后的全部训练数据，包含专家轨迹和历轮新标注数据</li>
+<li>$(s, a)$：聚合数据集中的一个状态动作对，其中 $s$ 为访问状态，$a$ 为专家标注的正确动作</li>
+<li>$\ell$：逐样本监督损失，与行为克隆损失中的 $\ell$ 相同</li>
+<li>$|\mathcal{D}|$：聚合数据集 $\mathcal{D}$ 的样本总数，用于求平均损失</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步：把专家轨迹拆成独立的监督样本，每对样本记为 $(s_i, a_i)$，要求策略在 $s_i$ 处输出 $a_i$，这就是行为克隆把模仿归约为监督学习的起点。</p>
+</li>
+<li>
+<p>第二步：对离散动作取负对数似然，对连续动作取均方误差，统一写成逐样本损失 $\ell$ 的平均，训练就是让该平均损失最小。</p>
+<div>$$\mathcal{L}_{\mathrm{BC}}(\theta) = \frac{1}{N} \sum_{i=1}^{N} \ell(\pi_\theta(s_i), a_i)$$</div>
+</li>
+<li>
+<p>第三步：定义单步模仿误差 $\epsilon$ 为在专家状态分布 $d_{\pi_E}$ 下策略犯错的概率，它只衡量在专家到过的地方学得有多像。</p>
+</li>
+<li>
+<p>第四步：部署时一旦在某步犯错，智能体就离开专家分布，进入训练中没见过的状态，后续犯错概率不再是 $\epsilon$，而可能显著变大。</p>
+</li>
+<li>
+<p>第五步：用并界估计，到第 $t$ 步之前至少犯一次错的概率不超过 $t \epsilon$，因为 $t$ 步中每步都有犯错机会。</p>
+</li>
+<li>
+<p>第六步：一次错误的影响可能持续到回合结束，若每步代价至多为 $1$，第 $t$ 步的错误最多带来 $T - t + 1$ 步的额外代价，把各步累加就得到二次量级。</p>
+</li>
+<li>
+<p>第七步：把 $t = 1$ 到 $t = T$ 的上界相加，$\sum_{t=1}^{T} t \epsilon$ 的量级是 $T^2 \epsilon$，即行为克隆的累积误差上界。</p>
+<div>$$J(\hat{\pi}) - J(\pi_E) \le O(T^2 \epsilon)$$</div>
+</li>
+<li>
+<p>第八步：DAgger 改变训练分布，让 $\pi_i$ 自己展开去访问状态，再由 $\pi_E$ 标注这些状态，这样训练分布就包含学习者实际会犯错后到达的状态。</p>
+</li>
+<li>
+<p>第九步：在学习者分布上定义的单步误差记为 $\epsilon_N$，由于错误发生时所在状态已被标注和训练，误差不再通过分布偏移逐级放大。</p>
+</li>
+<li>
+<p>第十步：每步最多贡献 $\epsilon_N$ 的额外代价，$T$ 步直接相加得到 $T \epsilon_N$，即 $O(T)$ 量级，这就是 DAgger 把二次累积降为一次累积的来源。</p>
+<div>$$J(\hat{\pi}) - J(\pi_E) \le O(T \epsilon_N)$$</div>
+</li>
+<li>
+<p>第十一步：小数值例子：取回合长度 $T = 10$、单步误差 $\epsilon = 0.01$，行为克隆的量级估计为 $T^2 \epsilon = 1$，而 $T \epsilon = 0.1$，两者相差 $10$ 倍，恰好是 $T$ 倍的放大因子。</p>
+</li>
+<li>
+<p>第十二步：若把 $T$ 延长到 $T = 20$ 且 $\epsilon = 0.01$ 不变，行为克隆估计变为 $4$，而 DAgger 量级仍为 $0.2$，差距随 $T$ 增大而拉大；这说明长回合任务中分布偏移的代价尤其大，迭代聚合数据的价值也更大。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>行为克隆（BC）</h4>
+<div class="step"><span class="stepnum">·</span> 输入：专家数据集 $\mathcal{D} = \{(s_i, a_i)\}_{i=1}^{N}$，策略 $\pi_\theta$，损失函数 $\mathcal{L}$</div>
+<div class="step"><span class="stepnum">·</span> 1. 初始化策略参数 $\theta$</div>
+<div class="step"><span class="stepnum">·</span> 2. 对 $\mathcal{D}$ 中的每个状态 $s_i$，用 $\pi_\theta$ 预测动作 $\hat{a}_i = \pi_\theta(s_i)$</div>
+<div class="step"><span class="stepnum">·</span> 3. 最小化损失 $\mathcal{L}(\theta) = \frac{1}{N} \sum_{i=1}^{N} \ell(\hat{a}_i, a_i)$，用梯度下降更新 $\theta$</div>
+<div class="step"><span class="stepnum">·</span> 4. 重复步骤 2 至步骤 3 直至收敛</div>
+<div class="step"><span class="stepnum">·</span> 5. 输出最终策略 $\pi_\theta$</div>
+</div>
+<div class="pseudo">
+<h4>DAgger</h4>
+<div class="step"><span class="stepnum">·</span> 输入：专家策略 $\pi_E$，初始数据集 $\mathcal{D}_0$，迭代次数 $K$，混合系数 $\beta_i$</div>
+<div class="step"><span class="stepnum">·</span> 1. 用行为克隆在 $\mathcal{D}_0$ 上训练初始策略 $\pi_1$，令 $\mathcal{D} = \mathcal{D}_0$</div>
+<div class="step"><span class="stepnum">·</span> 2. 对 $i = 1, \dots, K$，重复步骤 3 至步骤 6</div>
+<div class="step"><span class="stepnum">·</span> 3. 以混合策略 $\pi_i^{\mathrm{mix}}$ 在环境中展开，其中以概率 $\beta_i$ 执行 $\pi_E$，以概率 $1 - \beta_i$ 执行 $\pi_i$，收集访问的状态集合 $\mathcal{S}_i$</div>
+<div class="step"><span class="stepnum">·</span> 4. 请专家为 $\mathcal{S}_i$ 中的每个状态 $s$ 标注正确动作 $a = \pi_E(s)$，得到新数据集 $\mathcal{D}_i = \{(s, \pi_E(s)) \mid s \in \mathcal{S}_i\}$</div>
+<div class="step"><span class="stepnum">·</span> 5. 聚合数据：$\mathcal{D} = \mathcal{D} \cup \mathcal{D}_i$</div>
+<div class="step"><span class="stepnum">·</span> 6. 在聚合数据集 $\mathcal{D}$ 上重新训练得到新策略 $\pi_{i+1}$</div>
+<div class="step"><span class="stepnum">·</span> 7. 输出最终策略 $\pi_{K+1}$</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+np.random.<span class="tok-fn">seed</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定种子,保证结果可复现</span>
+N, A = <span class="tok-num">5</span>, <span class="tok-num">4</span>  <span class="tok-com"># 5x5网格,4个动作:0上 1下 2左 3右</span>
+GOAL = <span class="tok-num">24</span>  <span class="tok-com"># 右下角终点</span>
+DIRS = [(-<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">0</span>, -<span class="tok-num">1</span>), (<span class="tok-num">0</span>, <span class="tok-num">1</span>)]  <span class="tok-com"># 动作对应的行列位移</span>
+<span class="tok-kw">def</span> <span class="tok-fn">expert_action</span>(s):  <span class="tok-com"># 专家:先向下走到最底行,再向右走到终点</span>
+    r, c = <span class="tok-fn">divmod</span>(s, N)
+    <span class="tok-kw">return</span> <span class="tok-num">1</span> <span class="tok-kw">if</span> r &lt; N - <span class="tok-num">1</span> <span class="tok-kw">else</span> (<span class="tok-num">3</span> <span class="tok-kw">if</span> c &lt; N - <span class="tok-num">1</span> <span class="tok-kw">else</span> <span class="tok-num">0</span>)
+<span class="tok-kw">def</span> <span class="tok-fn">step</span>(s, a):  <span class="tok-com"># 撞墙原地不动;到终点奖励10,否则-1</span>
+    r, c = <span class="tok-fn">divmod</span>(s, N)
+    dr, dc = DIRS[a]
+    nr, nc = <span class="tok-bi">min</span>(<span class="tok-bi">max</span>(r + dr, <span class="tok-num">0</span>), N - <span class="tok-num">1</span>), <span class="tok-bi">min</span>(<span class="tok-bi">max</span>(c + dc, <span class="tok-num">0</span>), N - <span class="tok-num">1</span>)
+    ns = nr * N + nc
+    <span class="tok-kw">return</span> ns, (<span class="tok-num">10</span> <span class="tok-kw">if</span> ns == GOAL <span class="tok-kw">else</span> -<span class="tok-num">1</span>), ns == GOAL
+<span class="tok-kw">def</span> <span class="tok-fn">collect_expert</span>(n_ep=<span class="tok-num">20</span>):  <span class="tok-com"># 只从起点收集专家轨迹,状态分布很窄</span>
+    data = []
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(n_ep):
+        s = <span class="tok-num">0</span>
+        <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">20</span>):
+            a = <span class="tok-fn">expert_action</span>(s); data.<span class="tok-fn">append</span>((s, a))
+            s, _, done = <span class="tok-fn">step</span>(s, a)
+            <span class="tok-kw">if</span> done: <span class="tok-kw">break</span>
+    <span class="tok-kw">return</span> data
+<span class="tok-kw">def</span> <span class="tok-fn">train_bc</span>(data, epochs=<span class="tok-num">500</span>, lr=<span class="tok-num">1.0</span>):  <span class="tok-com"># BC:one-hot状态+交叉熵训练线性softmax策略</span>
+    W = np.<span class="tok-fn">zeros</span>((N * N, A))
+    S = np.<span class="tok-fn">array</span>([s <span class="tok-kw">for</span> s, _ <span class="tok-kw">in</span> data]); Y = np.<span class="tok-fn">array</span>([a <span class="tok-kw">for</span> _, a <span class="tok-kw">in</span> data])
+    X = np.<span class="tok-fn">eye</span>(N * N)[S]  <span class="tok-com"># 状态one-hot编码</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(epochs):
+        logits = X @ W; logits -= logits.<span class="tok-bi">max</span>(<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)  <span class="tok-com"># 减最大值防溢出</span>
+        p = np.<span class="tok-fn">exp</span>(logits); p /= p.<span class="tok-bi">sum</span>(<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)  <span class="tok-com"># softmax</span>
+        grad = p.<span class="tok-fn">copy</span>(); grad[np.<span class="tok-fn">arange</span>(<span class="tok-bi">len</span>(Y)), Y] -= <span class="tok-num">1</span>; grad /= <span class="tok-bi">len</span>(Y)
+        W -= lr * X.T @ grad  <span class="tok-com"># 梯度下降;未见状态的行恒为0,argmax默认选动作0</span>
+    <span class="tok-kw">return</span> W
+<span class="tok-kw">def</span> <span class="tok-fn">greedy_action</span>(W, s):
+    <span class="tok-kw">return</span> <span class="tok-bi">int</span>(np.<span class="tok-fn">argmax</span>(W[s]))  <span class="tok-com"># 未见状态logits全0,默认选上,会在顶行原地打转</span>
+<span class="tok-kw">def</span> <span class="tok-fn">evaluate</span>(W):  <span class="tok-com"># 从每个非终点出发,20步内到达终点即成功</span>
+    ok = <span class="tok-num">0</span>
+    <span class="tok-kw">for</span> s0 <span class="tok-kw">in</span> <span class="tok-bi">range</span>(N * N):
+        <span class="tok-kw">if</span> s0 == GOAL: <span class="tok-kw">continue</span>
+        s = s0
+        <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">20</span>):
+            s, _, done = <span class="tok-fn">step</span>(s, <span class="tok-fn">greedy_action</span>(W, s))
+            <span class="tok-kw">if</span> done: ok += <span class="tok-num">1</span>; <span class="tok-kw">break</span>
+    <span class="tok-kw">return</span> ok / (N * N - <span class="tok-num">1</span>)
+<span class="tok-kw">def</span> <span class="tok-fn">dagger_rollout</span>(W, beta):  <span class="tok-com"># 以beta用专家、1-beta用学习者展开,另加10%随机动作模拟犯错</span>
+    states = []
+    <span class="tok-kw">for</span> s0 <span class="tok-kw">in</span> <span class="tok-bi">range</span>(N * N):  <span class="tok-com"># 轮流从每个状态出发,确保覆盖可能走偏的状态(演示用)</span>
+        <span class="tok-kw">if</span> s0 == GOAL: <span class="tok-kw">continue</span>
+        s = s0
+        <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">20</span>):
+            <span class="tok-kw">if</span> s == GOAL: <span class="tok-kw">break</span>
+            states.<span class="tok-fn">append</span>(s)
+            u = np.random.<span class="tok-fn">rand</span>()
+            a = <span class="tok-fn">expert_action</span>(s) <span class="tok-kw">if</span> u &lt; beta <span class="tok-kw">else</span> (np.random.<span class="tok-fn">randint</span>(A) <span class="tok-kw">if</span> u &lt; beta + <span class="tok-num">0.1</span> <span class="tok-kw">else</span> <span class="tok-fn">greedy_action</span>(W, s))
+            s, _, _ = <span class="tok-fn">step</span>(s, a)
+    <span class="tok-kw">return</span> states
+<span class="tok-kw">if</span> __name__ == <span class="tok-str">"__main__"</span>:
+    D = <span class="tok-fn">collect_expert</span>()  <span class="tok-com"># 初始数据只有专家轨迹上的9个状态</span>
+    W = <span class="tok-fn">train_bc</span>(D)
+    <span class="tok-bi">print</span>(f<span class="tok-str">"BC: 样本 {len(D)} 条, 全状态起点成功率 {evaluate(W):.2f}"</span>)
+    <span class="tok-kw">for</span> i <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">5</span>):  <span class="tok-com"># DAgger迭代5轮</span>
+        beta = <span class="tok-num">0.8</span> ** i  <span class="tok-com"># beta递减:专家干预减少,学习者逐步接管</span>
+        new_states = <span class="tok-fn">dagger_rollout</span>(W, beta)
+        D += [(s, <span class="tok-fn">expert_action</span>(s)) <span class="tok-kw">for</span> s <span class="tok-kw">in</span> new_states]  <span class="tok-com"># 专家标注学习者到访状态并聚合</span>
+        W = <span class="tok-fn">train_bc</span>(D)  <span class="tok-com"># 聚合数据上从头重训,避免只拟合最新一批</span>
+        <span class="tok-bi">print</span>(f<span class="tok-str">"DAgger 第{i+1}轮: beta={beta:.2f}, 数据量 {len(D)}, 成功率 {evaluate(W):.2f}"</span>)
+</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>环境与专家定义：$N=5$ 与 $A=4$ 定义 $5 \times 5$ 网格与上、下、左、右 $4$ 个动作，终点为 $GOAL=24$；专家策略先向下走到最底行再向右走到终点，环境步进函数在撞墙时原地不动、到达终点奖励为 $10$、其余每步奖励为 $-1$。这提供了一个确定性的专家策略 $\pi_E$，后续任何状态 $s$ 都能被它标注正确的动作 $a$。</li>
+<li>收集专家数据：只从起点 $s=0$ 出发收集 $20$ 条专家轨迹，每条最多 $20$ 步，得到状态动作对 $\{(s, a)\}$ 组成的数据集 $D$。由于起点固定，初始数据只覆盖专家路径上的 $9$ 个状态，这正是行为克隆分布很窄、后续容易在未见状态上出错的根源。</li>
+<li>行为克隆训练：把状态 $s$ 转为独热向量 $X$，用线性权重 $W$ 得到 logits，再经 softmax 得到动作分布，并用交叉熵损失做梯度下降训练策略 $\pi_\theta$。代码减去每行最大值防溢出，并用 $lr=1.0$ 训练 $500$ 轮；关键在于未见状态对应的 $W$ 的行始终为 $0$，其 logits 全为 $0$，取最大值时默认选动作 $0$。</li>
+<li>贪心执行与评估：贪心动作取 $W[s]$ 的最大值对应动作，未见状态会默认向上并在顶行原地打转；评估函数从除终点外的每个状态出发，在 $20$ 步内到达终点即算成功。行为克隆只在 $9$ 个专家状态上可靠，从其他起点出发成功率很低，直观展示了分布偏移的后果。</li>
+<li>DAgger 展开与标注：每轮先用当前策略 $\pi_i$ 在环境中展开收集新状态，再请专家标注这些状态下的正确动作；展开时以概率 $\beta_i$ 用专家、以概率 $1-\beta_i$ 用当前策略，另外还有 $0.1$ 的概率执行随机动作来模拟犯错。演示中轮流从每个非终点状态出发，以保证覆盖学习者可能走偏的状态。</li>
+<li>DAgger 主循环与聚合重训：主程序先用初始数据集 $D$ 训练行为克隆并评估，然后迭代 $5$ 轮，每轮按 $\beta=0.8^i$ 递减混合系数，把专家标注的新数据并入 $D$ 后在聚合数据上从头重新训练 $W$，而不是只拟合最新一批数据。随着 $\beta$ 减小、数据量增大，学习者在自己实际到访的状态分布上被反复纠正，成功率逐步从行为克隆的低水平提升。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>专家轨迹数量 $n_{ep}$</td><td>$n_{ep}=20$</td><td>只从起点 $s=0$ 收集时，$20$ 条轨迹只覆盖 $9$ 个状态；增大 $n_{ep}$ 能增加样本量，但不能扩大状态覆盖，仍需 DAgger 纠正分布偏移。</td></tr>
+<tr><td>行为克隆训练轮数与学习率 $epochs$ 与 $lr$</td><td>$epochs=500$，$lr=1.0$</td><td>线性 softmax 策略需要足够多轮才能拟合专家动作；$lr$ 过大容易震荡、过小则在 $500$ 轮内欠拟合，可先观察训练动作准确率是否接近 $1$ 再调 $epochs$。</td></tr>
+<tr><td>DAgger 迭代轮数</td><td>$5$ 轮</td><td>每轮都要展开、标注并重训，轮数太少则未见状态仍未被充分覆盖，轮数太多则专家标注成本上升；本例 $5$ 轮已能让成功率明显提升，实际任务可按验证成功率是否平稳来决定是否停止。</td></tr>
+<tr><td>混合系数 $\beta_i$ 及其衰减</td><td>$\beta_i=0.8^i$，$\beta_0=1.0$</td><td>以概率 $\beta_i$ 执行专家 $\pi_E$、以概率 $1-\beta_i$ 执行当前策略 $\pi_i$；$\beta_i$ 衰减太快会让早期不稳定的学习者过早接管、收集到过多低质量状态，衰减太慢则数据仍集中在专家分布附近。</td></tr>
+<tr><td>展开与评估步数上限 $T$</td><td>$T=20$</td><td>每条展开轨迹和每次评估最多走 $20$ 步，$T$ 太小会截断尚未到达终点的轨迹、误判策略好坏，$T$ 太大则在原地打转的状态上浪费计算；应略大于从最远起点到终点的最短步数。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>只看专家轨迹上的准确率会高估策略：行为克隆在 $9$ 个专家状态上几乎全对，但从其他起点出发常在顶行打转；调试时一定要像代码中那样从每个非终点状态出发评估成功率，而不是只复现专家轨迹。</li>
+<li>未见状态默认动作是隐性偏置：$W$ 中未训练的行全为 $0$，取最大值会默认选动作 $0$，即向上；若把动作编号顺序或默认动作改掉，结果会完全不同，调试时应打印 $W$ 或统计未见状态占比，确认失败是否集中在未见状态上。</li>
+<li>DAgger 只加新数据而不重训旧数据会灾难性遗忘：每轮必须在聚合后的全部数据集 $D$ 上从头重新训练 $W$，而不是只用最新一批数据微调；若只拟合新数据，策略可能忘记专家路径上的正确动作，成功率反而下降。</li>
+<li>专家本身有噪声或多模态时不要硬用单峰行为克隆：若同一状态 $s$ 在示范中对应多个合理动作 $a$，交叉熵会学到平均动作甚至非法动作；应先检查示范一致性，必要时按状态分组统计动作分布，或改用能表达多模态的策略、增加示范覆盖度。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 行为克隆把专家示范当作监督学习数据来训练策略，为什么它在训练集上模仿误差很小的情况下，部署到长回合任务中仍可能迅速失败？请结合行为克隆的损失 $\mathcal{L}_{\mathrm{BC}}(\theta) = \frac{1}{N} \sum_{i=1}^{N} \ell(\pi_\theta(s_i), a_i)$ 与累积误差上界 $J(\hat{\pi}) - J(\pi_E) \le O(T^2 \epsilon)$ 解释分布偏移与误差累积的机制，并说明 DAgger 是如何通过迭代聚合数据把上界改进为 $J(\hat{\pi}) - J(\pi_E) \le O(T \epsilon_N)$ 的，以及混合策略中 $\beta_i$ 随迭代 $i$ 增大而减小的作用和 DAgger 仍无法超越专家的原因。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>行为克隆的起点是把模仿归约为监督学习：把专家轨迹拆成状态动作对，每对样本要求策略在该状态下输出专家动作。离散动作常用负对数似然损失，连续动作常用均方误差损失，统一写成逐样本损失 $\ell$ 的平均，即 $\mathcal{L}_{\mathrm{BC}}(\theta) = \frac{1}{N} \sum_{i=1}^{N} \ell(\pi_\theta(s_i), a_i)$，其中 $N$ 是样本数，$\pi_\theta$ 是参数为 $\theta$ 的学习策略，$s_i$ 是第 $i$ 个状态，$a_i$ 是专家在该状态下的动作。训练只优化这个平均损失，因此它只保证策略在专家到访过的状态上像专家，完全没有奖励信号，也没有为部署中可能出现的状态做准备。</p>
+<p>分布偏移是失败的根源。记单步模仿误差为 $\epsilon$，它是在专家状态分布 $d_{\pi_E}$ 下策略犯错的概率。监督学习默认训练分布与测试分布相同，但在序贯决策中这个假设不成立：部署时只要在某一步犯一个小错，智能体就会离开专家分布，进入训练中没有见过的状态，在这些状态上的犯错概率不再是 $\epsilon$，而可能显著变大，随后又会进入更偏的状态，于是小错不断放大。本课网格例子正说明这一点：专家轨迹只覆盖 $9$ 个状态，未见状态的输出没有经过训练，默认动作会在顶行原地打转，从很多起点出发都无法到达终点，即使训练损失已经很低。</p>
+<p>误差累积的量级可以用并界粗略估计。到第 $t$ 步之前至少犯一次错的概率不超过 $t \epsilon$，一次错误的影响又可能持续到回合结束，若每步代价至多为 $1$，第 $t$ 步的错误最多带来 $T - t + 1$ 步的额外代价。把 $t = 1$ 到 $t = T$ 的上界相加，$\sum_{t=1}^{T} t \epsilon$ 的量级是 $T^2 \epsilon$，于是得到 $J(\hat{\pi}) - J(\pi_E) \le O(T^2 \epsilon)$，其中 $J(\hat{\pi})$ 与 $J(\pi_E)$ 分别表示学习策略 $\hat{\pi}$ 与专家策略 $\pi_E$ 的期望回报，$T$ 是回合长度。数值上看，取 $T = 10$ 与 $\epsilon = 0.01$ 时，$T^2 \epsilon = 1$，而一次量级只有 $T \epsilon = 0.1$，两者相差 $10$ 倍；若 $T = 20$ 且 $\epsilon = 0.01$ 不变，行为克隆的估计变为 $4$，差距随 $T$ 增大而拉大，所以长回合任务中分布偏移的代价尤其大。</p>
+<p>DAgger 纠正的正是训练分布。它的每一轮都先用当前策略 $\pi_i$ 在环境中展开，收集学习者实际会访问到的状态，再请专家 $\pi_E$ 标注这些状态下的正确动作，把新数据并入数据集 $\mathcal{D}$ 后重新训练，如此迭代。这样训练分布就包含了犯错后到达的状态，学习者在部署时遇到的状态不再是完全未见的。在学习者分布上定义的单步误差记为 $\epsilon_N$，由于错误发生时所在状态已被标注和训练，误差不再通过分布偏移逐级放大，每步最多贡献 $\epsilon_N$ 的额外代价，$T$ 步直接相加得到 $T \epsilon_N$，即 $J(\hat{\pi}) - J(\pi_E) \le O(T \epsilon_N)$。从理论上看，这就是把模仿学习归约为无悔在线学习，每轮都在学习者实际访问的状态分布上训练，从而把二次累积降为一次累积。</p>
+<p>混合策略是为了保证早期安全与数据质量。以概率 $\beta_i$ 执行专家策略 $\pi_E$、以概率 $1 - \beta_i$ 执行当前策略 $\pi_i$，并随迭代 $i$ 增大逐渐减小 $\beta_i$，例如 $\beta_i = 0.8^i$。早期 $\beta_i$ 较大，专家能把学习者带回合理区域，避免它在无意义或危险的状态上浪费标注；后期 $\beta_i$ 较小，学习者逐步承担更多控制权，收集到的数据分布也更接近最终部署分布。若始终取 $\beta_i = 1$，就退化为只在专家轨迹上训练的行为克隆；若一开始就取 $\beta_i = 0$，早期策略接近随机，展开的状态质量差，专家标注的利用价值也低。</p>
+<p>即便如此，DAgger 的上限仍然是专家。因为它与行为克隆一样没有奖励信号的优化目标，目标只是复现专家动作，所以学得再好也只能逼近专家，无法发现比专家更好的策略；它还对示范质量、覆盖度和多模态动作分布非常敏感，例如同一状态下专家有多种合理动作时，简单的平均损失可能学到介于两者之间的无效动作，而示范本身有错时，DAgger 会把错误标注也聚合进数据集 $\mathcal{D}$。此外，DAgger 需要一个可以随时查询的交互式专家，标注成本高于纯离线行为克隆。结论是：行为克隆简单稳定、不需要试错探索，但长回合下分布偏移会使误差按 $O(T^2 \epsilon)$ 放大；DAgger 用迭代聚合数据把误差控制在 $O(T \epsilon_N)$ 量级，代价是更多的环境交互与专家查询，但仍不能超越专家。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 设一个长回合任务的回合长度为 $T = 40$，每步代价至多为 $1$。行为克隆策略 $\hat{\pi}$ 在专家状态分布 $d_{\pi_E}$ 下的单步模仿误差为 $\epsilon = 0.005$；DAgger 训练后在学习者实际访问的状态分布下的单步误差为 $\epsilon_N = 0.005$。已知行为克隆的累积误差可用 $\sum_{t=1}^{T} t \epsilon$ 估计，其量级为 $O(T^2 \epsilon)$；DAgger 的累积误差量级为 $O(T \epsilon_N)$，可用 $T \epsilon_N$ 估计。</p>
+<p class="qa-q">(1) 先推导 $\sum_{t=1}^{T} t$ 的闭式，再计算 $T = 40$ 时行为克隆的精确求和上界 $\sum_{t=1}^{T} t \epsilon$ 和简化上界 $T^2 \epsilon$，并比较两者。</p>
+<p class="qa-q">(2) 计算同一 $T$ 和同一 $\epsilon_N$ 下 DAgger 的上界 $T \epsilon_N$，并计算行为克隆精确求和上界与 DAgger 上界的比值，以及简化上界与 DAgger 上界的比值。</p>
+<p class="qa-q">(3) 若要求累积误差上界不超过 $0.5$，分别求行为克隆按简化上界 $T^2 \epsilon$ 计算时 $\epsilon$ 至多为多少，以及 DAgger 按 $T \epsilon_N$ 计算时 $\epsilon_N$ 至多为多少，并比较两者相差的倍数。</p>
+<p class="qa-q">(4) 保持 $\epsilon = 0.005$ 和 $\epsilon_N = 0.005$ 不变，把回合长度延长为 $T = 80$，重新计算行为克隆精确求和上界、行为克隆简化上界、DAgger 上界，以及精确求和上界与 DAgger 上界的比值，并说明 $T$ 增大时差距如何变化。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>已知 $T = 40$，$\epsilon = 0.005$，$\epsilon_N = 0.005$，每步代价至多为 $1$。</p>
+<p>(1) 求和公式为 $\sum_{t=1}^{T} t = 1 + 2 + \cdots + T = \frac{T(T+1)}{2}$。
+代入 $T = 40$，得 $\sum_{t=1}^{T} t = \frac{40 \times 41}{2} = \frac{1640}{2} = 820$。
+因此行为克隆精确求和上界为 $\sum_{t=1}^{T} t \epsilon = 820 \times 0.005 = 4.1$。
+行为克隆简化上界为 $T^2 \epsilon = 40^2 \times 0.005 = 1600 \times 0.005 = 8$。
+比较可得 $\frac{4.1}{8} = 0.5125$，即精确求和上界约为简化上界的一半，两者同为 $O(T^2 \epsilon)$ 量级，简化上界只相差一个约 $2$ 倍的常数因子。</p>
+<p>(2) DAgger 上界为 $T \epsilon_N = 40 \times 0.005 = 0.2$。
+精确求和上界与 DAgger 上界的比值为 $\frac{4.1}{0.2} = 20.5$。
+简化上界与 DAgger 上界的比值为 $\frac{8}{0.2} = 40$。
+当 $\epsilon = \epsilon_N$ 时，该比值一般为 $\frac{T+1}{2}$，代入 $T = 40$ 恰为 $20.5$；而简化比值恰为 $T = 40$。这说明 DAgger 把二次累积降为一次累积，约改进了 $T$ 倍。</p>
+<p>(3) 要求行为克隆简化上界不超过 $0.5$，即 $T^2 \epsilon \le 0.5$，得 $\epsilon \le \frac{0.5}{T^2} = \frac{0.5}{1600} = 0.0003125$。
+要求 DAgger 上界不超过 $0.5$，即 $T \epsilon_N \le 0.5$，得 $\epsilon_N \le \frac{0.5}{T} = \frac{0.5}{40} = 0.0125$。
+两者允许误差之比为 $\frac{0.0125}{0.0003125} = 40$，即 DAgger 允许的单步误差是行为克隆的 $40$ 倍，恰等于 $T$ 倍。</p>
+<p>(4) 取 $T = 80$，$\epsilon = 0.005$，$\epsilon_N = 0.005$。
+先算 $\sum_{t=1}^{T} t = \frac{80 \times 81}{2} = \frac{6480}{2} = 3240$。
+行为克隆精确求和上界为 $\sum_{t=1}^{T} t \epsilon = 3240 \times 0.005 = 16.2$。
+行为克隆简化上界为 $T^2 \epsilon = 80^2 \times 0.005 = 6400 \times 0.005 = 32$。
+DAgger 上界为 $T \epsilon_N = 80 \times 0.005 = 0.4$。
+精确求和上界与 DAgger 上界的比值为 $\frac{16.2}{0.4} = 40.5$，简化比值为 $\frac{32}{0.4} = 80$。
+结论：$T$ 由 $40$ 变为 $80$ 时，行为克隆精确上界由 $4.1$ 变为 $16.2$，约为原来的 $4$ 倍，呈二次增长；DAgger 上界由 $0.2$ 变为 $0.4$，约为原来的 $2$ 倍，呈一次增长；两者差距由 $20.5$ 倍扩大为 $40.5$ 倍，随 $T$ 增大而线性拉大。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题：把演示版 DAgger 改为只从真实起点出发展开，并对比两种版本的恢复速度</p>
+<p class="qa-q">背景：本课代码中的 <code>dagger_rollout</code> 为了演示方便，轮流从 $5 \times 5$ 网格的每一个非终点状态出发展开，这相当于直接让专家标注了全部状态，绕过了真实 DAgger 最困难的覆盖问题。真实任务中智能体只能从给定的初始状态分布出发，训练数据只能来自它实际访问过的状态。</p>
+<p class="qa-q">原版 <code>dagger_rollout</code> 的关键代码如下：</p>
+<pre class="code"><code>def dagger_rollout(W, beta):
+    states = []
+    for s0 in range(N * N):  # 轮流从每个状态出发, 确保覆盖可能走偏的状态(演示用)
+        if s0 == GOAL:
+            continue
+        s = s0
+        for _ in range(20):
+            if s == GOAL:
+                break
+            states.append(s)
+            u = np.random.rand()
+            a = expert_action(s) if u &lt; beta else (np.random.randint(A) if u &lt; beta + 0.1 else greedy_action(W, s))
+            s, _, _ = step(s, a)
+    return states</code></pre>
+<p class="qa-q">任务：</p>
+<p class="qa-q">(1) 只改 <code>dagger_rollout</code> 的外层循环：把轮流从每个状态出发，改为每轮做 $20$ 条轨迹，每条轨迹都从起点 $s=0$ 出发，每条轨迹最多 $20$ 步，到达终点即停止。</p>
+<p class="qa-q">(2) 保持其他设置不变：混合策略仍按 $\beta_i = 0.8^i$ 衰减，每步仍有 $10\%$ 的概率执行随机动作，<code>train_bc</code> 与 <code>evaluate</code> 的定义不变。</p>
+<p class="qa-q">(3) 在主循环中每轮聚合数据后都重新训练 $W$ 并打印当轮的全状态起点成功率，迭代 $5$ 轮。</p>
+<p class="qa-q">(4) 分别运行原版和改造版，记录行为克隆初始成功率和每轮 DAgger 后的成功率，对比两种版本的恢复速度。</p>
+<p class="qa-q">请在答案中说明：改了哪几行、改成什么代码、运行原版与改造版后分别看到什么现象、为什么会出现这种差异，以及把迭代轮数从 $5$ 轮增加到 $20$ 轮后预期会发生什么。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<h4>1. 改动位置与改后代码</h4>
+<p>只改 <code>dagger_rollout</code> 的外层循环，共 $3$ 行左右。删去轮流从每个状态出发的循环，改为每轮做 $20$ 条轨迹，每条轨迹都从起点 $s=0$ 出发；内层每步的混合策略与随机动作逻辑完全不动。</p>
+<p>原版要删去的关键行是：</p>
+<pre class="code"><code>for s0 in range(N * N):
+    if s0 == GOAL:
+        continue
+    s = s0</code></pre>
+<p>改后代码为：</p>
+<pre class="code"><code>def dagger_rollout(W, beta):
+    states = []
+    for _ in range(20):  # 每轮 20 条轨迹, 均从起点出发, 总样本量与原版相当
+        s = 0
+        for _ in range(20):
+            if s == GOAL:
+                break
+            states.append(s)
+            u = np.random.rand()
+            a = expert_action(s) if u &lt; beta else (np.random.randint(A) if u &lt; beta + 0.1 else greedy_action(W, s))
+            s, _, _ = step(s, a)
+    return states</code></pre>
+<p>主循环中确保每轮聚合数据后都重新训练并打印，循环内保留下面两行：</p>
+<pre class="code"><code>W = train_bc(D)
+print(f"第 {i} 轮 beta={beta:.2f} 全状态起点成功率 {evaluate(W):.2f}")</code></pre>
+<p>这样改动的要点是只隔离起点分布这一个变量：每轮轨迹数仍为 $20$，$\beta_i = 0.8^i$ 不变，随机动作概率仍为 $10\%$，总样本量与原版在同一量级，看到的差异就不是样本量变少造成的。</p>
+<h4>2. 预期看到的现象</h4>
+<table class="data"><tr><th>版本</th><th>BC 初始成功率</th><th>第 $0$ 轮后</th><th>第 $4$ 轮后</th></tr>
+<tr><td>原版</td><td>$0.33$</td><td>$1.00$</td><td>$1.00$</td></tr>
+<tr><td>改造版</td><td>$0.33$</td><td>$0.33$</td><td>约 $0.50$ 至 $0.70$，仍低于 $1.00$</td></tr>
+</table>
+<p>BC 初始成功率为 $0.33$，因为专家轨迹只经过 $8$ 个非终点状态，$8/24 \approx 0.33$；其余未见状态的 $W$ 全为 $0$，贪心动作默认为向上，会在顶行原地打转。</p>
+<p>原版第 $0$ 轮就达到 $1.00$，因为此时 $\beta_0 = 1$，展开全是专家动作，又轮流从每个状态出发，一轮就让专家标注了全部 $24$ 个非终点状态，重新训练后每个状态都知道正确动作。</p>
+<p>改造版第 $0$ 轮后仍为 $0.33$，因为此时 $\beta_0 = 1$，$u &lt; \beta$ 恒成立，动作恒为专家动作，$20$ 条轨迹走的都是同一条专家轨迹，新数据只是重复标注 $s=0,5,10,15,20,21,22,23$ 这 $8$ 个状态，$W$ 的贪心动作没有变化。</p>
+<p>改造版从第 $1$ 轮起才缓慢上升。此时 $\beta_1 = 0.8$，$\beta_2 = 0.64$，依此类推，学习者逐步接管，同时每步 $10\%$ 的随机动作会把智能体推离专家轨迹，专家再标注这些偏离状态并教它如何恢复。覆盖是沿专家轨迹向外逐层扩展的：先覆盖邻近列，例如 $s \in \{1,6,11,16\}$，再慢慢向更远的列扩展。$5$ 轮结束时通常只有约 $0.50$ 至 $0.70$，具体中间值随随机抽取略有波动，但不会像原版那样一轮达到 $1.00$。</p>
+<h4>3. 为什么会出现这种差异</h4>
+<p>原版的训练分布本质上是均匀覆盖全部起点的分布，相当于直接请专家标注了所有状态，绕过了分布偏移最困难的部分。改造版的训练分布才是 DAgger 真正的分布 $d_{\pi_i}$，即由初始分布（这里只有 $s=0$）和混合策略诱导出的实际访问分布，智能体只能先学会它实际能走到的状态，再靠随机偏离慢慢发现新状态。</p>
+<p>远处状态尤其难被发现。每步随机动作的概率为 $10\%$，其中恰好向右的概率仅为 $0.10 \times 1/4 = 0.025$。要到达 $s=4$ 这样的右上角状态，需要在专家向下走之前连续多次随机向右，概率极低；要到达 $s=2$ 也需要连续两次随机向右且中间不被专家动作带离顶行。因此这些状态在 $5$ 轮内很可能始终未被标注，从它们出发时贪心动作仍是向上，评估必然失败。</p>
+<p>这并不否定 DAgger 的理论结论 $J(\hat{\pi}) - J(\pi_E) \le O(T \epsilon_N)$，而是说明该上界成立的前提是训练分布与学习者实际访问分布一致且聚合了足够多轮数据。原版用枚举起点在一轮内就给了全部状态的标注，相当于人为地让 $\epsilon_N$ 在所有状态上都很小；真实版本中 $\epsilon_N$ 只在已访问过的状态上变小，未访问状态的误差仍很大，有限轮数内的实际成功率自然低得多。</p>
+<h4>4. 把迭代轮数增加到 $20$ 轮的预期</h4>
+<p>把轮数从 $5$ 轮增加到 $20$ 轮后，改造版的成功率会继续缓慢爬升，最终趋向 $1.00$，但速度远慢于原版。因为每一轮随机偏离都会发现少量新状态，下一轮学习者已能处理这些状态，偏离的边界又向外推一层，覆盖范围像波前一样逐步扩大。同时 $\beta_{19} = 0.8^{19} \approx 0.014$，学习者已基本接管控制，随机动作仍在提供探索。若想加快这一过程，可以增加每轮轨迹数或把随机动作概率从 $10\%$ 提高到 $20\%$，但后者会降低数据质量，需要在探索与专家标注质量之间权衡。</p>
+<p>常见错误提醒：如果只把外层循环改为每轮 $1$ 条轨迹，样本量也随之大幅下降，就无法判断变慢是起点分布造成的还是样本量造成的；如果忘记在主循环中每轮重新训练 $W$，聚合的数据也不会进入策略，成功率会一直停留在 $0.33$。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Ross, Gordon &amp; Bagnell 2011, A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning, arXiv:1011.0686</li>
+<li>Pomerleau 1989, ALVINN: An Autonomous Land Vehicle in a Neural Network</li>
+<li>Ho &amp; Ermon 2016, Generative Adversarial Imitation Learning, arXiv:1606.03476</li>
+<li>Ng &amp; Russell 2000, Algorithms for Inverse Reinforcement Learning</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-25.html">← 上一课：IQL 与 Decision Transformer</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 27 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=12c58f4"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
