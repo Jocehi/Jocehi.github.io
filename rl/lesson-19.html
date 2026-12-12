@@ -19,7 +19,8 @@
 <p class="meta">前置知识：DQN 全系列改进</p>
 <div class="thesis">把六项改进合而为一，学得更稳更快。</div>
 <div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
-<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · Rainbow DQN · 40 分钟 · 制作中，完成后将更新到此处</p>
+<video controls preload="metadata" playsinline style="width:100%;border-radius:8px;display:block;background:#1a2332;" src="../assets/video/lesson-19-explainer.mp4"></video>
+<p style="margin:.7rem 0 0;font-size:.88rem;color:#5b6472;">讲解视频 · Rainbow DQN · 8 分 17 秒</p>
 </div>
 <details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
 <p>Rainbow DQN 要解决的是离散动作、高维观测下的最优值函数学习问题：智能体在未知环境中与环境交互，只能看到当前状态 $s$、采取动作 $a$ 后获得奖励 $r$ 并转移到下一状态 $s'$，目标是学到能最大化长期折扣回报的最优动作价值函数 $Q^*(s,a)$，并据此得到贪心策略。经典 DQN 虽然能用深度网络拟合 $Q$，但存在高估偏差、样本利用率低、探索不足、奖励传播慢、对回报不确定性建模粗糙等问题，在 Atari 等复杂任务上训练不稳定、收敛慢。Rainbow 把此前多项改进整合到同一算法中，适用于动作离散、状态可用图像或向量表示、奖励可延迟或稀疏、需要高效利用历史数据的任务，如 Atari 游戏、棋盘类游戏、离散控制与仿真决策。输入为状态观测、离散动作集与奖励信号，输出为学到的 $Q$ 网络及其对应的贪心策略；它不直接适用于连续动作控制，这一点与 DDPG、TD3 和 SAC 不同。</p>
@@ -455,7 +456,7 @@ action = net.act(state, epsilon)
 </div>
 <script src="../assets/effects.js?v=b3736fd"></script>
 <script src="../assets/detail-rail.js?v=b3736fd"></script>
-<script src="../assets/search-index.js?v=1a05c16"></script>
-<script src="../assets/sub-effects.js?v=c053103"></script>
+<script src="../assets/search-index.js?v=1a67bc4"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
 </body>
 </html>
