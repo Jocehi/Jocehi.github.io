@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 29 课 · 元强化学习 Meta-RL · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 29 课 · 元强化学习 Meta-RL</h1>
+<p class="meta">第 29 课 · 元强化学习 Meta-RL · RL 算法每日精讲 · 2026 年 12 月 13 日 · 高级主题 · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：策略梯度、元学习概念</p>
+<div class="thesis">学一个能靠少量经验快速适应新任务的初始策略</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 元强化学习 Meta-RL · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>传统强化学习通常假设智能体面对一个固定的马尔可夫决策过程，并通过大量交互学习该任务的最优策略；但在机器人控制、推荐、游戏关卡等场景中，智能体往往会遇到一族结构相似却细节不同的新任务，例如机械臂的目标位置、物体质量、地面摩擦系数或奖励函数发生变化。若每个新任务都从零训练，样本成本极高；若只使用一个固定策略，又难以针对新环境作出专门调整。元强化学习把每个任务记为 $\mathcal{T}_i=(\mathcal{S},\mathcal{A},P_i,R_i,\gamma,\rho_0)$，其中状态空间 $\mathcal{S}$ 与动作空间 $\mathcal{A}$ 通常共享，而转移规律 $P_i$、奖励函数 $R_i$ 或初始状态分布 $\rho_0$ 随任务变化，并假设训练任务与测试任务来自同一任务分布 $p(\mathcal{T})$。元训练阶段的输入是可反复采样的训练任务及与之交互得到的轨迹，目标不是最大化某一个任务的回报 $J_{\mathcal{T}_i}(\theta)$，而是最大化智能体在每个新任务上仅使用少量轨迹或有限步数适应之后的平均回报。元测试阶段输入一个训练时未见过的新任务和很小的适应预算，输出适应后的策略及其行为。MAML 输出一个适合快速梯度更新的策略参数初始化 $\theta$；$\text{RL}^2$ 则输出一个带记忆的循环策略 $\pi_\phi$，靠隐状态在线推断任务。元强化学习适用于训练任务充足、测试任务与训练任务同分布、且新任务适应时间或样本受限的场景；若只有一个长期任务，或测试分布与训练分布相差过大，它的额外元训练成本通常不值得。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>把任务本身当作训练样本：元训练在任务分布 $p(\mathcal{T})$ 上优化适应之后的平均回报，而非某个固定任务的回报。这样学到的不是单一最优策略，而是可迁移的适应能力。</li>
+<li>MAML 将适应写成显式梯度更新，内层用少量轨迹把 $\theta$ 更新为 $\theta_i'$，外层再优化 $\theta$ 使各任务的 $\theta_i'$ 表现都好。其关键是寻找对梯度敏感、一步或几步就能大幅改进的初始化。</li>
+<li>$\text{RL}^2$ 将适应写成循环网络的隐状态演化，策略根据历史信息 $(s_t,a_{t-1},r_{t-1})$ 在线推断当前任务并调整行为。适应发生在前向传播中，测试时不更新网络参数 $\phi$。</li>
+<li>元策略必须同时学会探索与利用，前期动作要能产生辨识任务的信息，后期则要利用已推断的信息获取回报。只按单个回合优化，往往会牺牲这种跨回合的信息价值。</li>
+<li>二阶梯度能刻画内层更新对外层目标的影响，但计算与方差代价较高，实践中常用一阶近似、截断展开或上下文推断等方法折中。元泛化还强依赖训练与测试任务分布的一致性。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第28课层级强化学习相比，两者都引入了更高层次的学习结构，但解决的问题不同：层级强化学习是在单个长时程任务内部用子目标和子策略分解时间尺度，元强化学习则是在多个任务之间学习如何适应。与普通预训练加微调相比，预训练通常优化平均任务表现，得到的参数未必容易被少量新数据改好；MAML 显式优化适应后表现，$\text{RL}^2$ 则把推断与探索行为一并学进循环策略。与领域随机化追求一个对所有环境都稳健的固定策略相比，元强化学习允许先试探、再针对当前任务专门化，性能上限更高。代价是元训练需要大量可采样任务和嵌套交互，样本与计算开销大，梯度方差高，MAML 还涉及二阶导数，$\text{RL}^2$ 则面临长试验的信用分配与记忆难题；一旦测试任务超出训练分布，学到的适应方式也可能迅速失效。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>采样任务批次</b>输入任务分布 $p(\mathcal{T})$ 与当前元参数，采样一批任务 $\{\mathcal{T}_i\}_{i=1}^{B}$；$\text{RL}^2$ 还要为每个试验重置隐状态 $h_0$。输出本轮需要适应的任务集合及初始状态。</li>
+<li><span class="chip kind-act">行动</span><b>采集适应轨迹</b>在每个任务上用初始策略 $\pi_\theta$ 采集少量适应轨迹 $\mathcal{D}_i^{\text{train}}$；$\text{RL}^2$ 则在同一任务上连续运行多个回合，回合之间不重置 $h_t$。输出包含状态、动作与奖励的历史记录。</li>
+<li><span class="chip kind-compute">计算</span><b>计算适应信号</b>MAML 根据适应轨迹估计梯度 $\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)$；$\text{RL}^2$ 根据 $(s_t,a_{t-1},r_{t-1},d_{t-1})$ 更新用于推断任务的隐状态。输出梯度方向或新的 $h_t$，供下一步改变行为。</li>
+<li><span class="chip kind-update">更新</span><b>完成快速适应</b>MAML 计算 $\theta_i'=\theta-\alpha\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)$ 并切换到 $\pi_{\theta_i'}$；$\text{RL}^2$ 冻结 $\phi$，用更新后的 $h_t$ 形成 $\pi_\phi(\cdot\mid s_t,h_t)$。输出已经针对当前任务调整过的行为方式。</li>
+<li><span class="chip kind-feedback">反馈</span><b>采集验证轨迹</b>用适应后的策略在同一任务上继续交互，得到验证轨迹 $\mathcal{D}_i^{\text{test}}$ 及其奖励；$\text{RL}^2$ 则保留整个试验的奖励序列。输出适应后损失 $\mathcal{L}_{\mathcal{T}_i}(\theta_i')$ 或试验总回报的估计。</li>
+<li><span class="chip kind-compute">计算</span><b>计算元梯度</b>MAML 将验证损失的梯度经内层更新传回 $\theta$，得到含二阶项或采用一阶近似的外层梯度；$\text{RL}^2$ 对整个试验回报使用策略梯度求 $\nabla_\phi J(\phi)$。输出一批任务平均后的元梯度 $g$。</li>
+<li><span class="chip kind-update">更新</span><b>更新元参数</b>按 $\theta\leftarrow\theta-\beta g$ 更新元初始化，或按 $\phi\leftarrow\phi+\beta\nabla_\phi J(\phi)$ 更新循环策略。输出下一轮元训练使用的新元参数。</li>
+<li><span class="chip kind-loop">循环</span><b>循环或测试</b>若尚未收敛，则返回采样新任务并继续元训练；收敛后面对新任务时，只用少量轨迹做内层更新，或依靠 $h_t$ 在线推断任务，不再进行外层更新。输出最终元初始化或循环元策略及其适应后的行为。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>元学习目标</h4>
+<div>$$\max_{\theta}\;\mathcal{J}_{\text{meta}}(\theta)=\mathbb{E}_{\mathcal{T}_i\sim p(\mathcal{T})}\big[J_{\mathcal{T}_i}(\theta_i')\big]$$</div>
+<p>该目标先让每个任务完成适应，再评价适应后的回报，因此优化的是跨任务的平均适应能力，而不是某个固定任务上的表现。其中 $\theta_i'$ 是任务 $\mathcal{T}_i$ 适应后得到的参数，训练时用一批采样任务近似期望。测试任务仍应近似来自 $p(\mathcal{T})$，否则学到的适应方式可能失效。</p>
+<ul>
+<li>$\mathcal{J}_{\text{meta}}(\theta)$：适应后平均回报构成的元目标</li>
+<li>$\theta$：元初始化参数，也是外层优化变量</li>
+<li>$\mathcal{T}_i$：从任务分布中采样的一个任务</li>
+<li>$p(\mathcal{T})$：训练与测试任务共同服从的任务分布</li>
+<li>$J_{\mathcal{T}_i}(\theta_i')$：适应后参数在该任务上的期望回报</li>
+<li>$\theta_i'$：在该任务上利用少量经验适应后得到的参数</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>MAML 内层更新</h4>
+<div>$$\theta_i'=\theta-\alpha\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)$$</div>
+<p>内层只用少量适应轨迹估计梯度，并沿降低任务损失的方向走一步或几步，得到任务专属参数 $\theta_i'$。由于 $\mathcal{L}_{\mathcal{T}_i}(\theta)=-J_{\mathcal{T}_i}(\theta)$，这等价于沿回报上升方向更新；步长 $\alpha$ 太大可能越过好区域，太小则适应不明显。</p>
+<ul>
+<li>$\theta_i'$：内层适应后得到的任务专属参数</li>
+<li>$\theta$：所有任务共享的元初始化参数</li>
+<li>$\alpha$：内层梯度更新的步长</li>
+<li>$\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)$：由适应轨迹估计的任务损失梯度</li>
+<li>$\mathcal{L}_{\mathcal{T}_i}(\theta)$：该任务上的损失，通常取期望回报的负值</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>MAML 外层梯度</h4>
+<div>$$\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta_i')=\big(I-\alpha\nabla_\theta^2\mathcal{L}_{\mathcal{T}_i}(\theta)\big)\nabla_{\theta_i'}\mathcal{L}_{\mathcal{T}_i}(\theta_i')$$</div>
+<p>外层损失虽然在 $\theta_i'$ 处计算，但梯度要通过内层更新传回初始参数 $\theta$，因此出现由二阶导数构成的雅可比因子。该因子刻画初始参数的微小变化如何改变适应结果；一阶近似会把括号内近似为 $I$，以降低计算与方差代价。</p>
+<ul>
+<li>$\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta_i')$：适应后损失对元初始化参数的外层梯度</li>
+<li>$I$：与参数维数相同的单位矩阵</li>
+<li>$\alpha$：内层更新步长</li>
+<li>$\nabla_\theta^2\mathcal{L}_{\mathcal{T}_i}(\theta)$：内层任务损失在元初始化处的二阶导数矩阵</li>
+<li>$\nabla_{\theta_i'}\mathcal{L}_{\mathcal{T}_i}(\theta_i')$：适应后损失对任务专属参数的梯度</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>RL² 隐状态适应</h4>
+<div>$$h_t=f_\phi\big(h_{t-1},s_t,a_{t-1},r_{t-1},d_{t-1}\big)$$</div>
+<p>循环网络把历史状态、动作、奖励与终止标志压缩进 $h_t$，随后动作可写为 $a_t\sim\pi_\phi(\cdot\mid s_t,h_t)$。元测试时冻结 $\phi$，只让 $h_t$ 随交互演化，所以适应发生在前向传播中；元训练则按整个试验的累计回报优化 $\phi$，迫使它同时学会试探与利用。</p>
+<ul>
+<li>$h_t$：当前时刻的循环隐状态，承载对任务的推断</li>
+<li>$f_\phi$：参数为循环网络参数的隐状态更新函数</li>
+<li>$\phi$：元训练得到、元测试时冻结的循环策略参数</li>
+<li>$s_t$：当前状态</li>
+<li>$a_{t-1}$：上一时刻执行的动作</li>
+<li>$r_{t-1}$：上一时刻获得的奖励</li>
+<li>$d_{t-1}$：上一时刻的回合终止标志</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步：传统强化学习优化固定任务上的回报，元强化学习则先采样任务 $\mathcal{T}_i\sim p(\mathcal{T})$，再评价适应后的参数 $\theta_i'$，评价顺序不能交换。</p>
+<div>$$\mathcal{J}_{\text{meta}}(\theta)=\mathbb{E}_{\mathcal{T}_i\sim p(\mathcal{T})}\big[J_{\mathcal{T}_i}(\theta_i')\big]$$</div>
+</li>
+<li>
+<p>第二步：MAML 把适应写成一个可微映射，其中任务损失满足 $\mathcal{L}_{\mathcal{T}_i}(\theta)=-J_{\mathcal{T}_i}(\theta)$，少量适应轨迹只用于估计其中的梯度。</p>
+<div>$$\theta_i'=\theta-\alpha\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)$$</div>
+</li>
+<li>
+<p>第三步：把内层映射代回元目标，就能看清外层真正优化的不是 $\theta$ 在原任务上的直接表现，而是它经过一步更新后的表现。</p>
+<div>$$\min_\theta\;\mathbb{E}_{\mathcal{T}_i\sim p(\mathcal{T})}\big[\mathcal{L}_{\mathcal{T}_i}\big(\theta-\alpha\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)\big)\big]$$</div>
+</li>
+<li>
+<p>第四步：对 $\theta$ 求导时使用链式法则，内层映射的雅可比为 $I-\alpha\nabla_\theta^2\mathcal{L}_{\mathcal{T}_i}(\theta)$，于是适应后梯度被这个因子修正。</p>
+<div>$$\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta_i')=\big(I-\alpha\nabla_\theta^2\mathcal{L}_{\mathcal{T}_i}(\theta)\big)\nabla_{\theta_i'}\mathcal{L}_{\mathcal{T}_i}(\theta_i')$$</div>
+</li>
+<li>
+<p>第五步：这个因子说明外层偏好对梯度敏感的初始化，因为一步更新越能降低损失，适应后的目标就越好；一阶近似把该因子替换为 $I$，保留适应后梯度方向，但忽略曲率修正。</p>
+</li>
+<li>
+<p>第六步：$\text{RL}^2$ 不显式求 $\theta_i'$，而是让 $h_t$ 充当由历史推断出的任务表示，并按跨回合总回报训练 $\phi$，所以前期动作即使即时奖励较低，也可能因提供辨识任务的信息而受到肯定。</p>
+<div>$$h_t=f_\phi\big(h_{t-1},s_t,a_{t-1},r_{t-1},d_{t-1}\big)$$</div>
+</li>
+<li>
+<p>第七步：数值例子设一维任务损失为 $\mathcal{L}(\theta)=\frac{1}{2}(\theta-2)^2$，初始参数为 $\theta=0$，内层步长为 $\alpha=0.5$，此时梯度为 $-2$，适应后得到 $\theta'=0-0.5\times(-2)=1$。</p>
+</li>
+<li>
+<p>第八步：适应前损失为 $2$，适应后损失降为 $0.5$；又因二阶导数为 $1$，外层梯度为 $(1-0.5\times1)(1-2)=-0.5$。</p>
+</li>
+<li>
+<p>第九步：若外层步长为 $\beta=0.1$，则更新为 $\theta\leftarrow0-0.1\times(-0.5)=0.05$，初始化向该任务的最优方向移动；多任务训练时先平均各任务的外层梯度，再执行这一步。</p>
+</li>
+<li>
+<p>第十步：因此，MAML 学到的是便于梯度适应的起点，$\text{RL}^2$ 学到的是把历史转化为行为调整的记忆机制，两者优化的都是适应之后的表现。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>算法一：MAML 元训练与适应</h4>
+<div class="step"><span class="stepnum">·</span> 输入：任务分布 $p(\mathcal{T})$，元参数 $\theta$，内层步长 $\alpha$，外层步长 $\beta$，每任务适应轨迹数 $K$</div>
+<div class="step"><span class="stepnum">·</span> 重复直到元训练收敛：</div>
+<div class="step"><span class="stepnum">·</span>   采样一批任务 $\{\mathcal{T}_i\}_{i=1}^{B}\sim p(\mathcal{T})$ 并初始化外层梯度 $g=0$</div>
+<div class="step"><span class="stepnum">·</span>   对每个任务 $\mathcal{T}_i$：</div>
+<div class="step"><span class="stepnum">·</span>     用 $\pi_\theta$ 在 $\mathcal{T}_i$ 上采集 $K$ 条适应轨迹 $\mathcal{D}_i^{\text{train}}$</div>
+<div class="step"><span class="stepnum">·</span>     估计适应损失 $\mathcal{L}_{\mathcal{T}_i}(\theta)=-J_{\mathcal{T}_i}(\theta)$ 及其梯度 $\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)$</div>
+<div class="step"><span class="stepnum">·</span>     内层更新得到任务参数 $\theta_i'=\theta-\alpha\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)$</div>
+<div class="step"><span class="stepnum">·</span>     用 $\pi_{\theta_i'}$ 在 $\mathcal{T}_i$ 上采集验证轨迹 $\mathcal{D}_i^{\text{test}}$</div>
+<div class="step"><span class="stepnum">·</span>     计算适应后损失 $\mathcal{L}_{\mathcal{T}_i}(\theta_i')$ 并累加其对 $\theta$ 的梯度到 $g$</div>
+<div class="step"><span class="stepnum">·</span>   外层更新 $\theta\leftarrow\theta-\beta g$</div>
+<div class="step"><span class="stepnum">·</span> 输出：元初始化 $\theta$</div>
+<div class="step"><span class="stepnum">·</span> 适应新任务 $\mathcal{T}_{\text{new}}$：采集少量轨迹后按 $\theta_{\text{new}}'=\theta-\alpha\nabla_\theta\mathcal{L}_{\mathcal{T}_{\text{new}}}(\theta)$ 更新并执行 $\pi_{\theta_{\text{new}}'}$</div>
+</div>
+<div class="pseudo">
+<h4>算法二：$\text{RL}^2$ 元训练与适应</h4>
+<div class="step"><span class="stepnum">·</span> 输入：任务分布 $p(\mathcal{T})$，循环策略参数 $\phi$，每个试验包含的回合数 $N$，折扣因子 $\gamma$</div>
+<div class="step"><span class="stepnum">·</span> 重复直到元训练收敛：</div>
+<div class="step"><span class="stepnum">·</span>   采样一个任务 $\mathcal{T}\sim p(\mathcal{T})$ 并将隐状态重置为 $h_0$</div>
+<div class="step"><span class="stepnum">·</span>   在同一任务上连续运行 $N$ 个回合，回合之间只重置环境、不重置 $h_t$</div>
+<div class="step"><span class="stepnum">·</span>   对试验中的每个时刻 $t$：</div>
+<div class="step"><span class="stepnum">·</span>     由循环网络根据 $(s_t,a_{t-1},r_{t-1},d_{t-1},h_{t-1})$ 更新隐状态 $h_t$，其中 $d_{t-1}$ 为终止标志</div>
+<div class="step"><span class="stepnum">·</span>     采样动作 $a_t\sim\pi_\phi(\cdot\mid s_t,h_t)$ 并在环境中执行</div>
+<div class="step"><span class="stepnum">·</span>     记录转移 $(s_t,a_t,r_t,s_{t+1},d_t)$ 并进入下一时刻</div>
+<div class="step"><span class="stepnum">·</span>   计算整个试验的折扣回报 $J(\phi)=\sum_t\gamma^t r_t$</div>
+<div class="step"><span class="stepnum">·</span>   用策略梯度更新 $\phi\leftarrow\phi+\beta\nabla_\phi J(\phi)$</div>
+<div class="step"><span class="stepnum">·</span> 输出：循环元策略 $\pi_\phi$</div>
+<div class="step"><span class="stepnum">·</span> 适应新任务：冻结 $\phi$，重置 $h_0$ 后靠历史交互持续更新 $h_t$ 并据此调整动作</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76</span><code><span class="tok-com"># Meta-RL 对比：同一任务分布上，MAML 靠梯度适应，RL^2 靠 GRU 隐状态适应（多臂老虎机为经典小环境）</span>
+<span class="tok-kw">import</span> torch, torch.nn <span class="tok-kw">as</span> nn
+<span class="tok-kw">import</span> torch.nn.functional <span class="tok-kw">as</span> F
+
+torch.<span class="tok-fn">manual_seed</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定种子便于复现</span>
+A = <span class="tok-num">5</span>  <span class="tok-com"># 臂数；每任务只有一个明显最优臂，但其位置服从共享先验，否则元初始化无信息可学</span>
+BEST_P = torch.<span class="tok-fn">tensor</span>([<span class="tok-num">0.10</span>, <span class="tok-num">0.40</span>, <span class="tok-num">0.20</span>, <span class="tok-num">0.20</span>, <span class="tok-num">0.10</span>])
+
+<span class="tok-kw">def</span> <span class="tok-fn">sample_tasks</span>(n):  <span class="tok-com"># 从任务分布 p(T) 采样各任务的真实平均奖励 mu</span>
+    best = torch.<span class="tok-fn">multinomial</span>(BEST_P, n, replacement=<span class="tok-kw">True</span>)
+    mu = <span class="tok-num">0.25</span> + <span class="tok-num">0.08</span> * torch.<span class="tok-fn">randn</span>(n, A) + <span class="tok-num">0.65</span> * F.<span class="tok-fn">one_hot</span>(best, A).<span class="tok-bi">float</span>()
+    <span class="tok-kw">return</span> mu.<span class="tok-fn">clamp</span>(<span class="tok-num">0.02</span>, <span class="tok-num">0.98</span>)
+
+<span class="tok-kw">def</span> <span class="tok-fn">pull</span>(mu, logits, k):  <span class="tok-com"># 每任务按当前策略采样 k 次，即 k 条单步轨迹</span>
+    act = torch.<span class="tok-fn">multinomial</span>(logits.<span class="tok-fn">softmax</span>(-<span class="tok-num">1</span>).<span class="tok-fn">detach</span>(), k, replacement=<span class="tok-kw">True</span>)
+    logp = logits.<span class="tok-fn">log_softmax</span>(-<span class="tok-num">1</span>).<span class="tok-fn">gather</span>(<span class="tok-num">1</span>, act)
+    rew = mu.<span class="tok-fn">gather</span>(<span class="tok-num">1</span>, act) + <span class="tok-num">0.10</span> * torch.<span class="tok-fn">randn_like</span>(logp)
+    <span class="tok-kw">return</span> logp, rew
+
+<span class="tok-kw">def</span> <span class="tok-fn">adapt</span>(mu, theta, steps=<span class="tok-num">2</span>, k=<span class="tok-num">10</span>, alpha=<span class="tok-num">2.0</span>):  <span class="tok-com"># MAML 内层：少量轨迹、几步梯度更新</span>
+    theta_b = theta.<span class="tok-fn">unsqueeze</span>(<span class="tok-num">0</span>).<span class="tok-fn">repeat</span>(<span class="tok-bi">len</span>(mu), <span class="tok-num">1</span>)  <span class="tok-com"># 每任务一份参数副本</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(steps):
+        logp, rew = <span class="tok-fn">pull</span>(mu, theta_b, k)
+        adv = (rew - rew.<span class="tok-fn">mean</span>(<span class="tok-num">1</span>, keepdim=<span class="tok-kw">True</span>)).<span class="tok-fn">detach</span>()  <span class="tok-com"># 减基线降方差，不改变期望梯度</span>
+        loss = -(logp * adv).<span class="tok-fn">mean</span>(<span class="tok-num">1</span>).<span class="tok-bi">sum</span>()  <span class="tok-com"># 先对每任务求均值再求和，避免内层梯度被批大小缩放</span>
+        grad = torch.autograd.<span class="tok-fn">grad</span>(loss, theta_b, create_graph=<span class="tok-kw">True</span>)[<span class="tok-num">0</span>]  <span class="tok-com"># 保留图，外层才能算二阶梯度</span>
+        theta_b = theta_b - alpha * grad
+    <span class="tok-kw">return</span> theta_b
+
+<span class="tok-com"># ---------- MAML：外层优化“适应之后”的回报，而非初始策略回报 ----------</span>
+theta = nn.<span class="tok-fn">Parameter</span>(torch.<span class="tok-fn">zeros</span>(A)); opt = torch.optim.<span class="tok-fn">SGD</span>([theta], lr=<span class="tok-num">0.5</span>)
+<span class="tok-kw">for</span> it <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">600</span>):
+    mu = <span class="tok-fn">sample_tasks</span>(<span class="tok-num">64</span>)
+    logp, rew = <span class="tok-fn">pull</span>(mu, <span class="tok-fn">adapt</span>(mu, theta), <span class="tok-num">20</span>)  <span class="tok-com"># 适应后用独立验证轨迹评估，避免过拟合适应数据</span>
+    adv = (rew - rew.<span class="tok-fn">mean</span>(<span class="tok-num">1</span>, keepdim=<span class="tok-kw">True</span>)).<span class="tok-fn">detach</span>()
+    loss = -(logp * adv).<span class="tok-fn">mean</span>()  <span class="tok-com"># 反传穿过内层更新，得到完整 MAML 梯度</span>
+    opt.<span class="tok-fn">zero_grad</span>(); loss.<span class="tok-fn">backward</span>(); opt.<span class="tok-fn">step</span>()
+    <span class="tok-kw">if</span> it % <span class="tok-num">200</span> == <span class="tok-num">0</span>: <span class="tok-bi">print</span>(f<span class="tok-str">"MAML it={it} 适应后采样回报={rew.mean():.3f}"</span>)
+
+mu = <span class="tok-fn">sample_tasks</span>(<span class="tok-num">1000</span>); theta_p = <span class="tok-fn">adapt</span>(mu, theta).<span class="tok-fn">detach</span>()
+before = (theta.<span class="tok-fn">detach</span>().<span class="tok-fn">softmax</span>(-<span class="tok-num">1</span>) * mu).<span class="tok-bi">sum</span>(<span class="tok-num">1</span>).<span class="tok-fn">mean</span>()  <span class="tok-com"># 用真实 mu 解析评估，减小评估噪声</span>
+after = (theta_p.<span class="tok-fn">softmax</span>(-<span class="tok-num">1</span>) * mu).<span class="tok-bi">sum</span>(<span class="tok-num">1</span>).<span class="tok-fn">mean</span>()
+<span class="tok-bi">print</span>(f<span class="tok-str">"MAML 初始策略={theta.detach().softmax(-1).numpy().round(2)}"</span>)
+<span class="tok-bi">print</span>(f<span class="tok-str">"MAML 适应前={before:.3f} 适应后={after:.3f} Oracle={mu.max(1).values.mean():.3f}"</span>)
+
+<span class="tok-com"># ---------- RL^2：适应发生在隐状态演化中，测试时不更新网络参数 ----------</span>
+<span class="tok-kw">class</span> <span class="tok-fn">RL2</span>(nn.Module):
+    <span class="tok-kw">def</span> <span class="tok-fn">__init__</span>(self):
+        <span class="tok-fn">super</span>().<span class="tok-fn">__init__</span>()
+        self.cell = nn.<span class="tok-fn">GRUCell</span>(A + <span class="tok-num">2</span>, <span class="tok-num">32</span>)  <span class="tok-com"># 输入：上一动作 one-hot、上一奖励、终止标志</span>
+        self.head = nn.<span class="tok-fn">Linear</span>(<span class="tok-num">32</span>, A)
+    <span class="tok-kw">def</span> <span class="tok-fn">trial</span>(self, mu, T=<span class="tok-num">20</span>):  <span class="tok-com"># 同一任务连续 T 个回合，回合间只重置环境、不重置隐状态</span>
+        B = <span class="tok-bi">len</span>(mu); h = torch.<span class="tok-fn">zeros</span>(B, <span class="tok-num">32</span>); x = torch.<span class="tok-fn">zeros</span>(B, A + <span class="tok-num">2</span>); x[:, -<span class="tok-num">1</span>] = <span class="tok-num">1</span>
+        logps, rews, ents = [], [], []
+        <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(T):
+            h = self.<span class="tok-fn">cell</span>(x, h)  <span class="tok-com"># h 隐式推断当前任务，并据此调整后续动作</span>
+            dist = torch.distributions.<span class="tok-fn">Categorical</span>(logits=self.<span class="tok-fn">head</span>(h))
+            act = dist.<span class="tok-fn">sample</span>()
+            rew = mu.<span class="tok-fn">gather</span>(<span class="tok-num">1</span>, act[:, <span class="tok-kw">None</span>]).<span class="tok-fn">squeeze</span>(<span class="tok-num">1</span>) + <span class="tok-num">0.10</span> * torch.<span class="tok-fn">randn</span>(B)
+            logps.<span class="tok-fn">append</span>(dist.<span class="tok-fn">log_prob</span>(act)); rews.<span class="tok-fn">append</span>(rew); ents.<span class="tok-fn">append</span>(dist.<span class="tok-fn">entropy</span>())
+            x = torch.<span class="tok-fn">cat</span>([F.<span class="tok-fn">one_hot</span>(act, A).<span class="tok-bi">float</span>(), rew[:, <span class="tok-kw">None</span>], torch.<span class="tok-fn">ones</span>(B, <span class="tok-num">1</span>)], <span class="tok-num">1</span>)
+        <span class="tok-kw">return</span> torch.<span class="tok-fn">stack</span>(logps, <span class="tok-num">1</span>), torch.<span class="tok-fn">stack</span>(rews, <span class="tok-num">1</span>), torch.<span class="tok-fn">stack</span>(ents, <span class="tok-num">1</span>)
+
+net = <span class="tok-fn">RL2</span>(); opt = torch.optim.<span class="tok-fn">Adam</span>(net.<span class="tok-fn">parameters</span>(), lr=<span class="tok-num">3</span>e-<span class="tok-num">3</span>)
+<span class="tok-kw">for</span> it <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">1000</span>):
+    logp, rew, ent = net.<span class="tok-fn">trial</span>(<span class="tok-fn">sample_tasks</span>(<span class="tok-num">128</span>))  <span class="tok-com"># 每批试验各自对应一个新采样任务</span>
+    G = torch.<span class="tok-fn">flip</span>(torch.<span class="tok-fn">cumsum</span>(torch.<span class="tok-fn">flip</span>(rew, [<span class="tok-num">1</span>]), <span class="tok-num">1</span>), [<span class="tok-num">1</span>])  <span class="tok-com"># reward-to-go：探索动作能获得未来回报的信用</span>
+    adv = (G - G.<span class="tok-fn">mean</span>(<span class="tok-num">0</span>, keepdim=<span class="tok-kw">True</span>)) / (G.<span class="tok-fn">std</span>(<span class="tok-num">0</span>, keepdim=<span class="tok-kw">True</span>) + <span class="tok-num">1</span>e-<span class="tok-num">6</span>)  <span class="tok-com"># 同时刻跨任务标准化降方差</span>
+    loss = -(logp * adv.<span class="tok-fn">detach</span>()).<span class="tok-bi">sum</span>(<span class="tok-num">1</span>).<span class="tok-fn">mean</span>() - <span class="tok-num">0.01</span> * ent.<span class="tok-bi">sum</span>(<span class="tok-num">1</span>).<span class="tok-fn">mean</span>()  <span class="tok-com"># 熵项防止过早停止探索</span>
+    opt.<span class="tok-fn">zero_grad</span>(); loss.<span class="tok-fn">backward</span>()
+    nn.utils.<span class="tok-fn">clip_grad_norm_</span>(net.<span class="tok-fn">parameters</span>(), <span class="tok-num">1.0</span>); opt.<span class="tok-fn">step</span>()  <span class="tok-com"># 截断梯度，稳定循环网络训练</span>
+    <span class="tok-kw">if</span> it % <span class="tok-num">250</span> == <span class="tok-num">0</span>: <span class="tok-bi">print</span>(f<span class="tok-str">"RL2 it={it} 试验平均回报={rew.mean():.3f}"</span>)
+
+<span class="tok-kw">with</span> torch.<span class="tok-fn">no_grad</span>():  <span class="tok-com"># 冻结参数 phi，仅靠历史交互更新隐状态来适应新任务</span>
+    _, rew, _ = net.<span class="tok-fn">trial</span>(<span class="tok-fn">sample_tasks</span>(<span class="tok-num">1000</span>))
+<span class="tok-bi">print</span>(f<span class="tok-str">"RL2 前5步={rew[:, :5].mean():.3f} 后5步={rew[:, -5:].mean():.3f}（后段应明显更高）"</span>)</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>1. 任务分布与共享先验：<code>sample_tasks</code> 先按概率 $[0.10,0.40,0.20,0.20,0.10]$ 抽取每个任务的最优臂，再生成真实平均奖励 $\mu$，其主体结构为基础值、随机扰动与最优臂的 $0.65$ 增益之和，最后截断到 $[0.02,0.98]$。这里的 $\mu$ 是平均奖励而非伯努利概率，实际奖励还叠加标准差为 $0.10$ 的高斯噪声。最优臂位置并非均匀分布，第二个臂更常最优，因此元学习能够学到有信息量的初始偏好；若各臂完全对称，初始策略保持均匀并不代表训练失败。</li>
+<li>2. <code>pull</code> 与 MAML 内层适应：<code>pull</code> 从当前 softmax 策略中为每个任务采样 $k$ 次动作，返回所选动作的对数概率和带噪奖励。采样概率被 <code>detach</code> 是正确的，因为动作采样本身不可微，梯度应通过对数概率项传递。<code>adapt</code> 将共享参数 $\theta$ 复制成每个任务一份的 <code>theta_b</code>，默认进行 $2$ 步更新、每步使用 $10$ 次采样、内层学习率 $\alpha=2.0$。优势量减去同一任务内的平均奖励以降低方差；损失先对每任务的样本取均值、再对任务求和，避免批大小直接缩放每个任务的内层梯度。</li>
+<li>3. 二阶梯度与 MAML 外层优化：内层调用 <code>torch.autograd.grad(..., create_graph=True)</code> 保留计算图，并用函数式赋值更新 <code>theta_b</code>，因此外层损失反向传播时能够穿过内层更新，刻画改变初始化 $\theta$ 如何影响适应后的参数 $\theta_i'$。外层每轮采样 $64$ 个新任务，先适应，再用独立采样的 $20$ 次拉臂评估适应后策略，避免在同一批适应数据上评估造成乐观偏差。最终在 $1000$ 个新任务上用真实 $\mu$ 解析计算适应前、适应后和 Oracle 回报；初始策略通常会偏向第二个臂，而适应后策略应进一步转向各任务自己的最优臂。</li>
+<li>4. $\text{RL}^2$ 的网络与试验结构：<code>RL2</code> 使用输入维度为 $A+2$、隐状态维度为 $32$ 的 <code>GRUCell</code>，再由线性层输出 $A$ 个动作的 logits。每个试验持续 $T=20$ 步，初始隐状态 $h_0$ 为零，初始输入仅将终止标志置为 $1$。每一步先根据上一动作、上一奖励和终止标志更新隐状态，再采样动作；由于多臂老虎机没有显式状态，代码省略了一般形式中的 $s_t$。关键点是同一任务内环境每步结束，但隐状态不重置，它承担了在线推断任务和保存探索历史的作用。</li>
+<li>5. $\text{RL}^2$ 的跨时间信用分配：训练时并行采样 $128$ 个任务的完整试验，并通过两次翻转和累积求和得到 reward-to-go $G_t=\sum_{t'=t}^{T-1}r_{t'}$。优势量在同一时刻、跨任务进行标准化，以降低不同任务难度和回报尺度带来的方差。损失对时间求和、对批次取均值，并加入系数为 $0.01$ 的熵奖励。这样早期探索动作的对数概率会乘以包含未来收益的 $G_t$，从而获得“提供信息并改善后续决策”的信用。Adam 学习率为 $3\times10^{-3}$，梯度范数裁剪上限为 $1.0$，用于稳定循环网络的反向传播。</li>
+<li>6. 两种适应机制的测试方式：MAML 在新任务上仍需收集奖励并显式计算梯度，得到任务专属参数 $\theta_i'$；$\text{RL}^2$ 则在 <code>torch.no_grad()</code> 下冻结网络参数 $\phi$，仅靠历史交互更新隐状态。代码比较前 $5$ 步与后 $5$ 步平均奖励，后者应明显更高，说明策略在试验内部完成了推断与利用。需要注意，MAML 的“适应后”指标不计入适应所用的 $20$ 次拉臂成本，而 $\text{RL}^2$ 的试验回报包含探索阶段，公平比较时应统一总交互预算并报告累计回报。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>MAML 内层学习率 $\alpha$</td><td>本例 $2.0$；直接优化 logits 时可从 $0.1\sim2.0$ 试起，深层策略网络常从 $10^{-3}\sim10^{-1}$ 试起</td><td>它与梯度尺度、样本数和损失归一化共同决定有效步长。过小则几步内几乎不适应，过大则 logits 容易饱和或在不同臂之间震荡；应观察一步适应前后的独立验证回报，而不能只看内层训练损失。</td></tr>
+<tr><td>内层步数与每步样本数 $k$</td><td>本例 $2$ 步、每步 $10$ 次采样；常见范围为 $1\sim5$ 步、每任务 $5\sim50$ 条轨迹或回合</td><td>训练与测试的适应预算应尽量一致。步数越多，表达能力越强，但二阶计算图、内存占用和梯度方差也越大；样本太少时，内层更新容易追逐奖励噪声。</td></tr>
+<tr><td>外层学习率与元批大小</td><td>本例 SGD 学习率 $0.5$、每批 $64$ 个任务；神经策略常用 Adam 学习率 $10^{-4}\sim10^{-3}$、每批 $16\sim128$ 个任务</td><td>外层梯度同时受任务采样和轨迹采样影响。元批太小会使初始化更新方向抖动，学习率过大则可能破坏已学到的可适应结构；增大元批通常比单纯降低学习率更能降低任务层面的方差。</td></tr>
+<tr><td>$\text{RL}^2$ 试验长度 $T$</td><td>本例 $20$ 步；一般应与测试允许的总交互步数一致，常见做法是拼接 $2\sim10$ 个回合</td><td>试验太短时策略来不及先辨识任务再利用信息，太长则循环反向传播更难、信用分配更稀疏。若训练和测试的试验长度不同，策略学到的探索节奏可能完全错位。</td></tr>
+<tr><td>GRU 隐状态维度 $d_h$</td><td>本例 $32$；简单任务常用 $32\sim128$，复杂任务可试 $128\sim256$</td><td>隐状态需要编码对任务后验、已尝试动作及其结果的摘要。维度太小会形成信息瓶颈，太大则更容易过拟合训练任务分布并增加优化难度，应以留出任务上的后段回报选型。</td></tr>
+<tr><td>熵系数 $c_{\mathrm{ent}}$ 与梯度裁剪阈值</td><td>本例熵系数 $0.01$、梯度范数上限 $1.0$；熵系数常从 $10^{-3}\sim10^{-2}$ 起调</td><td>熵奖励可防止策略在尚未辨识任务时过早塌缩，但过大时后期仍会随机探索。梯度裁剪能稳定循环网络训练；若几乎每步都触发裁剪，应检查学习率和损失尺度，而不是继续调低阈值。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>二阶计算图被无意切断：若内层梯度计算未设置 <code>create_graph=True</code>，外层通常只保留近似的一阶效应，效果会悄悄退化为类似 FOMAML 的更新；若再对适应后参数调用 <code>detach</code>，元参数甚至收不到有效梯度。调试时检查 <code>theta.grad</code> 是否存在及其范数，并明确区分有意使用一阶近似与实现错误。注意动作采样概率可以 <code>detach</code>，但参与策略梯度的对数概率不能脱离计算图。</li>
+<li>隐状态重置或输入时序错位：$\text{RL}^2$ 中每个回合结束时只能重置环境，不能在同一试验内重置隐状态，否则历史信息被清空，策略无法跨回合推断任务。上一动作和上一奖励必须在下一步才输入，绝不能把当前奖励提前喂给当前动作决策。可用消融实验验证：强制每步重置隐状态后，后段回报应明显下降；若没有下降，说明模型可能没有真正利用历史或存在信息泄漏。</li>
+<li>任务分布与评估预算不一致：训练和测试任务必须来自同一分布 $p(\mathcal{T})$，但测试任务本身应是未见过的新样本。若用适应数据同时做外层评估、重复使用训练任务，或比较时不计 MAML 的适应拉臂成本，结果都会偏乐观。应固定报告适应前回报、适应后回报、Oracle 回报和包含探索成本的累计回报，并使用足够多的留出任务降低评估噪声。</li>
+<li>损失归一化改变有效学习率：内层损失在样本维度和任务维度上使用 <code>mean</code> 还是 <code>sum</code>，会直接改变梯度尺度；修改批大小或 $k$ 后，原先合适的 $\alpha$ 可能突然过大或过小。基线和优势量通常应 <code>detach</code>，否则会引入额外梯度项。调试时记录每任务梯度范数、适应后 logits 的饱和程度和独立验证回报，改变归一化方式后重新调内层与外层学习率。</li>
+<li>探索没有获得未来信用或过早塌缩：若只用即时奖励训练，或折扣因子 $\gamma$ 过小，策略会倾向于立即利用先验最优臂，而不愿尝试能辨识任务的动作；熵系数过低也会导致早期锁定错误臂，过高则后期无法利用。应绘制每个时间步的策略熵、动作分布和平均奖励，确认熵随信息积累逐步下降、后段回报上升，并优先使用覆盖整个试验的 reward-to-go 或总回报进行信用分配。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 为什么元强化学习不能只优化初始策略在所有任务上的平均回报，而要优化适应之后的回报？请结合 MAML 与 $\text{RL}^2$ 说明两种适应机制的区别，并解释元策略为什么必须同时学会探索与利用。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>核心区别在于优化对象不同。普通多任务训练优化的是同一个初始参数 $\theta$ 在各任务上的直接表现，容易得到一个对所有任务都尚可、但对任一具体任务都不够好的折中策略；元强化学习优化的则是“先适应、再评价”的全过程，即 $\mathcal{J}_{\text{meta}}(\theta)=\mathbb{E}_{\mathcal{T}_i\sim p(\mathcal{T})}[J_{\mathcal{T}_i}(\theta_i')]$，其中 $\mathcal{T}_i$ 是从任务分布 $p(\mathcal{T})$ 中采样的任务，$\theta_i'$ 是在该任务上适应后的参数。因此学到的不是单一最优策略，而是可迁移的适应能力，评价顺序不能交换。</p>
+<p>MAML 把适应写成显式梯度更新：$\theta_i'=\theta-\alpha\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta)$，其中 $\mathcal{L}_{\mathcal{T}_i}(\theta)=-J_{\mathcal{T}_i}(\theta)$，$\alpha$ 是内层步长。外层再优化初始参数 $\theta$，使各任务适应后的 $\theta_i'$ 表现都好。其外层梯度为 $\nabla_\theta\mathcal{L}_{\mathcal{T}_i}(\theta_i')=(I-\alpha\nabla_\theta^2\mathcal{L}_{\mathcal{T}_i}(\theta))\nabla_{\theta_i'}\mathcal{L}_{\mathcal{T}_i}(\theta_i')$，说明它寻找的是对梯度敏感、少量轨迹和几步更新就能大幅改进的初始化；一阶近似会把修正因子 $I-\alpha\nabla_\theta^2\mathcal{L}_{\mathcal{T}_i}(\theta)$ 简化为 $I$，以降低二阶梯度的计算与方差代价。</p>
+<p>$\text{RL}^2$ 则把适应写成循环网络隐状态的演化：$h_t=f_\phi(h_{t-1},s_t,a_{t-1},r_{t-1},d_{t-1})$。这里 $h_t$ 相当于根据历史推断出的任务表示，策略据此调整动作；测试时网络参数 $\phi$ 不更新，适应完全发生在前向传播中。简言之，MAML 靠参数梯度适应，$\text{RL}^2$ 靠隐状态推断适应。</p>
+<p>元策略还必须兼顾探索与利用，因为它按跨回合总回报训练，前期动作不仅影响即时奖励 $r_t$，还决定后续能获得多少辨识任务的信息。若只按单个回合优化，策略可能过早利用当前猜测、牺牲信息价值；合理的元策略应先通过探索推断任务，再利用推断结果获取回报。此外，这种泛化依赖训练与测试任务来自相近的 $p(\mathcal{T})$，分布差异过大时，学到的适应能力也可能失效。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 设元训练时以相同概率采样两个一维任务，其损失分别为 $\mathcal{L}_1(\theta)=\frac{1}{2}(\theta-2)^2$ 和 $\mathcal{L}_2(\theta)=\frac{1}{4}(\theta+2)^2$，即 $p(\mathcal{T}_1)=p(\mathcal{T}_2)=\frac{1}{2}$。初始参数为 $\theta=0$，MAML 内层只做一步梯度更新 $\theta_i'=\theta-\alpha\nabla_\theta\mathcal{L}_i(\theta)$，其中 $\alpha=0.5$；外层步长为 $\beta=0.1$。请手算：(1) 两个任务适应后的参数 $\theta_1'$、$\theta_2'$，以及适应前后的平均元损失；(2) 保留二阶项时的精确外层梯度与一次外层更新后的参数；(3) 一阶近似 FOMAML 的外层梯度与更新后的参数，并说明两者更新方向为何不同。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p><b>第 1 步：求内层梯度并完成适应</b></p>
+<p>两个任务的一阶、二阶导数分别为</p>
+<p>$\nabla_\theta\mathcal{L}_1(\theta)=\theta-2$，$\nabla_\theta^2\mathcal{L}_1(\theta)=1$；</p>
+<p>$\nabla_\theta\mathcal{L}_2(\theta)=\frac{1}{2}(\theta+2)$，$\nabla_\theta^2\mathcal{L}_2(\theta)=\frac{1}{2}$。</p>
+<p>在初始参数 $\theta=0$ 处，两个任务的梯度为</p>
+<p>$\nabla_\theta\mathcal{L}_1(0)=-2$，$\nabla_\theta\mathcal{L}_2(0)=1$。</p>
+<p>因此一步内层更新后得到</p>
+<p>$\theta_1'=0-0.5\times(-2)=1$，</p>
+<p>$\theta_2'=0-0.5\times 1=-0.5$。</p>
+<p>适应前两个任务的损失为 $\mathcal{L}_1(0)=\frac{1}{2}(-2)^2=2$ 和 $\mathcal{L}_2(0)=\frac{1}{4}(2)^2=1$，平均损失为 $\frac{2+1}{2}=1.5$。适应后则有 $\mathcal{L}_1(\theta_1')=\mathcal{L}_1(1)=\frac{1}{2}(1-2)^2=0.5$，以及 $\mathcal{L}_2(\theta_2')=\mathcal{L}_2(-0.5)=\frac{1}{4}(-0.5+2)^2=0.5625$。所以平均元损失为</p>
+<p>$\mathcal{L}_{\text{meta}}(0)=\frac{1}{2}\big[\mathcal{L}_1(\theta_1')+\mathcal{L}_2(\theta_2')\big]=\frac{0.5+0.5625}{2}=0.53125$。</p>
+<p>即一步适应使平均损失从 $1.5$ 降至 $0.53125$。</p>
+<p><b>第 2 步：计算保留二阶项的精确外层梯度</b></p>
+<p>由链式法则，单个任务的外层梯度为</p>
+<p>$\nabla_\theta\mathcal{L}_i(\theta_i')=\big(1-\alpha\nabla_\theta^2\mathcal{L}_i(\theta)\big)\nabla_{\theta_i'}\mathcal{L}_i(\theta_i')$。</p>
+<p>对第一个任务，适应后梯度为 $\nabla_{\theta_1'}\mathcal{L}_1(\theta_1')=1-2=-1$，曲率修正因子为 $1-0.5\times 1=0.5$，故其外层梯度为 $0.5\times(-1)=-0.5$。</p>
+<p>对第二个任务，适应后梯度为 $\nabla_{\theta_2'}\mathcal{L}_2(\theta_2')=\frac{1}{2}(-0.5+2)=0.75$，曲率修正因子为 $1-0.5\times\frac{1}{2}=0.75$，故其外层梯度为 $0.75\times 0.75=0.5625$。</p>
+<p>两个任务等概率出现，所以精确元梯度为</p>
+<p>$\nabla_\theta\mathcal{L}_{\text{meta}}(0)=\frac{-0.5+0.5625}{2}=0.03125$。</p>
+<p>使用外层步长 $\beta=0.1$ 更新，得到</p>
+<p>$\theta_{\text{new}}=0-0.1\times 0.03125=-0.003125$。</p>
+<p><b>第 3 步：计算一阶近似并比较</b></p>
+<p>FOMAML 把曲率修正因子 $1-\alpha\nabla_\theta^2\mathcal{L}_i(\theta)$ 近似为 $1$，只保留适应后的梯度，因此近似元梯度为</p>
+<p>$\nabla_\theta\mathcal{L}_{\text{meta}}^{\text{FO}}(0)\approx\frac{-1+0.75}{2}=-0.125$。</p>
+<p>相应更新为</p>
+<p>$\theta_{\text{new}}^{\text{FO}}=0-0.1\times(-0.125)=0.0125$。</p>
+<p>两者方向相反：精确更新得到 $\theta_{\text{new}}=-0.003125$，而 FOMAML 得到 $\theta_{\text{new}}^{\text{FO}}=0.0125$。原因是第一个任务曲率更大，其修正因子 $0.5$ 小于第二个任务的 $0.75$，所以精确梯度对第一个任务的负梯度收缩得更多，使第二个任务的正梯度略占优势；一阶近似忽略这种差别，相对高估了第一个任务的影响，因而改变了总梯度的符号。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题：保持 MAML 的训练过程与 <code>adapt</code> 的内层适应预算不变，只把训练后的评估改成任务分布偏移实验。原代码中 <code>sample_tasks(n)</code> 直接读取全局变量 <code>BEST_P</code>，训练后只用 <code>mu = sample_tasks(1000)</code> 在原任务分布上评估。请完成以下改造并预测现象：(1) 将 <code>sample_tasks</code> 改为显式接收任务分布参数，并同步修改全文所有调用；(2) 写一个 <code>evaluate(p, label)</code> 函数，分别在原分布与偏移分布 <code>torch.tensor([0.70, 0.05, 0.05, 0.10, 0.10])</code> 上各采样 $5000$ 个任务，报告适应前回报、适应后回报与 Oracle 回报；(3) 预测两组 <code>before</code>、<code>after</code>、<code>oracle</code> 的相对大小，并结合元初始化编码的先验、初始探索覆盖和内层梯度，解释为什么适应只能部分补救分布偏移。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>关键是只改变测试任务分布 $p(\mathcal{T})$，不改变已经训练好的元初始化 $\theta$，也不改变 <code>adapt</code> 的适应预算，否则无法判断性能变化究竟来自分布偏移，还是来自重新训练。</p>
+<p>第一，把 <code>sample_tasks</code> 改为显式接收分布参数：</p>
+<pre class="code"><code>def sample_tasks(p, n):
+    best = torch.multinomial(p, n, replacement=True)
+    mu = 0.25 + 0.08 * torch.randn(n, A) + 0.65 * F.one_hot(best, A).float()
+    return mu.clamp(0.02, 0.98)</code></pre>
+<p>训练循环中的调用相应改为 <code>mu = sample_tasks(BEST_P, 64)</code>；后面 $\text{RL}^2$ 部分若也有 <code>sample_tasks(...)</code> 调用，同样把第一个参数补为 <code>BEST_P</code>。不要在训练前直接修改 <code>BEST_P</code>，那会变成在偏移分布上重新训练，而不是测试元泛化。</p>
+<p>第二，把 MAML 训练后原来的单次评估代码替换为可复用的评估函数：</p>
+<pre class="code"><code>print(f"MAML 初始策略={theta.detach().softmax(-1).numpy().round(2)}")
+
+def evaluate(p, label):
+    torch.manual_seed(123)  # 两组评估使用相同的随机数流结构，降低比较噪声
+    mu = sample_tasks(p, 5000)
+    theta_p = adapt(mu, theta).detach()  # 保持 steps、k、alpha 的默认值不变
+    before = (theta.detach().softmax(-1) * mu).sum(1).mean()
+    after = (theta_p.softmax(-1) * mu).sum(1).mean()
+    oracle = mu.max(1).values.mean()
+    print(f"{label}: before={before:.3f} after={after:.3f} Oracle={oracle:.3f}")
+    return before, after, oracle
+
+evaluate(BEST_P, "ID")
+evaluate(torch.tensor([0.70, 0.05, 0.05, 0.10, 0.10]), "shift")</code></pre>
+<p>预期现象是以下相对关系，而不是某个固定数值：</p>
+<p>- $\text{before}_{\text{shift}}&lt;\text{before}_{\text{ID}}$；
+- $\text{after}_{\text{shift}}&lt;\text{after}_{\text{ID}}$；
+- $\text{before}_{\text{shift}}&lt;\text{after}_{\text{shift}}$，且 $\text{before}_{\text{ID}}&lt;\text{after}_{\text{ID}}$；
+- $\text{oracle}_{\text{shift}}\approx\text{oracle}_{\text{ID}}$，因此偏移分布下 $\text{oracle}-\text{after}$ 的差距通常更大。</p>
+<p>原因是元初始化已经编码了训练分布的先验：原分布中 $p(\text{best}=1)=0.40$，所以初始策略通常更偏向下标为 $1$ 的臂；偏移后最优臂大多变成下标为 $0$ 的臂，但初始策略给它的采样概率相对不足，于是适应前回报下降。适应后回报仍会上升，因为内层采样到的高奖励会通过策略梯度提高相应臂的 logit；但 <code>adapt</code> 默认只有 <code>steps=2</code>、<code>k=10</code>，补救能力有限。特别是对单个任务，若某个臂在一次内层采样中从未被选中，设代码中的 <code>adv</code> 对应 $\hat A_i$、当前选臂概率为 $\pi_j$，则该臂 logit 的梯度为 $\nabla_{\theta_j}\mathcal{L}=-\frac{1}{k}\sum_{i=1}^{k}\hat A_i(\mathbf{1}[a_i=j]-\pi_j)=\pi_j\frac{1}{k}\sum_{i=1}^{k}\hat A_i=0$，因为减去平均奖励基线后有 $\sum_{i=1}^{k}\hat A_i=0$。也就是说，未被探索到的最优臂在这一批数据中得不到直接的梯度信号，其他臂的 logit 更新还可能通过 softmax 归一化进一步挤压它的概率。</p>
+<p>Oracle 回报在两组评估中应大致相同，因为改变的只是“哪个臂最可能被增强”，每个任务中各臂真实平均奖励的整体构成没有改变。由此可见，元学习学到的是与训练任务分布相匹配的先验和适应方式；分布偏移时，适应能缓解问题，但不能保证完全恢复同分布性能。若想提高抗偏移能力，需要在元训练时覆盖更宽的任务分布，或在测试时增加探索覆盖与适应预算，同时接受同分布性能或样本效率上的权衡。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Finn, Abbeel &amp; Levine, 2017, Model-Agnostic Meta-Learning for Fast Adaptation of Deep Networks, arXiv:1703.03400</li>
+<li>Duan et al., 2016, $\text{RL}^2$: Fast Reinforcement Learning via Slow Reinforcement Learning, arXiv:1611.02779</li>
+<li>Wang et al., 2016, Learning to Reinforcement Learn, arXiv:1611.05763</li>
+<li>Nichol, Achiam &amp; Schulman, 2018, On First-Order Meta-Learning Algorithms, arXiv:1803.02999</li>
+<li>Rakelly et al., 2019, Efficient Off-Policy Meta-Reinforcement Learning via Probabilistic Context Variables, arXiv:1903.08254</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-28.html">← 上一课：层级强化学习</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 29 课（即将更新）</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=7608945"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
