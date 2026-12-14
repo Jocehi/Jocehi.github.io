@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 30 课 · RLHF 人类反馈强化学习 · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 30 课 · RLHF 人类反馈强化学习</h1>
+<p class="meta">第 30 课 · RLHF 人类反馈强化学习 · RL 算法每日精讲 · 2026 年 12 月 14 日 · 前沿应用 · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：PPO、奖励模型</p>
+<div class="thesis">用人类偏好训奖励模型，再以PPO优化策略对齐人类意图。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · RLHF 人类反馈强化学习 · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>在许多真实任务中，“好回答”难以用一条事先写死的规则或可微损失函数完整定义：例如对话助手既要正确、相关、有帮助，又要语气得体、拒绝有害请求并承认不确定性；仅靠监督微调模仿示范文本，模型学到的是示范的表面分布，却未必知道在多个看似合理的回答中人类更偏好哪一个，也难以对自身采样出的新回答给出优劣判断。RLHF 要解决的正是这种奖励函数未知、但人类比较判断相对容易获得的对齐问题，典型场景包括大语言模型指令对齐、文本摘要、代码生成与对话系统，也可推广到机器人等难以手工设计奖励的任务。其输入通常包括三部分：一是已完成监督微调的初始策略 $\pi_{\mathrm{SFT}}$ 与参考策略 $\pi_{\mathrm{ref}}$，二是提示分布 $\mathcal{D}$ 中的提示 $x$，三是人类对同一提示下两个候选回答 $y_w$ 与 $y_l$ 的偏好标注，其中下标分别表示更受偏好与较不受偏好的一方。其输出是经过对齐优化的新策略 $\pi_{\theta}$，希望它在新提示上生成的回答更符合人类意图，同时不偏离参考策略过远，以免语言能力退化或钻奖励模型的空子。形式上，可把提示视为状态、生成回答视为动作序列、人类满意度视为未知奖励；但由于逐词奖励难以标注，实践中多在完整回答结束后给出一个标量分数，因此这是一个奖励需从偏好数据中间接推断的序列决策问题。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>先用监督微调得到能遵循指令格式的初始策略，再让人类只做相对容易的成对比较，而非要求标注者为每个回答打绝对分数。</li>
+<li>奖励模型以 Bradley-Terry 模型把偏好概率写成 $\sigma(r_{\phi}(x,y_w)-r_{\phi}(x,y_l))$，从而把定性的偏好标注转化为可优化的标量奖励 $r_{\phi}(x,y)$。</li>
+<li>策略优化阶段把奖励模型分数当作环境奖励，并加入惩罚项 $-\beta D_{\mathrm{KL}}(\pi_{\theta}(\cdot\mid x)\|\pi_{\mathrm{ref}}(\cdot\mid x))$，在提升人类偏好与保持原有语言能力之间权衡。</li>
+<li>通常采用 PPO 在线采样当前策略的回答并更新策略，因为奖励只在回答结束时给出，价值函数需要估计整段生成的期望回报以降低梯度方差。</li>
+<li>奖励模型只是人类偏好的代理而非真理本身，必须用留出集评估、人工抽检、限制偏离程度与迭代收集新偏好数据来抑制奖励黑客与分布外失效。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与此前讲过的 PPO 相比，PPO 本身只回答“在奖励函数已知的环境中如何稳定地改进策略”，它默认奖励可由环境直接给出；RLHF 则把问题向前推进了一步，先从人类成对偏好中学习奖励模型，再把该模型当作可查询的奖励来源接入 PPO，并用参考策略约束防止策略为了高分而生成怪异文本，因此它解决了奖励难以手工定义、只能靠人类判断的对齐问题。与仅做监督微调相比，RLHF 能利用“哪个回答更好”的比较信号优化模型自身采样出的回答，通常更贴近人类偏好；与后来的 DPO 相比，RLHF 的在线采样与显式奖励模型更灵活、可复用于打分和筛选，但代价也明显更高：需要昂贵且可能不一致的人工标注，训练流程包含多个相互影响的模型，计算与调参成本大，还面临奖励黑客、分布偏移和对齐税等风险，其中所谓对齐税指对齐后某些原有能力下降的现象。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>初始化策略</b>输入示范数据与初始语言模型，监督微调得到 $\pi_{\mathrm{SFT}}$，并令 $\pi_{\mathrm{ref}}=\pi_{\mathrm{SFT}}$、$\pi_{\theta}=\pi_{\mathrm{SFT}}$。输出能遵循指令格式的初始策略。</li>
+<li><span class="chip kind-feedback">反馈</span><b>收集偏好</b>对提示 $x\sim\mathcal{D}$ 采样多个候选回答，请标注者排序并构造 $\mathcal{D}_{\mathrm{pref}}=\{(x,y_w,y_l)\}$。输出成对偏好数据，其中 $y_w$ 优于 $y_l$。</li>
+<li><span class="chip kind-update">更新</span><b>训练奖励模型</b>以 $\mathcal{L}_{\mathrm{RM}}(\phi)=-\mathbb{E}[\log\sigma(r_{\phi}(x,y_w)-r_{\phi}(x,y_l))]$ 训练奖励模型，并用留出集检查排序准确率。输出可给完整回答打分的 $r_{\phi}(x,y)$。</li>
+<li><span class="chip kind-act">行动</span><b>采样回答</b>采样提示 $x\sim\mathcal{D}$，由当前策略逐词生成 $y\sim\pi_{\theta}(\cdot\mid x)$，同时记录每个词的对数概率。输出待评分回答及其生成轨迹。</li>
+<li><span class="chip kind-feedback">反馈</span><b>计算总奖励</b>计算 $R(x,y)=r_{\phi}(x,y)-\beta\log\frac{\pi_{\theta}(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}$，把偏好分数与偏离惩罚合成总奖励。输出标量反馈 $R(x,y)$。</li>
+<li><span class="chip kind-compute">计算</span><b>估计优势</b>用价值函数 $V_{\psi}$ 估计整段生成的期望回报，并据实际回报计算优势 $\hat{A}$。输出用于降低策略梯度方差的优势估计。</li>
+<li><span class="chip kind-update">更新</span><b>更新策略</b>以截断代理目标 $\mathcal{L}_{\mathrm{PPO}}(\theta)$ 更新策略参数 $\theta$，同时拟合实际回报更新价值参数 $\psi$。输出新一轮策略 $\pi_{\theta}$ 与价值函数 $V_{\psi}$。</li>
+<li><span class="chip kind-loop">循环</span><b>评估与循环</b>在留出提示上做人工评估，检查偏好、语言质量与奖励黑客迹象；未达标则回到采样回答继续迭代，必要时补充新偏好数据，达标则输出对齐后的策略 $\pi_{\theta}$。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>Bradley-Terry 偏好概率</h4>
+<div>$$P(y_w \succ y_l \mid x)=\sigma\big(r_{\phi}(x,y_w)-r_{\phi}(x,y_l)\big)$$</div>
+<p>它假设每个回答背后有一个潜在标量分数 $r_{\phi}(x,y)$，人类选择只取决于两者的分数差。分数差越大，$y_w$ 被偏好的概率越接近 $1$；分数差为 $0$ 时概率为 $0.5$。</p>
+<ul>
+<li>$x$：提示，即用户输入</li>
+<li>$y_w$：同一提示下更受人类偏好的回答</li>
+<li>$y_l$：同一提示下较不受人类偏好的回答</li>
+<li>$r_{\phi}(x,y)$：参数为 $\phi$ 的奖励模型给回答 $y$ 的标量分数</li>
+<li>$\sigma(\cdot)$：Sigmoid 函数，把实数分数差映射为概率</li>
+<li>$\succ$：表示左侧回答被偏好于右侧回答</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>奖励模型损失</h4>
+<div>$$\mathcal{L}_{\mathrm{RM}}(\phi)=-\mathbb{E}_{(x,y_w,y_l)\sim\mathcal{D}_{\mathrm{pref}}}\left[\log\sigma\big(r_{\phi}(x,y_w)-r_{\phi}(x,y_l)\big)\right]$$</div>
+<p>这是偏好概率的负对数似然：模型越是给 $y_w$ 高于 $y_l$ 的分数，损失越小。用梯度下降最小化它，就把定性的成对比较转化成了可优化的标量奖励 $r_{\phi}(x,y)$。</p>
+<ul>
+<li>$\phi$：奖励模型的参数</li>
+<li>$\mathcal{D}_{\mathrm{pref}}$：人类成对偏好数据集</li>
+<li>$\mathbb{E}$：对偏好数据分布取期望，实践中用小批量平均近似</li>
+<li>$\mathcal{L}_{\mathrm{RM}}(\phi)$：奖励模型的训练损失，越小表示排序越符合人类偏好</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>KL 正则化对齐目标</h4>
+<div>$$J(\theta)=\mathbb{E}_{x\sim\mathcal{D},\,y\sim\pi_{\theta}(\cdot\mid x)}\left[r_{\phi}(x,y)-\beta D_{\mathrm{KL}}\big(\pi_{\theta}(\cdot\mid x)\|\pi_{\mathrm{ref}}(\cdot\mid x)\big)\right]$$</div>
+<p>策略既要最大化奖励模型分数 $r_{\phi}(x,y)$，又不能偏离参考策略 $\pi_{\mathrm{ref}}$ 太远。系数 $\beta$ 越大，惩罚越强、策略越保守；$\beta$ 越小，越激进地追逐奖励，也越容易钻奖励模型的空子。</p>
+<ul>
+<li>$\theta$：待优化策略的参数</li>
+<li>$\pi_{\theta}(\cdot\mid x)$：当前策略在提示 $x$ 下生成回答的分布</li>
+<li>$\pi_{\mathrm{ref}}(\cdot\mid x)$：参考策略，通常取监督微调后的策略</li>
+<li>$\beta$：KL 惩罚系数，控制偏离参考策略的代价</li>
+<li>$D_{\mathrm{KL}}(\cdot\|\cdot)$：KL 散度，衡量两个分布的偏离程度</li>
+<li>$\mathcal{D}$：训练提示的分布</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>PPO 截断代理目标</h4>
+<div>$$\mathcal{L}_{\mathrm{PPO}}(\theta)=\mathbb{E}_t\left[\min\big(\rho_t(\theta)\hat{A}_t,\ \mathrm{clip}(\rho_t(\theta),1-\epsilon,1+\epsilon)\hat{A}_t\big)\right]$$</div>
+<p>它用优势 $\hat{A}_t$ 判断当前词的生成动作比平均水平好还是差，并通过截断限制新旧策略的概率比 $\rho_t(\theta)$，避免单步更新过大。由于奖励只在回答结束时给出，$\hat{A}_t$ 需要借助价值函数估计整段生成的期望回报。</p>
+<ul>
+<li>$\rho_t(\theta)=\frac{\pi_{\theta}(a_t\mid s_t)}{\pi_{\theta_{\mathrm{old}}}(a_t\mid s_t)}$：新旧策略在状态 $s_t$ 下选择词 $a_t$ 的概率比</li>
+<li>$\hat{A}_t$：第 $t$ 步的优势估计，正值表示该动作优于价值基线</li>
+<li>$\epsilon$：截断范围，限制单步策略变化幅度</li>
+<li>$s_t$：生成第 $t$ 个词前的上下文状态</li>
+<li>$a_t$：第 $t$ 步生成的词，即动作</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第1步：人类难以给回答打绝对分，但成对比较相对容易，因此先假设每个回答有一个潜在分数 $r_{\phi}(x,y)$，偏好概率只由分数差决定。</p>
+<div>$$P(y_w\succ y_l\mid x)=\sigma\big(r_{\phi}(x,y_w)-r_{\phi}(x,y_l)\big)$$</div>
+</li>
+<li>
+<p>第2步：把每条偏好标注看作一次伯努利观测，最大化其似然等价于最小化负对数似然，这就是奖励模型的训练目标。</p>
+<div>$$\mathcal{L}_{\mathrm{RM}}(\phi)=-\mathbb{E}_{(x,y_w,y_l)\sim\mathcal{D}_{\mathrm{pref}}}\left[\log\sigma\big(r_{\phi}(x,y_w)-r_{\phi}(x,y_l)\big)\right]$$</div>
+</li>
+<li>
+<p>第3步：记分数差为 $\Delta r=r_{\phi}(x,y_w)-r_{\phi}(x,y_l)$，对损失求梯度可得权重因子 $1-\sigma(\Delta r)$，排序越错、更新越强，排序已很确定时更新自动变弱。</p>
+<div>$$\nabla_{\phi}\mathcal{L}_{\mathrm{RM}}=-(1-\sigma(\Delta r))\big(\nabla_{\phi}r_{\phi}(x,y_w)-\nabla_{\phi}r_{\phi}(x,y_l)\big)$$</div>
+</li>
+<li>
+<p>第4步：数值例子中设 $r_{\phi}(x,y_w)=2.0$、$r_{\phi}(x,y_l)=0.5$，则 $\Delta r=1.5$，偏好概率为 $\sigma(1.5)\approx0.818$，单条损失为 $-\log 0.818\approx0.201$。</p>
+</li>
+<li>
+<p>第5步：若模型把顺序排反，使 $\Delta r=-1.5$，则偏好概率降为约 $0.182$，损失升为约 $1.701$，梯度权重 $1-\sigma(\Delta r)$ 也从约 $0.182$ 升为约 $0.818$，从而强力纠正。</p>
+</li>
+<li>
+<p>第6步：奖励模型训好后，策略优化不能只追逐 $r_{\phi}(x,y)$，否则会偏离语言分布并产生奖励黑客，因此在目标中加入相对于 $\pi_{\mathrm{ref}}$ 的 KL 惩罚。</p>
+<div>$$J(\theta)=\mathbb{E}_{x\sim\mathcal{D},\,y\sim\pi_{\theta}(\cdot\mid x)}\left[r_{\phi}(x,y)-\beta D_{\mathrm{KL}}\big(\pi_{\theta}(\cdot\mid x)\|\pi_{\mathrm{ref}}(\cdot\mid x)\big)\right]$$</div>
+</li>
+<li>
+<p>第7步：固定提示 $x$ 并对 $\pi_{\theta}(\cdot\mid x)$ 求最优解，可得最优策略是在参考策略基础上按 $\exp(r_{\phi}(x,y)/\beta)$ 重新加权，说明 $\beta$ 直接控制偏离的激进程度。</p>
+<div>$$\pi^{*}(y\mid x)=\frac{\pi_{\mathrm{ref}}(y\mid x)\exp\big(r_{\phi}(x,y)/\beta\big)}{Z(x)}$$</div>
+</li>
+<li>
+<p>第8步：实际采样时用单条回答的对数概率比估计 KL 惩罚，得到可直接喂给 PPO 的总奖励。</p>
+<div>$$R(x,y)=r_{\phi}(x,y)-\beta\log\frac{\pi_{\theta}(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}$$</div>
+</li>
+<li>
+<p>第9步：再看数值例子，设 $r_{\phi}(x,y)=3.0$、$\beta=0.2$、对数概率比为 $2.5$，则 $R(x,y)=3.0-0.2\times2.5=2.5$；若对数概率比涨到 $10$，即使奖励分数不变，总奖励也只剩 $1.0$。</p>
+</li>
+<li>
+<p>第10步：由于 $R(x,y)$ 只在回答结束时给出，PPO 用价值函数 $V_{\psi}$ 作基线估计优势 $\hat{A}$ 以降低梯度方差，再用截断目标小步更新 $\theta$，并靠留出评估与人工抽检抑制奖励模型作为代理带来的分布外失效。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>阶段一：监督微调与偏好数据收集</h4>
+<div class="step"><span class="stepnum">·</span> 输入：示范数据、提示集合 $\mathcal{D}$、初始语言模型、惩罚系数 $\beta$、学习率 $\eta$</div>
+<div class="step"><span class="stepnum">·</span> 用示范数据微调得到 $\pi_{\mathrm{SFT}}$，并令 $\pi_{\mathrm{ref}} \leftarrow \pi_{\mathrm{SFT}}$</div>
+<div class="step"><span class="stepnum">·</span> 对每个提示 $x \sim \mathcal{D}$，采样多个候选回答并请标注者排序</div>
+<div class="step"><span class="stepnum">·</span> 构造偏好数据集 $\mathcal{D}_{\mathrm{pref}} = \{(x, y_w, y_l)\}$</div>
+</div>
+<div class="pseudo">
+<h4>阶段二：训练奖励模型 $r_{\phi}$</h4>
+<div class="step"><span class="stepnum">·</span> 初始化奖励模型参数 $\phi$，通常在语言模型后接标量输出头</div>
+<div class="step"><span class="stepnum">·</span> 重复遍历 $\mathcal{D}_{\mathrm{pref}}$ 中的小批量样本</div>
+<div class="step"><span class="stepnum">·</span> 计算偏好损失 $\mathcal{L}_{\mathrm{RM}}(\phi) = -\mathbb{E}_{(x,y_w,y_l)}[\log \sigma(r_{\phi}(x,y_w)-r_{\phi}(x,y_l))]$</div>
+<div class="step"><span class="stepnum">·</span> 用梯度下降更新 $\phi \leftarrow \phi - \eta \nabla_{\phi} \mathcal{L}_{\mathrm{RM}}(\phi)$</div>
+<div class="step"><span class="stepnum">·</span> 在留出偏好集上验证排序准确率并校准奖励尺度</div>
+</div>
+<div class="pseudo">
+<h4>阶段三：用 PPO 优化策略 $\pi_{\theta}$</h4>
+<div class="step"><span class="stepnum">·</span> 初始化 $\pi_{\theta} \leftarrow \pi_{\mathrm{SFT}}$，并初始化价值函数 $V_{\psi}$</div>
+<div class="step"><span class="stepnum">·</span> 重复以下步骤直至达到预定迭代轮数或评估指标不再提升</div>
+<div class="step"><span class="stepnum">·</span> 采样提示 $x \sim \mathcal{D}$，由当前策略生成回答 $y \sim \pi_{\theta}(\cdot \mid x)$</div>
+<div class="step"><span class="stepnum">·</span> 计算总奖励 $R(x,y) = r_{\phi}(x,y) - \beta \log \frac{\pi_{\theta}(y \mid x)}{\pi_{\mathrm{ref}}(y \mid x)}$</div>
+<div class="step"><span class="stepnum">·</span> 用 $V_{\psi}$ 估计优势 $\hat{A}$，并构造 PPO 的截断代理目标 $\mathcal{L}_{\mathrm{PPO}}(\theta)$</div>
+<div class="step"><span class="stepnum">·</span> 更新策略参数 $\theta$ 以最大化 $\mathcal{L}_{\mathrm{PPO}}(\theta)$，同时更新 $\psi$ 以拟合实际回报</div>
+<div class="step"><span class="stepnum">·</span> 定期用人工评估与留出提示检查对齐效果、语言质量和奖励黑客迹象</div>
+<div class="step"><span class="stepnum">·</span> 输出：对齐后的策略 $\pi_{\theta}$</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+
+rng = np.random.<span class="tok-fn">default_rng</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定种子便于复现实验</span>
+P, K, D = <span class="tok-num">6</span>, <span class="tok-num">16</span>, <span class="tok-num">5</span>  <span class="tok-com"># 6个提示、每题16个候选回答、5维回答特征（把文本生成抽象成候选选择）</span>
+features = rng.<span class="tok-fn">normal</span>(size=(P, K, D))  <span class="tok-com"># f(x,y)：如有用性、冗长程度、礼貌程度等特征</span>
+w_true = np.<span class="tok-fn">array</span>([<span class="tok-num">0.9</span>, -<span class="tok-num">0.6</span>, <span class="tok-num">0.4</span>, <span class="tok-num">0.0</span>, -<span class="tok-num">1.0</span>])  <span class="tok-com"># 人类真实偏好权重，仅用于模拟标注与最终评估</span>
+true_r = features @ w_true  <span class="tok-com"># (P,K)，训练奖励模型和策略时不可直接使用，避免信息泄漏</span>
+
+<span class="tok-kw">def</span> <span class="tok-fn">softmax</span>(z):  <span class="tok-com"># 按候选回答维度归一化，减最大值防溢出</span>
+    e = np.<span class="tok-fn">exp</span>(z - z.<span class="tok-bi">max</span>(axis=<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>))
+    <span class="tok-kw">return</span> e / e.<span class="tok-bi">sum</span>(axis=<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+
+<span class="tok-kw">def</span> <span class="tok-fn">sigmoid</span>(z):
+    <span class="tok-kw">return</span> <span class="tok-num">1.0</span> / (<span class="tok-num">1.0</span> + np.<span class="tok-fn">exp</span>(-z))
+
+<span class="tok-com"># 阶段一：监督微调得到参考策略；w_sft 与真实偏好不完全一致，模拟SFT只学到格式与粗糙偏好</span>
+w_sft = np.<span class="tok-fn">array</span>([<span class="tok-num">0.4</span>, <span class="tok-num">0.3</span>, <span class="tok-num">0.2</span>, <span class="tok-num">0.9</span>, <span class="tok-num">0.0</span>])
+pi_ref = <span class="tok-fn">softmax</span>(<span class="tok-num">0.8</span> * (features @ w_sft))
+theta = np.<span class="tok-fn">log</span>(pi_ref).<span class="tok-fn">copy</span>()  <span class="tok-com"># 策略用每题的候选logits参数化，初始化为SFT策略</span>
+
+<span class="tok-com"># 人类只做成对比较：按Bradley-Terry概率由真实效用决定胜者，而非打绝对分</span>
+N = <span class="tok-num">3000</span>
+xs = rng.<span class="tok-fn">integers</span>(<span class="tok-num">0</span>, P, N)
+y1 = rng.<span class="tok-fn">integers</span>(<span class="tok-num">0</span>, K, N)
+y2 = (y1 + rng.<span class="tok-fn">integers</span>(<span class="tok-num">1</span>, K, N)) % K  <span class="tok-com"># 保证两个候选不同</span>
+p_win1 = <span class="tok-fn">sigmoid</span>(true_r[xs, y1] - true_r[xs, y2])
+win1 = rng.<span class="tok-fn">random</span>(N) &lt; p_win1
+y_w = np.<span class="tok-fn">where</span>(win1, y1, y2)
+y_l = np.<span class="tok-fn">where</span>(win1, y2, y1)
+diff = features[xs, y_w] - features[xs, y_l]  <span class="tok-com"># 偏好只依赖胜负回答的特征差</span>
+diff_tr, diff_te = diff[:<span class="tok-num">2400</span>], diff[<span class="tok-num">2400</span>:]  <span class="tok-com"># 留出600对偏好检查奖励模型泛化，而非只看训练集</span>
+
+<span class="tok-com"># 阶段二：训练奖励模型 r_phi(x,y)=phi·f(x,y)，最小化 -log sigmoid(r_w-r_l)</span>
+phi = np.<span class="tok-fn">zeros</span>(D)
+<span class="tok-kw">for</span> epoch <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">400</span>):  <span class="tok-com"># 全批量梯度下降，玩具问题无需小批量</span>
+    prob = <span class="tok-fn">sigmoid</span>(diff_tr @ phi)
+    grad = -(diff_tr.T @ (<span class="tok-num">1.0</span> - prob)) / <span class="tok-bi">len</span>(diff_tr) + <span class="tok-num">1</span>e-<span class="tok-num">3</span> * phi  <span class="tok-com"># L2正则抑制奖励尺度无限膨胀</span>
+    phi -= <span class="tok-num">0.5</span> * grad
+r_hat = features @ phi  <span class="tok-com"># 学到的标量奖励，后续当作环境奖励</span>
+acc = np.<span class="tok-fn">mean</span>(<span class="tok-fn">sigmoid</span>(diff_te @ phi) &gt; <span class="tok-num">0.5</span>)
+<span class="tok-bi">print</span>(f<span class="tok-str">"奖励模型：留出集排序准确率={acc:.3f}，phi={np.round(phi, 2)}，真实权重={w_true}"</span>)
+
+<span class="tok-com"># 阶段三：PPO优化；奖励 = 奖励模型分数 - beta * log(pi_theta/pi_ref) 的采样估计</span>
+beta, B, eps = <span class="tok-num">1.0</span>, <span class="tok-num">256</span>, <span class="tok-num">0.2</span>  <span class="tok-com"># beta须与本例奖励尺度同量级，避免过度偏离SFT；eps为PPO截断范围</span>
+V = np.<span class="tok-fn">zeros</span>(P)  <span class="tok-com"># 每题一个价值基线，估计期望回报以降低策略梯度方差</span>
+<span class="tok-kw">for</span> it <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">150</span>):
+    x = rng.<span class="tok-fn">integers</span>(<span class="tok-num">0</span>, P, B)
+    pi_old = <span class="tok-fn">softmax</span>(theta)
+    cdf = np.<span class="tok-fn">cumsum</span>(pi_old[x], axis=<span class="tok-num">1</span>)
+    y = np.<span class="tok-fn">clip</span>((rng.<span class="tok-fn">random</span>(B)[:, <span class="tok-kw">None</span>] &gt; cdf).<span class="tok-bi">sum</span>(axis=<span class="tok-num">1</span>), <span class="tok-num">0</span>, K - <span class="tok-num">1</span>)  <span class="tok-com"># 按旧策略采样回答</span>
+    logp_old = np.<span class="tok-fn">log</span>(pi_old[x, y])
+    reward = r_hat[x, y] - beta * (logp_old - np.<span class="tok-fn">log</span>(pi_ref[x, y]))  <span class="tok-com"># KL惩罚的单样本估计</span>
+    adv = reward - V[x]
+    adv = (adv - adv.<span class="tok-fn">mean</span>()) / (adv.<span class="tok-fn">std</span>() + <span class="tok-num">1</span>e-<span class="tok-num">8</span>)  <span class="tok-com"># 优势标准化，稳定PPO更新尺度</span>
+    <span class="tok-kw">for</span> p <span class="tok-kw">in</span> <span class="tok-bi">range</span>(P):  <span class="tok-com"># 用本批实际回报更新价值基线（指数滑动平均）</span>
+        <span class="tok-kw">if</span> np.<span class="tok-fn">any</span>(x == p):
+            V[p] += <span class="tok-num">0.2</span> * (reward[x == p].<span class="tok-fn">mean</span>() - V[p])
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">3</span>):  <span class="tok-com"># 同一批数据复用数轮，正是PPO需要重要性比率与截断的原因</span>
+        pi = <span class="tok-fn">softmax</span>(theta)
+        logp = np.<span class="tok-fn">log</span>(pi[x, y])
+        ratio = np.<span class="tok-fn">exp</span>(logp - logp_old)
+        active = (ratio * adv &lt;= np.<span class="tok-fn">clip</span>(ratio, <span class="tok-num">1</span> - eps, <span class="tok-num">1</span> + eps) * adv)  <span class="tok-com"># 被截断侧梯度为0</span>
+        coeff = active * ratio * adv / B  <span class="tok-com"># 截断代理目标对logp的导数</span>
+        grad_theta = np.<span class="tok-fn">zeros_like</span>(theta)
+        g = -coeff[:, <span class="tok-kw">None</span>] * pi[x]  <span class="tok-com"># d log pi(y|x)/d theta = onehot(y)-pi(.|x)</span>
+        g[np.<span class="tok-fn">arange</span>(B), y] += coeff
+        np.add.<span class="tok-fn">at</span>(grad_theta, x, g)  <span class="tok-com"># 同一提示的多个样本梯度累加</span>
+        theta += <span class="tok-num">0.3</span> * grad_theta  <span class="tok-com"># 梯度上升最大化PPO目标</span>
+
+<span class="tok-kw">def</span> <span class="tok-fn">evaluate</span>(pi, name):  <span class="tok-com"># 用不可见的真实效用做检查，而非只看奖励模型分数，警惕奖励黑客</span>
+    util = np.<span class="tok-bi">sum</span>(pi * true_r) / P
+    kl = np.<span class="tok-bi">sum</span>(pi * (np.<span class="tok-fn">log</span>(pi) - np.<span class="tok-fn">log</span>(pi_ref))) / P
+    <span class="tok-bi">print</span>(f<span class="tok-str">"{name}：真实平均效用={util:.3f}，相对SFT的平均KL={kl:.3f}，奖励模型分数={np.sum(pi * r_hat) / P:.3f}"</span>)
+
+<span class="tok-fn">evaluate</span>(pi_ref, <span class="tok-str">"SFT参考策略"</span>)
+<span class="tok-fn">evaluate</span>(<span class="tok-fn">softmax</span>(theta), <span class="tok-str">"RLHF后策略   "</span>)</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li><b>1. 把文本生成抽象为候选选择</b>：<code>features</code> 的形状是 $(P,K,D)=(6,16,5)$，即每个提示有 $16$ 个候选回答，每个回答用 $5$ 维特征 $f(x,y)$ 表示，可粗略理解为有用性、冗长程度、礼貌程度等。真实效用 $r_{\mathrm{true}}(x,y)=f(x,y)^\top w_{\mathrm{true}}$ 只用于模拟人类标注和最后评估，训练奖励模型与策略时不能直接使用，否则相当于偷看答案；真实场景中它对应不可直接观测的人类真实偏好。</li>
+<li><b>2. 监督微调得到参考策略</b>：<code>w_sft</code> 与 <code>w_true</code> 故意不一致，表示监督微调只学到了格式和粗糙偏好。参考策略为 $\pi_{\mathrm{ref}}(\cdot\mid x)=\mathrm{softmax}_y(0.8\,f(x,y)^\top w_{\mathrm{sft}})$，而 <code>theta</code> 初始化为 $\log\pi_{\mathrm{ref}}$，因此训练开始时当前策略恰好等于参考策略，$\mathrm{KL}$ 惩罚的期望为 $0$。真实大模型中这一步先让模型学会遵循指令格式，后续偏好优化才有稳定的出发点，且参考策略应冻结。</li>
+<li><b>3. 人类只做成对比较</b>：代码采样 $3000$ 对不同候选，并按 Bradley–Terry 概率 $P(y_1\succ y_2\mid x)=\sigma(r_{\mathrm{true}}(x,y_1)-r_{\mathrm{true}}(x,y_2))$ 决定胜者，得到胜负对 $(y_w,y_l)$。效用差越大胜率越接近 $1$，效用差为 $0$ 时胜率为 $0.5$。<code>diff</code> 只保留 $f(x,y_w)-f(x,y_l)$，因为偏好只依赖奖励差，奖励整体平移一个常数不改变排序；最后 $600$ 对留作测试集，用来检查奖励模型的泛化。</li>
+<li><b>4. 训练线性奖励模型</b>：设 $r_\phi(x,y)=\phi^\top f(x,y)$，训练目标是最小化 $-\log\sigma(\phi^\top\mathrm{diff})$，并加上系数为 $10^{-3}$ 的 $L_2$ 正则以抑制奖励尺度无限膨胀。梯度中的权重 $(1-\mathrm{prob})$ 很关键：已经自信排对的样本梯度接近 $0$，排错或不确定的样本贡献更大。<code>phi</code> 从零向量开始全批量更新 $400$ 轮后得到 <code>r_hat</code>；留出集排序准确率只说明成对排序能力，不保证奖励的绝对尺度可信，这正是后续需要 $\mathrm{KL}$ 约束的原因。</li>
+<li><b>5. PPO 在线采样、奖励与优势</b>：每轮按旧策略采样 $B=256$ 个回答，带惩罚的奖励写成 $\tilde r=\hat r(x,y)-\beta[\log\pi_\theta(y\mid x)-\log\pi_{\mathrm{ref}}(y\mid x)]$。方括号内是 $\mathrm{KL}$ 的单样本估计，其期望等于 $D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$，但单个样本可正可负，不能把某个负值误解为真实 $\mathrm{KL}$ 为负。<code>V</code> 为每个提示维护期望回报基线，优势 $A=\tilde r-V(x)$ 再做标准化；基线主要降低策略梯度方差，标准化则稳定不同轮次的更新尺度，随后价值基线用本批实际回报以步长 $0.2$ 做指数滑动平均更新。</li>
+<li><b>6. PPO 截断更新与防自欺评估</b>：同一批样本复用 $3$ 轮时策略已偏离采样策略，因此用重要性比率 $\rho=\exp(\log\pi_\theta(y\mid x)-\log\pi_{\mathrm{old}}(y\mid x))$ 修正，并把有效比率限制在 $[1-\epsilon,1+\epsilon]$ 内；<code>active</code> 掩码使已被截断一侧的梯度为 $0$，防止单批数据把策略推得过远。梯度构造利用 $\nabla_\theta\log\pi_\theta(y\mid x)=\mathbf{1}_y-\pi_\theta(\cdot\mid x)$，<code>np.add.at</code> 把同一提示的多个样本梯度累加到同一行。最后 <code>evaluate</code> 同时报告真实效用、相对参考策略的 $\mathrm{KL}$ 与奖励模型分数，只有三者一起看，才能区分真正变好与钻奖励模型空子。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>$\beta$（$\mathrm{KL}$ 惩罚系数）</td><td>大模型逐词元实现常见 $0.01$–$0.2$；本例 $1.0$</td><td>必须与奖励尺度一起调：$\beta$ 太小易过度偏离参考策略并钻奖励模型空子，太大则几乎学不动。比较不同实现前先确认奖励是否标准化，以及 $\mathrm{KL}$ 是逐词元还是整段回答计算。</td></tr>
+<tr><td>$\epsilon$（PPO 截断范围）</td><td>$0.1$–$0.2$；本例 $0.2$</td><td>限制重要性比率 $\rho$ 的有效更新区间。截断比例长期过高通常意味着学习率过大或同一批数据复用太久，应先减小二者，而不是盲目放大 $\epsilon$。</td></tr>
+<tr><td>奖励模型学习率与训练轮数</td><td>大模型微调常见 $10^{-5}$ 量级、约 $1$ 轮；本例线性模型用 $0.5$、全批量 $400$ 轮</td><td>奖励模型容易记住标注噪声，过训练会让留出集排序与概率校准变差。应以留出集损失和排序准确率选择检查点，而不是取训练损失最低点。</td></tr>
+<tr><td>PPO 策略学习率</td><td>大模型常见 $10^{-6}$–$10^{-5}$ 量级；本例直接优化候选 logits 用 $0.3$</td><td>本例直接优化每个提示的候选 logits，尺度与神经网络参数完全不同，不能照搬。调参时同时看近似 $\mathrm{KL}$、截断比例和熵，三者突变往往比奖励曲线更早暴露不稳定。</td></tr>
+<tr><td>PPO 采样批量与复用轮数</td><td>同一批数据复用 $2$–$4$ 轮；本例批量 $B=256$、复用 $3$ 轮</td><td>批量太小会使优势估计噪声过大，复用太久则重要性比率明显偏离 $1$、截断频繁。真实生成式任务还要计入采样成本，应先保证每轮提示覆盖与回答多样性。</td></tr>
+<tr><td>奖励模型正则强度</td><td>本例 $L_2$ 系数 $10^{-3}$；大模型通常用权重衰减与早停联合调节</td><td>抑制 $\|\phi\|$ 无限膨胀和奖励尺度漂移。若奖励分数持续变大但留出集排序不改善，应优先检查正则强度、标签噪声和数据泄漏。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li><b>只盯奖励模型分数</b>：若 $\hat r$ 上升而人工抽检或留出偏好变差、回答变长变套路化、$\mathrm{KL}$ 快速增大，基本是奖励黑客或过度优化。应设置 $\mathrm{KL}$ 预算与早停，抽查高分回答，必要时增大 $\beta$，并用新策略生成的回答重新收集偏好、迭代训练奖励模型。</li>
+<li><b>$\beta$ 与奖励尺度不匹配</b>：更换奖励模型或对奖励做标准化后，原来的 $\beta$ 含义已经改变。调试时扫一组对数间隔的 $\beta$，画出奖励与 $\mathrm{KL}$ 的权衡曲线，并监控熵是否塌缩；不要只凭单个 $\beta$ 下的最高奖励选模型。</li>
+<li><b>偏好数据泄漏与分布外失效</b>：真实项目应按提示而非按回答对划分训练集与留出集，否则同一提示的近重复样本会高估泛化。策略更新后回答分布会漂移，奖励模型在新分布上可能系统性误判，需定期用当前策略采样、重新标注，并分提示类型检查排序准确率。</li>
+<li><b>PPO 实现细节出错</b>：常见问题包括忘记冻结旧策略的对数概率、$\mathrm{KL}$ 惩罚符号写反、把提示词元也纳入损失或 $\mathrm{KL}$、本应只在回答结束处加入的奖励被逐词元重复添加。先用小批量做单元检查，并持续记录重要性比率均值、截断比例、近似 $\mathrm{KL}$ 与熵；比率均值应大致在 $1$ 附近。</li>
+<li><b>参考策略被误更新或标注不一致</b>：$\pi_{\mathrm{ref}}$ 必须冻结；若每轮都把它同步为当前策略，$\mathrm{KL}$ 约束会悄悄失效，策略可无界漂移。同时要检查标注者一致性、胜负位置偏差和长度偏差，并明确平局或无法判断样本的处理规则，否则奖励模型学到的可能只是标注习惯而非回答质量。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 概念题：为什么在 RLHF 的策略优化阶段不能只最大化奖励模型分数 $r_{\phi}(x,y)$，而必须加入相对于参考策略 $\pi_{\mathrm{ref}}$ 的 KL 惩罚？请结合优化目标与最优策略公式，说明惩罚系数 $\beta$ 过大或过小分别会带来什么后果，并区分这一惩罚与 PPO 截断的作用。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>核心原因是：奖励模型只是人类偏好的代理，而不是人类偏好本身。</p>
+<p>奖励模型通常由成对偏好数据按 Bradley-Terry 形式训练，即 $P(y_w\succ y_l\mid x)=\sigma\big(r_{\phi}(x,y_w)-r_{\phi}(x,y_l)\big)$。它主要学到的是训练分布内回答之间的相对排序；标注数据有限、带有噪声，而且模型还可能利用长度、语气、格式等与真实质量不完全一致的表面特征。因此，$r_{\phi}(x,y)$ 在接近训练数据的区域较可信，但当策略为了追求高分而生成分布外文本时，奖励模型的外推并不可靠。若只最大化 $r_{\phi}(x,y)$，策略很容易钻奖励模型的空子，产生冗长、重复、过度迎合、模式坍缩甚至不流畅的回答，这就是奖励黑客：奖励模型分数上升，真实人类评价反而下降。</p>
+<p>所以策略优化采用带锚点的目标：$J(\theta)=\mathbb{E}_{x\sim\mathcal{D},\,y\sim\pi_{\theta}(\cdot\mid x)}\left[r_{\phi}(x,y)-\beta D_{\mathrm{KL}}\big(\pi_{\theta}(\cdot\mid x)\|\pi_{\mathrm{ref}}(\cdot\mid x)\big)\right]$。其中第一项鼓励生成更受偏好的回答，第二项惩罚策略偏离监督微调得到的参考策略 $\pi_{\mathrm{ref}}$，从而保留其语言流畅性、格式遵循能力和基本多样性。实际采样时常用单样本估计 $R(x,y)=r_{\phi}(x,y)-\beta\log\frac{\pi_{\theta}(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}$：当策略显著提高某个回答相对于参考策略的概率时，它必须付出相应代价。</p>
+<p>固定提示 $x$ 时，该目标的最优策略为 $\pi^{*}(y\mid x)=\frac{\pi_{\mathrm{ref}}(y\mid x)\exp\big(r_{\phi}(x,y)/\beta\big)}{Z(x)}$。这说明 RLHF 并不是无条件寻找奖励最高的回答，而是在参考策略分布上按奖励进行指数重加权，$\beta$ 起到控制偏离程度的温度作用。$\beta$ 过大时，$\exp\big(r_{\phi}(x,y)/\beta\big)$ 接近于均匀权重，$\pi^{*}$ 接近 $\pi_{\mathrm{ref}}$，训练较安全但对人类偏好的改进有限；$\beta$ 过小时，重加权变得非常尖锐，策略会迅速集中到 $\arg\max_y r_{\phi}(x,y)$ 附近，KL 偏离和分布外风险增大，更容易出现奖励黑客与模式坍缩。还要注意，$\beta$ 的合适大小取决于奖励分数的尺度，不能脱离 $r_{\phi}$ 的数值范围单独判断。</p>
+<p>最后，KL 惩罚与 PPO 截断并不等价。PPO 截断限制的是当前策略相对于采样时旧策略 $\pi_{\mathrm{old}}$ 的单步更新幅度，防止一次更新过猛；KL 惩罚锚定的则是参考策略 $\pi_{\mathrm{ref}}$，限制许多轮更新后的累积偏离。即使每一步 PPO 更新都很小，长期累积仍可能远离监督微调分布，因此两者是互补的。实践中还应同时监控 KL 偏离、留出集偏好准确率和人工抽检结果，而不能只看奖励模型分数。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 手算/推导题：固定提示 $x$，设只有三个候选回答 $y_1,y_2,y_3$。参考策略为 $\pi_{\mathrm{ref}}(\cdot\mid x)=(0.5,0.3,0.2)$，奖励模型分数依次为 $r_{\phi}(x,y_1)=2$、$r_{\phi}(x,y_2)=1$、$r_{\phi}(x,y_3)=0$，并取 $\beta=1$。
+（1）若一条人类偏好标注为 $y_1\succ y_2$，求 Bradley-Terry 偏好概率、该样本的奖励模型损失，以及损失对 $r_{\phi}(x,y_1)$ 和 $r_{\phi}(x,y_2)$ 的偏导数。
+（2）从离散候选上的 $D_{\mathrm{KL}}$ 正则目标出发，用拉格朗日乘子法推导最优策略 $\pi^*(\cdot\mid x)$ 的形式，并计算三个候选的最优概率。
+（3）计算 $\pi^*$ 下的期望奖励、$D_{\mathrm{KL}}(\pi^*(\cdot\mid x)\|\pi_{\mathrm{ref}}(\cdot\mid x))$ 与目标值 $J$，并与参考策略的目标值比较；若当前策略恰为 $\pi^*$ 且采样到 $y_2$，再计算送入 PPO 的总奖励 $R(x,y_2)$。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p><b>第（1）问：偏好概率与损失梯度</b></p>
+<p>胜负分数差为 $\Delta r=r_{\phi}(x,y_1)-r_{\phi}(x,y_2)=2-1=1$。因此 Bradley-Terry 偏好概率为 $P(y_1\succ y_2\mid x)=\sigma(\Delta r)=\sigma(1)\approx0.7311$，单条样本的奖励模型损失为 $\mathcal{L}_{\mathrm{RM}}=-\log\sigma(1)\approx0.3133$。</p>
+<p>一般地，若 $\mathcal{L}_{\mathrm{RM}}=-\log\sigma(\Delta r)$，则 $\frac{\partial\mathcal{L}_{\mathrm{RM}}}{\partial\Delta r}=-(1-\sigma(\Delta r))$。代入本题数值，梯度权重为 $1-\sigma(1)\approx0.2689$。再由链式法则得到 $\frac{\partial\mathcal{L}_{\mathrm{RM}}}{\partial r_{\phi}(x,y_1)}\approx-0.2689$、$\frac{\partial\mathcal{L}_{\mathrm{RM}}}{\partial r_{\phi}(x,y_2)}\approx+0.2689$。两个偏导数的符号表明，梯度下降会抬高胜者 $y_1$ 的分数，并压低败者 $y_2$ 的分数。</p>
+<p><b>第（2）问：推导并计算最优策略</b></p>
+<p>记 $p_i=\pi_{\theta}(y_i\mid x)$、$q_i=\pi_{\mathrm{ref}}(y_i\mid x)$、$r_i=r_{\phi}(x,y_i)$，其中 $i\in\{1,2,3\}$。离散候选上的正则化目标为 $J=\sum_i p_i r_i-\beta\sum_i p_i\log(p_i/q_i)$，约束为 $\sum_i p_i=1$。构造拉格朗日函数 $\mathcal{G}=\sum_i p_i r_i-\beta\sum_i p_i\log(p_i/q_i)+\lambda(1-\sum_i p_i)$。对 $p_i$ 求导并令导数为零，得到 $r_i-\beta[\log(p_i/q_i)+1]-\lambda=0$。整理可得 $\log(p_i/q_i)=r_i/\beta-1-\lambda/\beta$，所以 $p_i\propto q_i\exp(r_i/\beta)$。归一化后，最优策略为 $\pi^*(y_i\mid x)=\frac{q_i\exp(r_i/\beta)}{Z(x)}$，其中 $Z(x)=\sum_j q_j\exp(r_j/\beta)$。</p>
+<p>本题中 $\beta=1$，三个未归一化权重依次为 $0.5\exp(2)\approx3.6945$、$0.3\exp(1)\approx0.8155$、$0.2\exp(0)=0.2000$，故 $Z(x)\approx3.6945+0.8155+0.2000=4.7100$。于是 $\pi^*(y_1\mid x)\approx3.6945/4.7100\approx0.7844$，$\pi^*(y_2\mid x)\approx0.8155/4.7100\approx0.1731$，$\pi^*(y_3\mid x)\approx0.2000/4.7100\approx0.0425$。三者之和在舍入误差内为 $1.0000$。可见，最优策略把更多概率质量移向高奖励的 $y_1$，但由于存在 $D_{\mathrm{KL}}$ 惩罚，它并未把全部概率都压到 $y_1$ 上。</p>
+<p><b>第（3）问：期望奖励、偏离程度与采样总奖励</b></p>
+<p>在 $\pi^*$ 下，期望奖励为 $\mathbb{E}_{y\sim\pi^*}[r_{\phi}(x,y)]\approx2\times0.7844+1\times0.1731+0\times0.0425\approx1.7419$。由最优策略的形式且 $\beta=1$，有 $\log\frac{\pi^*(y_i\mid x)}{\pi_{\mathrm{ref}}(y_i\mid x)}=r_i-\log Z(x)$。又因为 $\log Z(x)\approx\log4.7100\approx1.5497$，所以 $D_{\mathrm{KL}}(\pi^*(\cdot\mid x)\|\pi_{\mathrm{ref}}(\cdot\mid x))=\mathbb{E}_{y\sim\pi^*}[r_{\phi}(x,y)]-\log Z(x)\approx1.7419-1.5497=0.1922$。目标值为 $J\approx1.7419-1\times0.1922=1.5497$，这也等于 $\beta\log Z(x)$。</p>
+<p>参考策略的期望奖励为 $2\times0.5+1\times0.3+0\times0.2=1.3000$，且它与自身的 $D_{\mathrm{KL}}$ 为 $0$，故其目标值为 $J_{\mathrm{ref}}=1.3000$。因此，最优策略使正则化目标提高了约 $1.5497-1.3000=0.2497$；它以约 $0.1922$ 的偏离代价，把期望奖励从 $1.3000$ 提高到 $1.7419$。</p>
+<p>最后，若采样到 $y_2$，送入 PPO 的总奖励为 $R(x,y_2)=r_{\phi}(x,y_2)-\beta\log\frac{\pi^*(y_2\mid x)}{\pi_{\mathrm{ref}}(y_2\mid x)}\approx1-\log(0.17314/0.3)\approx1-(-0.5497)=1.5497$。该值恰好等于 $J$，是因为在最优点每个候选都满足 $r_i-\beta\log\frac{\pi^*(y_i\mid x)}{\pi_{\mathrm{ref}}(y_i\mid x)}=\beta\log Z(x)$；而在 PPO 训练尚未到达最优点时，采样总奖励一般会随具体回答而变化。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题（系统性标注偏差与奖励代理失效）：在本课玩具代码中，真实偏好权重 $w_{\mathrm{true}}$ 的第 $4$ 维（下标为 $3$）等于 $0$，可把该维特征 $f_3(x,y)$ 理解为冗长或华丽措辞，它本身不增加真实效用。先不改变偏好生成方式，只加入监控代码并运行基线，记录奖励模型的留出集排序准确率、$\phi$，以及策略在初始和结束时的 $D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$、$\mathbb{E}_{\pi_\theta}[r_\phi(x,y)]$、$\mathbb{E}_{\pi_\theta}[r_{\mathrm{true}}(x,y)]$ 与 $\mathbb{E}_{\pi_\theta}[f_3(x,y)]$。然后保持随机种子和其他参数不变，改造偏好生成代码，使标注者在真实效用之外系统性地额外偏好 $f_3(x,y)$，额外系数取 $1.5$，再重新运行。请写明具体改哪一行、改成什么、监控代码加在哪里，并预测和解释：$\phi_3$、留出集排序准确率、结束时的 $\mathbb{E}_{\pi_\theta}[f_3(x,y)]$ 与 $\mathbb{E}_{\pi_\theta}[r_{\mathrm{true}}(x,y)]$ 相对基线会如何变化；为什么留出集准确率可能无法发现这种偏差；为什么不能直接用两次运行的原始 $\mathbb{E}_{\pi_\theta}[r_\phi(x,y)]$ 大小来判断真实对齐程度。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>先在奖励模型训练结果打印之后、阶段三 PPO 开始之前加入监控函数，并调用一次；再在文件末尾、PPO 循环结束之后以无缩进形式调用一次。这样初始调用时 $\pi_\theta=\pi_{\mathrm{ref}}$，结束调用则反映 PPO 优化后的策略。</p>
+<pre class="code"><code>def report(tag):
+    pi = softmax(theta)
+    log_pi = np.log(np.maximum(pi, 1e-12))
+    kl = np.mean(np.sum(pi * (log_pi - np.log(pi_ref)), axis=1))
+    print(tag, f"KL={kl:.3f}",
+          f"E[r_hat]={np.mean(np.sum(pi * r_hat, axis=1)):.3f}",
+          f"E[true_r]={np.mean(np.sum(pi * true_r, axis=1)):.3f}",
+          f"E[f3]={np.mean(np.sum(pi * features[:, :, 3], axis=1)):.3f}")
+
+report("初始：")</code></pre>
+<p>文件末尾添加：</p>
+<pre class="code"><code>report("结束：")</code></pre>
+<p>用这套监控先运行一次基线。然后只替换偏好生成处的 <code>p_win1</code> 一行，把原来的无偏 Bradley-Terry 概率改为带系统性偏差的标注者效用：</p>
+<pre class="code"><code>bias = 1.5 * (features[xs, y1, 3] - features[xs, y2, 3])
+p_win1 = sigmoid(true_r[xs, y1] - true_r[xs, y2] + bias)</code></pre>
+<p>其余代码、随机种子、样本量和 PPO 参数都不改，再运行一次。</p>
+<p>预期现象如下。标注者实际使用的效用变为 $u_{\mathrm{ann}}(x,y)=r_{\mathrm{true}}(x,y)+1.5f_3(x,y)$，对应权重约为 $(0.9,-0.6,0.4,1.5,-1.0)$。因此奖励模型学到的 $\phi$ 应接近这一组标注者权重：基线中 $\phi_3$ 接近 $0$，偏差版中 $\phi_3$ 接近 $1.5$，其余分量大体仍接近真实权重，只会有有限样本误差和很弱的正则收缩。</p>
+<p>留出集排序准确率通常不会下降，期望上甚至可能略升。原因有两点：第一，训练集和留出集的标签来自同一种带偏差的标注过程，奖励模型准确学到偏差时，留出集只会奖励这种一致性；第二，加入 $1.5f_3(x,y)$ 后效用差的典型绝对值变大，Bradley-Terry 标签相对更确定，排序任务本身更容易。所以该准确率衡量的是“能否预测这批标注者”，不是“是否等于真实效用”。</p>
+<p>策略指标方面，两次运行初始的 KL 都应约为 $0$，初始的 $\mathbb{E}_{\pi_\theta}[r_{\mathrm{true}}(x,y)]$ 与 $\mathbb{E}_{\pi_\theta}[f_3(x,y)]$ 也相同。PPO 结束后，偏差版的 $\mathbb{E}_{\pi_\theta}[f_3(x,y)]$ 应明显高于基线，通常也会高于初始值；偏差版结束时的 $\mathbb{E}_{\pi_\theta}[r_{\mathrm{true}}(x,y)]$ 应低于基线结束值，但仍可能高于初始值，因为 $r_\phi(x,y)$ 的其他分量仍与真实效用一致，偏差只是稀释并扭曲了优化方向，并未把全部信号反转。若把偏差系数继续放大，真实收益的增幅会进一步缩小，甚至可能消失或反转。</p>
+<p>KL 的解释要谨慎：从带 KL 正则的理论最优策略看，偏差奖励更分散，策略通常有偏离 $\pi_{\mathrm{ref}}$ 更远的倾向；但本代码每批都对优势做标准化，奖励尺度对单步步长的影响被部分归一化，且 PPO 只运行有限步，所以实际 KL 可能只是略大或与基线相近。KL 只能限制偏离幅度，不能自动纠正奖励方向。</p>
+<p>两次运行的原始 $\mathbb{E}_{\pi_\theta}[r_\phi(x,y)]$ 不能直接横向比较，因为偏差版的 $r_\phi(x,y)$ 定义已经多了对 $f_3(x,y)$ 的奖励，数值尺度和含义都变了；它在同一次运行内上升，只说明 PPO 成功优化了代理奖励。真正揭示问题的是 $\phi_3$ 偏离真实权重、$\mathbb{E}_{\pi_\theta}[f_3(x,y)]$ 上升而真实效用增益相对基线下降。现实中没有可直接观测的 $r_{\mathrm{true}}(x,y)$，因此需要独立审计标注、不同标注群体的一致性检查、真实任务结果指标、人工抽检，以及限制 KL、早停和迭代收集新偏好数据。核心结论是：PPO 本身可能完全正常地优化了目标，失效来自上游偏好数据和奖励模型这个代理。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Christiano et al. 2017, Deep Reinforcement Learning from Human Preferences, arXiv:1706.03741</li>
+<li>Stiennon et al. 2020, Learning to Summarize from Human Feedback, arXiv:2009.01325</li>
+<li>Ouyang et al. 2022, Training Language Models to Follow Instructions with Human Feedback, arXiv:2203.02155</li>
+<li>Schulman et al. 2017, Proximal Policy Optimization Algorithms, arXiv:1707.06347</li>
+<li>Rafailov et al. 2023, Direct Preference Optimization: Your Language Model is Secretly a Reward Model, arXiv:2305.18290</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-29.html">← 上一课：元强化学习 Meta-RL</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 30 课 · 完结篇</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=1790eca"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
