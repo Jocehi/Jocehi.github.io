@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 32 课 · 进阶专题：前沿 RL 话题 · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 32 课 · 进阶专题：前沿 RL 话题</h1>
+<p class="meta">第 32 课 · 进阶专题：前沿 RL 话题 · RL 算法每日精讲 · 2026 年 12 月 16 日 · 高级主题 · 高级 · 约 40 分钟</p>
+<p class="meta">前置知识：已完成大纲主要算法</p>
+<div class="thesis">以数据、模型与先验换取少交互的泛化。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 进阶专题：前沿 RL 话题 · 40 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>本课不是再介绍一个孤立的更新公式，而是为已经学完主要强化学习算法的学员建立一张前沿问题地图。经典设定通常把环境写成 $\mathcal{M}=(\mathcal{S},\mathcal{A},P,r,\gamma)$，智能体学习策略 $\pi(a\mid s)$，并优化目标 $J(\pi)=\mathbb{E}_{\pi}[\sum_{t=0}^{\infty}\gamma^t r_t]$；这套设定默认可以反复试错、奖励容易观测、任务相对固定。现实中的前沿问题恰恰逐一放松这些默认：机器人和医疗决策只能利用历史日志，自动驾驶不能靠真实碰撞探索，大语言模型智能体面对长程推理与工具调用，奖励可能来自验证器、人类偏好或执行结果，多智能体与安全关键系统还必须满足形如 $\mathbb{E}_{\pi}[\sum_{t=0}^{\infty}\gamma^t c_t]\le\kappa$ 的成本约束。因此，输入不再只是环境接口，而可能包括离线数据集 $\mathcal{D}=\{(s,a,r,s',d)\}$（其中 $d$ 为终止标记）、任务分布、预训练表征或基础模型、仿真器或世界模型、偏好数据与安全约束；输出也不只是策略 $\pi_\theta(a\mid h_t)$（其中 $h_t$ 为历史），还应包括价值与不确定性估计、离线策略评估结果、失败回退机制和可复现的评测报告。适用场景涵盖机器人操作、推荐与广告、自动驾驶、科学实验设计、具身智能以及大语言模型推理和智能体训练。本课的学习目标是形成判断框架：先问数据从哪里来、分布偏移在哪里、信用如何分配、模型或奖励出错时怎么办，再在离线强化学习、世界模型、序列建模、扩散策略与面向推理的策略优化之间作出有依据的选择。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>数据先行而非交互先行：许多前沿方法先利用日志、仿真或合成轨迹学习，再谨慎地进行在线微调。核心矛盾是数据分布 $\mu$ 与目标策略 $\pi$ 不一致时，价值外推和分布外动作会造成系统性高估。</li>
+<li>先验即归纳偏置：基础模型、扩散模型与序列建模把感知、语言或动作结构带入策略学习，从而改善少样本泛化和多模态动作表达。代价是预训练偏见、数据泄漏与不可控的先验错误也可能被一并继承。</li>
+<li>用模型换样本：世界模型在潜状态 $z_t$ 中预测未来并生成想象轨迹，使智能体能在模型内低成本试错。模型误差会随想象时域 $H$ 累积，因此不确定性估计和时域截断是这类方法的必要组成部分。</li>
+<li>信用分配形式多样化：回报条件化、组内相对优势和偏好信号都能为长程行为提供学习方向。它们降低了对单一价值函数的依赖，却把问题转移到目标回报是否可达、奖励验证是否可靠以及采样分布是否可信上。</li>
+<li>评估与安全必须内嵌：离线策略评估、不确定性门控、约束优化、影子部署和回滚机制应被视为算法系统的一部分。只报告平均回报不足以证明方法可靠，还必须报告分布外表现、约束违反、失败案例与计算成本。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与第29课 Meta-RL 相比，Meta-RL 主要解决同一任务分布内如何快速适应新任务，通常仍假设元训练阶段可以获得大量任务并进行内层适应；本课讨论的前沿方法则更进一步追问数据本身从哪里来、能否完全避免真实交互，以及基础模型先验和世界模型能否跨任务迁移。与第30课 RLHF 相比，RLHF 的核心是把人类偏好转化为奖励或直接优化信号，本课则把奖励来源扩展到验证器、环境反馈、离线日志和模型想象，并特别强调奖励投机与评估失效。与经典 PPO、DQN 等在线算法相比，新方法显著降低了真实交互成本，能利用互联网规模数据和预训练表征处理高维感知、语言推理与多模态动作；代价是系统复杂度和计算成本大幅上升，分布偏移、模型偏差与数据质量问题更难定位，基准分数也更容易被数据泄漏或评测设计误导。因此，前沿方法的胜负往往不只取决于更新公式，还取决于数据治理、评估协议和上线门控是否同样严谨。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>初始化与审计</b>输入离线数据集 $\mathcal{D}$、任务分布、预训练模型与安全阈值 $\kappa$、$\delta$，先按任务或时间划分数据并检查泄漏、覆盖范围和分布偏移。初始化 $Q_\phi$、$V_\psi$、$\pi_\theta$ 及目标网络，输出可训练的数据批次与基线策略。</li>
+<li><span class="chip kind-observe">观察</span><b>编码当前历史</b>读取当前状态 $s_t$ 或历史 $h_t$，用编码器得到潜状态 $z_t=e_\phi(h_t)$，并记录目标剩余回报 $\hat{R}_t$（若采用回报条件化路线）。输出供决策使用的状态表征、剩余回报与不确定性初值。</li>
+<li><span class="chip kind-decide">决策</span><b>生成候选动作</b>策略 $\pi_\theta(a\mid s_t)$ 在数据支持内采样候选动作；序列模型则按 $\pi_\theta(a_t\mid\hat{R}_{\le t},s_{\le t},a_{&lt;t})$ 生成动作，推理任务则对同一问题采样 $G$ 条回答。输出候选动作或回答组，暂不直接作用于真实环境。</li>
+<li><span class="chip kind-act">行动</span><b>门控后执行</b>先检查不确定性 $U(s_t,a_t)$ 与估计约束成本：若 $U(s_t,a_t)&gt;\delta$ 或成本可能超过 $\kappa$，改用保守基线、请求人工介入或只做影子执行。通过门控后，才在仿真器、验证器或小流量真实环境中执行动作 $a_t$。</li>
+<li><span class="chip kind-feedback">反馈</span><b>接收反馈信号</b>接收奖励 $r_t$、下一状态 $s_{t+1}$、终止标记 $d_t$ 与约束成本 $c_t$；验证器路线则得到每条回答的奖励 $R_i$。同时更新剩余回报 $\hat{R}_{t+1}=\hat{R}_t-r_t$，并把失败案例写入评测日志。</li>
+<li><span class="chip kind-compute">计算</span><b>计算信用信号</b>离线路线计算优势 $Q_\phi(s,a)-V_\psi(s)$，世界模型路线在潜空间想象 $H$ 步得到 $\hat{J}_H(\pi)$，GRPO 路线计算组内相对优势 $\hat{A}_i$。同时估计不确定性 $U(s,a)$、约束成本 $\hat{C}(\pi)$ 与离线评估回报 $\hat{J}(\pi)$。</li>
+<li><span class="chip kind-update">更新</span><b>更新策略参数</b>用期望分位损失、时序差分损失与优势加权回归更新 $V_\psi$、$Q_\phi$、$\pi_\theta$，或用想象回报、组内优势配合概率比截断与 KL 惩罚更新行动者；随后以 $\bar{\phi}\leftarrow(1-\alpha)\bar{\phi}+\alpha\phi$ 缓慢同步目标网络。输出候选新策略及其训练指标。</li>
+<li><span class="chip kind-loop">循环</span><b>评估决定去留</b>用留出集做离线策略评估并比较基线，依次通过影子部署、小流量灰度与受约束在线微调。若 $\hat{C}(\pi)&gt;\kappa$、不确定性超限或安全指标恶化则回滚，否则进入下一轮观察与更新。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>IQL 期望分位价值学习</h4>
+<div>$$\mathcal{L}_V(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}\left[\left|\tau-\mathbb{I}\big(Q_{\bar{\phi}}(s,a)-V_\psi(s)&lt;0\big)\right|\big(Q_{\bar{\phi}}(s,a)-V_\psi(s)\big)^2\right]$$</div>
+<p>它只在数据集出现过的状态—动作对上拟合 $V_\psi(s)$，因此不需要查询分布外动作的 $Q$ 值。当 $\tau&gt;0.5$ 时，正残差获得更大权重，$V_\psi(s)$ 被推向数据支持内较高的 $Q$ 值；$\tau$ 越接近 $1$，越近似支持集内的最大值。</p>
+<ul>
+<li>$\mathcal{D}$：离线数据集，其动作分布由行为策略 $\mu$ 决定</li>
+<li>$(s,a)$：数据集中的一个状态—动作对</li>
+<li>$Q_{\bar{\phi}}(s,a)$：目标动作价值网络给出的价值估计，训练时视为固定目标</li>
+<li>$V_\psi(s)$：待学习的状态价值函数</li>
+<li>$\tau$：期望分位参数，取值在 $(0,1)$ 内，越大越偏向高价值动作</li>
+<li>$\mathbb{I}(\cdot)$：指示函数，括号内条件成立时取 $1$，否则取 $0$</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>IQL 优势加权策略提取</h4>
+<div>$$\mathcal{L}_\pi(\theta)=-\mathbb{E}_{(s,a)\sim\mathcal{D}}\left[\min\left\{\exp\big(\beta[Q_\phi(s,a)-V_\psi(s)]\big),w_{\max}\right\}\log\pi_\theta(a\mid s)\right]$$</div>
+<p>它只提高离线数据中出现过的动作的概率，并按优势大小分配克隆权重，因此提取出的策略天然留在数据支持附近。优势为正的动作权重随 $\beta$ 增大而迅速放大，截断上限 $w_{\max}$ 则防止稀有或带噪声的高优势样本支配训练。</p>
+<ul>
+<li>$\pi_\theta(a\mid s)$：待提取的策略在状态 $s$ 下选择动作 $a$ 的概率</li>
+<li>$Q_\phi(s,a)-V_\psi(s)$：优势估计，表示该动作相对状态价值基准的好坏</li>
+<li>$\beta$：逆温度，越大越集中克隆高优势动作，也越容易过拟合噪声</li>
+<li>$w_{\max}$：指数权重的截断上限，防止单个样本支配更新</li>
+<li>$\mathcal{D}$：离线数据集，期望只在其中出现过的状态—动作对上计算</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>世界模型想象回报</h4>
+<div>$$\hat{J}_H(\pi)=\mathbb{E}_{z_t=e_\phi(h_t),\,a_{t:t+H-1}\sim\pi,\,z_{t+k+1}\sim p_\phi(\cdot\mid z_{t+k},a_{t+k})}\left[\sum_{k=0}^{H-1}\gamma^k\hat{r}_{t+k}+\gamma^H V_\psi(z_{t+H})\right]$$</div>
+<p>智能体先把历史编码为潜状态，再在世界模型内按当前策略想象 $H$ 步，用预测奖励的折扣和加终点价值自举估计回报。增大 $H$ 可减少截断偏差，却会让动力学与奖励预测误差逐步累积，因此实践中常结合不确定性估计缩短或截断想象。</p>
+<ul>
+<li>$z_t$：时刻 $t$ 的潜状态，由历史编码得到</li>
+<li>$e_\phi$：编码器，把历史 $h_t$ 映射为潜状态</li>
+<li>$p_\phi(z_{t+k+1}\mid z_{t+k},a_{t+k})$：潜动力学模型，预测下一潜状态的分布</li>
+<li>$\hat{r}_{t+k}$：世界模型预测的偏移 $k$ 步的想象奖励</li>
+<li>$H$：想象时域，即在模型内展开的步数</li>
+<li>$\gamma$：折扣因子，控制远期想象奖励的权重</li>
+<li>$V_\psi(z_{t+H})$：想象终点的价值自举，用于补上时域之外的尾部回报</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>GRPO 组内相对优势</h4>
+<div>$$\hat{A}_i=\frac{R_i-\operatorname{mean}\big(\{R_j\}_{j=1}^{G}\big)}{\operatorname{std}\big(\{R_j\}_{j=1}^{G}\big)+\epsilon}$$</div>
+<p>它把同一问题下多条回答的奖励互相比较，用组内均值作基线、组内标准差作尺度，从而无需额外训练价值网络也能得到信用信号。随后把 $\hat{A}_i$ 代入带概率比截断和参考策略 KL 惩罚的目标更新策略；若组内奖励几乎相同，优势接近 $0$，这一组便几乎不提供学习信号。</p>
+<ul>
+<li>$\hat{A}_i$：第 $i$ 条回答的组内相对优势</li>
+<li>$R_i$：第 $i$ 条回答由验证器或奖励函数给出的奖励</li>
+<li>$G$：同一问题下采样的回答总数</li>
+<li>$\operatorname{mean}(\{R_j\}_{j=1}^{G})$：组内奖励均值，充当基线以抵消问题难易差异</li>
+<li>$\operatorname{std}(\{R_j\}_{j=1}^{G})$：组内奖励标准差，用于统一优势的尺度</li>
+<li>$\epsilon$：防止分母为零的小常数</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步，先看分布偏移的来源：经典时序差分目标会对下一状态的所有动作取最大值，因而可能查询数据中从未出现、价值被外推高估的动作。</p>
+<div>$$y_{\mathrm{TD}}=r+\gamma(1-d)\max_{a'}Q_{\bar{\phi}}(s',a')$$</div>
+</li>
+<li>
+<p>第二步，IQL 把这个最大值查询换成只在离线数据支持内学习的 $V_\psi(s')$，目标变为 $y=r+\gamma(1-d)V_\psi(s')$，从而切断对分布外动作价值的直接依赖。</p>
+</li>
+<li>
+<p>第三步，期望分位回归用不对称权重实现这种支持内近似最大：当 $Q_{\bar{\phi}}(s,a)&gt;V_\psi(s)$ 时权重为 $\tau$，反之权重为 $1-\tau$，所以 $\tau&gt;0.5$ 时高价值动作把 $V_\psi(s)$ 拉得更强。</p>
+</li>
+<li>
+<p>第四步，看一个小例子：同一状态下数据中只有两个动作，其价值估计分别为 $2$ 和 $10$，取 $\tau=0.9$，最优的 $V_\psi(s)$ 是加权平均 $(0.9\times10+0.1\times2)/(0.9+0.1)=9.2$，接近支持集内最大值 $10$，但没有查询任何新动作。</p>
+</li>
+<li>
+<p>第五步，再用优势加权回归提取策略：两个动作的优势分别为 $10-9.2=0.8$ 与 $2-9.2=-7.2$；取 $\beta=0.5$，权重约为 $\exp(0.4)\approx1.49$ 与 $\exp(-3.6)\approx0.027$，前者约为后者的 $55$ 倍，因此策略主要克隆高优势动作，同时仍只克隆数据中出现过的动作。</p>
+</li>
+<li>
+<p>第六步，这也解释了为什么要截断权重：若某个高优势样本只是奖励噪声，过大的 $\beta$ 会让策略几乎只记住它；截断上限 $w_{\max}$、验证集评估和不确定性检查是在限制这种过拟合。</p>
+</li>
+<li>
+<p>第七步，世界模型路线把同样的偏差—方差权衡换到想象时域上：若每步奖励预测误差至多为 $0.1$、$\gamma=0.9$ 且 $H=5$，仅奖励误差的折扣累积至多约为 $0.1\sum_{k=0}^{4}0.9^k\approx0.41$，而无限时域上界为 $1$；但时域太短又更依赖末端价值 $V_\psi(z_{t+H})$ 的自举准确性。</p>
+</li>
+<li>
+<p>第八步，GRPO 则用组内均值替代价值基线：若同一问题的 $G=4$ 条回答奖励为 $1,1,0,0$，按总体标准差计算，均值与标准差均为 $0.5$，忽略 $\epsilon$ 时优势依次为 $1,1,-1,-1$，正确回答被推高、错误回答被压低，且问题本身的难易被基线抵消。</p>
+</li>
+<li>
+<p>第九步，三条路线最后都要过同一道门：只有当离线评估的回报下界优于基线、估计约束成本 $\hat{C}(\pi)\le\kappa$ 且不确定性 $U(s,a)\le\delta$ 时才扩大部署，否则回滚或退回保守策略。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>子算法一：离线保守价值学习（以 IQL 思想为例）</h4>
+<div class="step"><span class="stepnum">·</span> 输入：离线数据集 $\mathcal{D}$、折扣因子 $\gamma$、期望分位参数 $\tau\in(0,1)$</div>
+<div class="step"><span class="stepnum">·</span> 1. 初始化动作价值网络 $Q_\phi$、状态价值网络 $V_\psi$ 与策略 $\pi_\theta$，并设置目标参数 $\bar{\phi}$。</div>
+<div class="step"><span class="stepnum">·</span> 2. 从 $\mathcal{D}$ 中采样一批转移 $(s,a,r,s',d)$。</div>
+<div class="step"><span class="stepnum">·</span> 3. 用期望分位回归更新 $V_\psi$：$\mathcal{L}_V(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}[L_2^\tau(Q_{\bar{\phi}}(s,a)-V_\psi(s))]$，其中 $L_2^\tau(u)=|\tau-\mathbb{I}(u&lt;0)|u^2$。</div>
+<div class="step"><span class="stepnum">·</span> 4. 用时序差分目标更新 $Q_\phi$：$\mathcal{L}_Q(\phi)=\mathbb{E}_{(s,a,r,s',d)\sim\mathcal{D}}[(r+\gamma(1-d)V_\psi(s')-Q_\phi(s,a))^2]$。</div>
+<div class="step"><span class="stepnum">·</span> 5. 用优势加权回归提取策略：$\mathcal{L}_\pi(\theta)=-\mathbb{E}_{(s,a)\sim\mathcal{D}}[\exp(\beta(Q_\phi(s,a)-V_\psi(s)))\log\pi_\theta(a\mid s)]$，并对指数权重做截断。</div>
+<div class="step"><span class="stepnum">·</span> 6. 缓慢更新目标参数：$\bar{\phi}\leftarrow(1-\alpha)\bar{\phi}+\alpha\phi$，重复上述步骤直至收敛。</div>
+</div>
+<div class="pseudo">
+<h4>子算法二：序列建模与世界模型想象（两种可替代路线）</h4>
+<div class="step"><span class="stepnum">·</span> 输入：轨迹数据、期望回报或世界模型训练数据、想象时域 $H$</div>
+<div class="step"><span class="stepnum">·</span> 1. 将轨迹组织为带回报条件的序列 $(\hat{R}_1,s_1,a_1,\ldots,\hat{R}_T,s_T)$，其中 $\hat{R}_t$ 表示从当前时刻起的期望剩余回报。</div>
+<div class="step"><span class="stepnum">·</span> 2. 以自回归方式训练策略，最小化 $-\sum_t\log\pi_\theta(a_t\mid\hat{R}_{\le t},s_{\le t},a_{&lt;t})$。</div>
+<div class="step"><span class="stepnum">·</span> 3. 部署时在每一步更新 $\hat{R}_{t+1}=\hat{R}_t-r_t$，再由当前历史采样动作 $a_t\sim\pi_\theta(\cdot\mid\hat{R}_{\le t},s_{\le t},a_{&lt;t})$。</div>
+<div class="step"><span class="stepnum">·</span> 4. 另一条路线是学习潜状态编码 $z_t=e_\phi(h_t)$、动力学模型 $p_\phi(z_{t+1}\mid z_t,a_t)$ 与奖励预测 $\hat{r}_t$。</div>
+<div class="step"><span class="stepnum">·</span> 5. 在世界模型内想象 $H$ 步并估计 $\hat{J}_H(\pi)=\mathbb{E}[\sum_{k=0}^{H-1}\gamma^k\hat{r}_{t+k}]$，据此更新行动者与评论者，同时按不确定性限制想象时域。</div>
+</div>
+<div class="pseudo">
+<h4>子算法三：面向大语言模型推理的组相对策略优化（以 GRPO 思想为例）</h4>
+<div class="step"><span class="stepnum">·</span> 输入：问题分布、验证器或奖励函数、参考策略 $\pi_{\mathrm{ref}}$、每组采样数 $G$</div>
+<div class="step"><span class="stepnum">·</span> 1. 对每个问题 $q$ 从旧策略采样一组回答 $\{o_i\}_{i=1}^{G}\sim\pi_{\theta_{\mathrm{old}}}(\cdot\mid q)$。</div>
+<div class="step"><span class="stepnum">·</span> 2. 计算每条回答的奖励 $R_i$，并构造组内相对优势 $\hat{A}_i=(R_i-\mathrm{mean}(\{R_j\}_{j=1}^{G}))/(\mathrm{std}(\{R_j\}_{j=1}^{G})+\epsilon)$。</div>
+<div class="step"><span class="stepnum">·</span> 3. 计算逐词元概率比 $\rho_{i,t}=\pi_\theta(o_{i,t}\mid q,o_{i,&lt;t})/\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,&lt;t})$。</div>
+<div class="step"><span class="stepnum">·</span> 4. 最大化简化目标 $\mathbb{E}[\min(\rho_{i,t}\hat{A}_i,\mathrm{clip}(\rho_{i,t},1-\epsilon,1+\epsilon)\hat{A}_i)-\beta D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})]$。</div>
+<div class="step"><span class="stepnum">·</span> 5. 周期性同步旧策略，并同时监控回答长度、散度、验证器漏洞与分布外问题上的表现。</div>
+</div>
+<div class="pseudo">
+<h4>子算法四：上线前评估与安全门控</h4>
+<div class="step"><span class="stepnum">·</span> 输入：候选策略 $\pi$、基线策略、离线评估数据、安全阈值 $\kappa$ 与不确定性阈值 $\delta$</div>
+<div class="step"><span class="stepnum">·</span> 1. 按任务、时间或数据来源划分训练集与测试集，检查数据泄漏和分布偏移。</div>
+<div class="step"><span class="stepnum">·</span> 2. 用离线策略评估估计 $\hat{J}(\pi)$ 及其不确定区间，并与基线策略进行比较。</div>
+<div class="step"><span class="stepnum">·</span> 3. 若 $U(s,a)&gt;\delta$，则拒绝执行高不确定动作，改用保守基线、请求人工介入或收集更多信息。</div>
+<div class="step"><span class="stepnum">·</span> 4. 依次经历影子部署、小流量灰度和受约束在线微调，每一阶段都记录回报、约束成本与失败案例。</div>
+<div class="step"><span class="stepnum">·</span> 5. 若估计约束成本满足 $\hat{C}(\pi)&gt;\kappa$ 或安全指标持续恶化，则立即回滚到上一稳定版本。</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80
+81
+82
+83</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+
+<span class="tok-com"># 前沿 RL 示例：离线日志上的 IQL 式保守学习 + 不确定性门控（学习阶段不与环境交互）</span>
+rng = np.random.<span class="tok-fn">default_rng</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定种子，保证结果可复现</span>
+N, S, A, GOAL, GAMMA = <span class="tok-num">5</span>, <span class="tok-num">25</span>, <span class="tok-num">4</span>, <span class="tok-num">24</span>, <span class="tok-num">0.99</span>
+DIRS = [(-<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">0</span>, -<span class="tok-num">1</span>), (<span class="tok-num">0</span>, <span class="tok-num">1</span>)]  <span class="tok-com"># 上、下、左、右</span>
+
+<span class="tok-kw">def</span> <span class="tok-fn">step</span>(s, a):
+    <span class="tok-str">"""确定性网格转移：撞墙停留原地，到达右下角目标奖励为 1 并终止。"""</span>
+    x, y = <span class="tok-fn">divmod</span>(s, N); dx, dy = DIRS[a]
+    x, y = <span class="tok-bi">min</span>(N-<span class="tok-num">1</span>, <span class="tok-bi">max</span>(<span class="tok-num">0</span>, x+dx)), <span class="tok-bi">min</span>(N-<span class="tok-num">1</span>, <span class="tok-bi">max</span>(<span class="tok-num">0</span>, y+dy))
+    s2 = x*N + y; done = s2 == GOAL
+    <span class="tok-kw">return</span> s2, (<span class="tok-num">1.0</span> <span class="tok-kw">if</span> done <span class="tok-kw">else</span> -<span class="tok-num">0.01</span>), done
+
+<span class="tok-kw">def</span> <span class="tok-fn">behavior_action</span>(s):
+    <span class="tok-str">"""日志策略：半数按曼哈顿距离贪心、半数随机，模拟质量参差的历史数据。"""</span>
+    <span class="tok-kw">if</span> rng.<span class="tok-fn">random</span>() &lt; <span class="tok-num">0.5</span>:
+        <span class="tok-kw">return</span> <span class="tok-bi">int</span>(rng.<span class="tok-fn">integers</span>(A))
+    nxt = [<span class="tok-fn">step</span>(s, a)[<span class="tok-num">0</span>] <span class="tok-kw">for</span> a <span class="tok-kw">in</span> <span class="tok-bi">range</span>(A)]
+    <span class="tok-kw">return</span> <span class="tok-bi">int</span>(np.<span class="tok-fn">argmin</span>([<span class="tok-bi">abs</span>(c//N-<span class="tok-num">4</span>) + <span class="tok-bi">abs</span>(c%N-<span class="tok-num">4</span>) <span class="tok-kw">for</span> c <span class="tok-kw">in</span> nxt]))
+
+<span class="tok-com"># 1) 只用行为策略采集离线数据集，之后训练不再访问环境，避免分布外试错</span>
+data = []
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">3000</span>):
+    s = <span class="tok-bi">int</span>(rng.<span class="tok-fn">integers</span>(<span class="tok-num">0</span>, GOAL))  <span class="tok-com"># 随机起点提高状态覆盖率</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">60</span>):
+        a = <span class="tok-fn">behavior_action</span>(s); s2, r, done = <span class="tok-fn">step</span>(s, a)
+        data.<span class="tok-fn">append</span>((s, a, r, s2, <span class="tok-bi">float</span>(done))); s = s2
+        <span class="tok-kw">if</span> done: <span class="tok-kw">break</span>
+D = np.<span class="tok-fn">array</span>(data)
+s_all, a_all = D[:, <span class="tok-num">0</span>].<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>), D[:, <span class="tok-num">1</span>].<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>)
+r_all, s2_all, d_all = D[:, <span class="tok-num">2</span>], D[:, <span class="tok-num">3</span>].<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>), D[:, <span class="tok-num">4</span>]
+counts = np.<span class="tok-fn">bincount</span>(s_all*A+a_all, minlength=S*A).<span class="tok-fn">reshape</span>(S, A).<span class="tok-fn">astype</span>(<span class="tok-bi">float</span>)
+mu = (counts+<span class="tok-num">1</span>) / (counts+<span class="tok-num">1</span>).<span class="tok-bi">sum</span>(axis=<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)  <span class="tok-com"># 平滑后的行为分布</span>
+
+<span class="tok-com"># 2) 表格型 IQL：V 做期望分位回归，Q 只用数据内动作更新，不查询分布外动作</span>
+Q, Q_targ, V = np.<span class="tok-fn">zeros</span>((S, A)), np.<span class="tok-fn">zeros</span>((S, A)), np.<span class="tok-fn">zeros</span>(S)
+TAU, BETA = <span class="tok-num">0.85</span>, <span class="tok-num">8.0</span>  <span class="tok-com"># TAU&gt;0.5 偏向数据内较好动作；BETA 控制优势加权强度</span>
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">3000</span>):
+    idx = rng.<span class="tok-fn">integers</span>(<span class="tok-num">0</span>, <span class="tok-bi">len</span>(D), size=<span class="tok-num">1024</span>)  <span class="tok-com"># 从离线数据均匀采样小批量</span>
+    s, a, r, s2, d = s_all[idx], a_all[idx], r_all[idx], s2_all[idx], d_all[idx]
+    u = Q_targ[s, a] - V[s]  <span class="tok-com"># 期望分位残差</span>
+    w = np.<span class="tok-fn">where</span>(u &gt; <span class="tok-num">0</span>, TAU, <span class="tok-num">1</span>-TAU)  <span class="tok-com"># 低估时权重更大，逼近数据内最优价值</span>
+    cnt_s = np.<span class="tok-fn">bincount</span>(s, minlength=S)
+    V += <span class="tok-num">0.2</span> * np.<span class="tok-fn">bincount</span>(s, weights=w*u, minlength=S) / np.<span class="tok-fn">maximum</span>(cnt_s, <span class="tok-num">1</span>)
+    td = r + GAMMA*(<span class="tok-num">1</span>-d)*V[s2] - Q[s, a]  <span class="tok-com"># 用 V(s') 而非 max Q，避免分布外高估</span>
+    cnt_sa = np.<span class="tok-fn">bincount</span>(s*A+a, minlength=S*A)
+    Q += <span class="tok-num">0.2</span> * (np.<span class="tok-fn">bincount</span>(s*A+a, weights=td, minlength=S*A) / np.<span class="tok-fn">maximum</span>(cnt_sa, <span class="tok-num">1</span>)).<span class="tok-fn">reshape</span>(S, A)
+    Q_targ = <span class="tok-num">0.98</span>*Q_targ + <span class="tok-num">0.02</span>*Q  <span class="tok-com"># 目标参数慢更新，稳定自举过程</span>
+
+<span class="tok-com"># 3) 优势加权回归的表格闭式解：策略正比于 mu*exp(beta*(Q-V))，留在数据支撑内</span>
+adv = np.<span class="tok-fn">clip</span>(BETA*(Q - V[:, <span class="tok-kw">None</span>]), -<span class="tok-num">5</span>, <span class="tok-num">5</span>)  <span class="tok-com"># 截断权重，防止少数样本主导策略</span>
+pi = mu * np.<span class="tok-fn">exp</span>(adv); pi /= pi.<span class="tok-bi">sum</span>(axis=<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+<span class="tok-com"># 4) 不确定性门控：1/sqrt(counts+1)&gt;0.25（即 counts&lt;15）的动作直接屏蔽</span>
+pi_safe = np.<span class="tok-fn">where</span>(<span class="tok-num">1</span>/np.<span class="tok-fn">sqrt</span>(counts+<span class="tok-num">1</span>) &gt; <span class="tok-num">0.25</span>, <span class="tok-num">0.0</span>, pi)
+pi_safe = np.<span class="tok-fn">where</span>(pi_safe.<span class="tok-bi">sum</span>(axis=<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>) == <span class="tok-num">0</span>, mu, pi_safe)
+pi_safe /= pi_safe.<span class="tok-bi">sum</span>(axis=<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+
+<span class="tok-kw">def</span> <span class="tok-fn">evaluate_greedy</span>(policy):
+    <span class="tok-str">"""从所有非目标起点贪心执行，报告成功率与平均回报（仅评估、不训练）。"""</span>
+    returns, successes = [], <span class="tok-num">0</span>
+    <span class="tok-kw">for</span> start <span class="tok-kw">in</span> <span class="tok-bi">range</span>(GOAL):
+        s, total, disc = start, <span class="tok-num">0.0</span>, <span class="tok-num">1.0</span>
+        <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">50</span>):
+            s, r, done = <span class="tok-fn">step</span>(s, <span class="tok-bi">int</span>(np.<span class="tok-fn">argmax</span>(policy[s])))
+            total += disc*r; disc *= GAMMA
+            <span class="tok-kw">if</span> done: successes += <span class="tok-num">1</span>; <span class="tok-kw">break</span>
+        returns.<span class="tok-fn">append</span>(total)
+    <span class="tok-kw">return</span> successes/GOAL, <span class="tok-bi">float</span>(np.<span class="tok-fn">mean</span>(returns))
+
+<span class="tok-com"># 行为策略基线：从随机起点执行 200 回合，与离线学到的策略对比</span>
+base_returns = []
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">200</span>):
+    s, total, disc = <span class="tok-bi">int</span>(rng.<span class="tok-fn">integers</span>(<span class="tok-num">0</span>, GOAL)), <span class="tok-num">0.0</span>, <span class="tok-num">1.0</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">50</span>):
+        s, r, done = <span class="tok-fn">step</span>(s, <span class="tok-fn">behavior_action</span>(s))
+        total += disc*r; disc *= GAMMA
+        <span class="tok-kw">if</span> done: <span class="tok-kw">break</span>
+    base_returns.<span class="tok-fn">append</span>(total)
+succ, ret = <span class="tok-fn">evaluate_greedy</span>(pi_safe)
+<span class="tok-bi">print</span>(f<span class="tok-str">"离线样本={len(D)}，最小计数={int(counts[:GOAL].min())}，V(起点)={V[0]:.3f}"</span>)
+<span class="tok-bi">print</span>(f<span class="tok-str">"行为策略平均回报={np.mean(base_returns):.3f}；门控策略成功率={succ:.2f}，平均回报={ret:.3f}"</span>)
+<span class="tok-bi">print</span>(<span class="tok-str">"起点动作概率（上/下/左/右）:"</span>, np.<span class="tok-fn">round</span>(pi_safe[<span class="tok-num">0</span>], <span class="tok-num">3</span>))</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>环境与日志策略：代码先定义 $5\times5$ 确定性网格，状态编号为 $s\in\{0,\ldots,24\}$，右下角 $24$ 为目标；到达目标得奖励 $1$，其余每步为 $-0.01$，撞墙则停留原地。<code>behavior_action</code> 以 $0.5$ 概率随机选动作、以 $0.5$ 概率按曼哈顿距离贪心前进，模拟质量参差但仍有一定目标导向的历史日志策略 $\mu$。这一步的关键不是环境本身，而是明确后续学习只能看到 $\mu$ 产生的数据，不能假设可以任意试错。</li>
+<li>离线数据与行为分布估计：程序运行 $3000$ 条轨迹、每条最多 $60$ 步，起点在非目标状态中随机采样，以提高状态覆盖率；所有转移 $(s,a,r,s',d)$ 存入数据集后，训练阶段不再调用环境。<code>counts</code> 统计每个状态—动作对的出现次数，平滑后的行为分布为 $\mu(a\mid s)\propto counts(s,a)+1$。加一平滑避免零概率，但也意味着未见动作会被赋予小概率，因此后面必须结合原始计数做不确定性门控，不能把平滑概率误认为真实数据支撑。</li>
+<li>期望分位价值 $V$ 的学习：表格型 IQL 中先令残差 $u=Q_{\mathrm{targ}}(s,a)-V(s)$，当 $u&gt;0$ 时权重取 $\tau=0.85$，否则取 $1-\tau=0.15$，再按小批量内各状态的出现次数归一化更新 $V(s)$。这是一种非对称加权回归：$V(s)$ 不再拟合数据动作价值的平均值，而是向数据内较好动作的价值靠拢；当 $\tau\to1$ 时它近似数据支撑内的最大值，但有限样本下也更容易追逐噪声和高估误差。</li>
+<li>动作价值 $Q$ 的保守自举：时序差分误差写为 $\delta=r+\gamma(1-d)V(s')-Q(s,a)$，其中 $\gamma=0.99$。这里最重要的是使用 $V(s')$ 而不是 $\max_{a'}Q(s',a')$，因为最大值会查询日志中可能从未出现过的分布外动作，并把外推高估反向传播到当前 $Q(s,a)$。更新只发生在小批量实际采到的 $(s,a)$ 上；目标表按 $Q_{\mathrm{targ}}\leftarrow0.98Q_{\mathrm{targ}}+0.02Q$ 慢速跟随，以减小自举目标快速漂移带来的震荡。</li>
+<li>优势加权策略提取：学完 $Q$ 与 $V$ 后，代码用闭式形式构造 $\pi(a\mid s)\propto\mu(a\mid s)\exp\!\big(\beta\,\mathrm{clip}(Q(s,a)-V(s),-5/\beta,5/\beta)\big)$ 的等价截断版本，其中实际实现先计算并截断 $\beta(Q(s,a)-V(s))$ 到 $[-5,5]$，且 $\beta=8$。直观上，优势 $A(s,a)=Q(s,a)-V(s)$ 越大的数据内动作被放大得越多；乘上 $\mu(a\mid s)$ 则把新策略锚定在日志支撑附近，截断则防止极少数高优势样本使权重爆炸、策略过早塌缩到单一动作。</li>
+<li>不确定性门控与仅评估不训练：代码以 $1/\sqrt{counts(s,a)+1}&gt;0.25$、即原始计数小于 $15$ 作为低支撑判据，把这些动作概率置零；若某状态全部动作都被屏蔽，则回退到平滑行为分布 $\mu$，最后重新归一化。<code>evaluate_greedy</code> 仅在训练结束后从每个非目标起点贪心执行门控策略，报告成功率和平均折扣回报，并与随机起点的行为策略基线对比；评估结果不能再回流调参训练，否则就不再是严格的离线设定。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>$\tau$（期望分位系数）</td><td>本例 $0.85$；常见范围 $0.7$ 至 $0.95$</td><td>控制 $V(s)$ 向数据内高价值动作靠拢的程度。太小接近行为策略平均价值、改进保守；太大接近数据内最大值，容易放大有限样本噪声与高估。数据覆盖越差，通常越应降低。</td></tr>
+<tr><td>$\beta$（优势加权温度的倒数）</td><td>本例 $8$；常见范围 $3$ 至 $10$，需结合优势尺度</td><td>决定 $\pi(a\mid s)\propto\mu(a\mid s)e^{\beta A(s,a)}$ 对高优势动作的放大强度。过大导致权重集中和有效样本量骤降，过小则策略几乎复制行为策略。奖励尺度改变时不能原样照搬。</td></tr>
+<tr><td>$\gamma$（折扣因子）</td><td>本例 $0.99$；有限时域任务常用 $0.95$ 至 $0.999$</td><td>决定长程回报权重。网格中每步惩罚为 $-0.01$、目标奖励为 $1$，较大的 $\gamma$ 更重视最终到达目标；但自举链更长，价值误差传播也更明显。</td></tr>
+<tr><td>目标网络软更新率</td><td>本例每步 $0.02$；常见 $0.001$ 至 $0.05$</td><td>对应 $Q_{\mathrm{targ}}\leftarrow(1-\alpha_{\mathrm{targ}})Q_{\mathrm{targ}}+\alpha_{\mathrm{targ}}Q$。太快会让 $V$ 追逐不断变化的 $Q$ 而震荡，太慢则目标陈旧、学习迟缓；它应与迭代次数和小批量大小一起调。</td></tr>
+<tr><td>不确定性门控阈值</td><td>本例 $1/\sqrt{counts+1}&gt;0.25$ 时屏蔽，即计数小于 $15$</td><td>这是启发式支撑判据而非严格置信界。阈值越严格，策略越安全但可能屏蔽真正的好动作；越宽松，越容易利用低计数动作的偶然高估。真实系统应结合集成方差、密度模型或离线策略评估校准。</td></tr>
+<tr><td>小批量大小与表格更新步长</td><td>本例批量 $1024$、迭代 $3000$ 次、步长 $0.2$</td><td>代码先在批量内按状态或状态—动作计数取平均，再乘步长。批量太小会使稀有状态更新噪声大；步长过大可能在 $V$ 与 $Q$ 的相互自举中发散。应同时监控价值量级和策略熵，而不能只看最终回报。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>把 $V(s')$ 擅自换回 $\max_{a'}Q(s',a')$：这会重新引入分布外动作查询，尤其在低计数状态上形成系统性高估。调试时可并行记录两种目标值的差距，并按 $counts(s,a)$ 分层查看 $Q(s,a)-V(s)$；若高优势主要集中在低计数动作上，应先怀疑外推误差，而不是庆祝学到了捷径。</li>
+<li>$\tau$ 与 $\beta$ 同时过大：前者让 $V(s)$ 追逐数据内近最大值，后者又把微小优势指数放大，最终策略可能只剩一个未经充分验证的动作。可操作做法是固定随机种子做二维小网格扫描，同时报告策略熵、最大动作概率、被门控动作比例和成功率；若回报上升但熵骤降且低支撑动作占比上升，应降低 $\beta$ 或加强门控。</li>
+<li>忽略覆盖率、只看平均回报：先检查每个状态的最小动作计数和目标附近状态的覆盖，再看回报。本例会打印非目标状态的最小计数；若某些关键状态几乎没有成功轨迹，IQL 无法凭空创造信息。此时应补充更安全的日志、改进行为策略覆盖、使用模型或先验，或明确把这些状态标记为不可靠，而不是继续调大学习率。</li>
+<li>混淆时间截断与真正终止：代码中 $d=1$ 只表示到达目标，$60$ 步上限只是采集截断，最后一个转移仍可通过 $V(s')$ 自举。若在真实日志中把超时一律标成终止，价值会被系统性低估；反之把真实终止标成未终止又会虚构后续回报。入库前应分开保存终止原因，并抽查轨迹末端样本的 $d$ 与奖励是否一致。</li>
+<li>评估口径不一致或评估泄漏：本例门控策略是从全部非目标起点贪心评估，行为基线则是随机起点、随机动作的 $200$ 回合，两者并非严格同分布对照。做正式比较时应固定相同起点集合和评估种子，分别报告成功率、平均回报、步数、约束违反与最差起点表现；同时禁止用评估轨迹继续训练或反复选超参数，否则离线结论会被在线信息污染。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 在离线强化学习中，数据由行为分布 $\mu(a\mid s)$ 产生，而待学习的策略为 $\pi(a\mid s)$。为什么经典时序差分目标中的 $\max_{a'}Q_{\bar{\phi}}(s',a')$ 容易造成价值高估？请结合状态价值 $V_\psi(s)$ 的期望分位回归与优势加权回归，说明 IQL 如何在不直接查询分布外动作的情况下提取较优策略，并指出这种保守做法的代价和部署前的必要检查。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p><b>核心要点：IQL 不是在所有动作上做无约束最大化，而是在离线数据支持集内近似寻找较好动作，再以加权模仿的方式提取策略。</b></p>
+<p><b>1. 分布偏移为什么会放大高估</b></p>
+<p>离线数据只充分覆盖 $\mu(a\mid s)$ 不可忽略的动作；当 $\pi$ 偏向数据中罕见甚至未出现的动作时，便产生分布偏移。经典目标为 $y_{\mathrm{TD}}=r+\gamma(1-d)\max_{a'}Q_{\bar{\phi}}(s',a')$。其中最大值可能选中从未被数据验证过的 $a'$。函数逼近在这些区域的外推误差没有真实交互来纠正，而最大化算子又会优先挑中正误差；随后自举把高估传回前驱状态，形成系统性价值膨胀，策略便可能追逐并不存在的“高价值动作”。</p>
+<p><b>2. 用期望分位回归在支持集内近似最大化</b></p>
+<p>IQL 先只用数据中实际出现的动作学习 $V_\psi(s)$，并把目标改为 $y=r+\gamma(1-d)V_\psi(s')$。期望分位回归中，残差为 $u=Q_{\bar{\phi}}(s,a)-V_\psi(s)$：当 $u&gt;0$ 时权重为 $\tau$，当 $u\le 0$ 时权重为 $1-\tau$。若 $\tau&gt;0.5$，高于当前 $V_\psi(s)$ 的数据内动作会更强地把价值估计向上拉，因此 $V_\psi(s)$ 近似支持集内的高分位价值，而不是对所有动作取最大值。例如，同一状态下只有两个数据内动作，价值估计分别为 $2$ 与 $10$，取 $\tau=0.9$，简化计算得到 $V_\psi(s)=(0.9\times10+0.1\times2)/(0.9+0.1)=9.2$。它接近支持集内最大值 $10$，却没有查询任何新动作。</p>
+<p><b>3. 用优势加权回归提取策略</b></p>
+<p>策略提取可直观写为 $\pi(a\mid s)\propto\mu(a\mid s)\exp(\beta(Q(s,a)-V_\psi(s)))$。优势 $Q(s,a)-V_\psi(s)$ 为正的已记录动作获得更高克隆权重，为负的动作被压低。沿用上例，两个优势分别为 $0.8$ 与 $-7.2$；当 $\beta=0.5$ 时，权重约为 $\exp(0.4)\approx1.49$ 与 $\exp(-3.6)\approx0.027$，前者约为后者的 $55$ 倍。因此，策略主要模仿数据中的高优势动作，同时仍留在行为分布的支持范围内。$\beta$ 越大，策略越偏离行为分布、越贪心；但若高优势来自奖励噪声，过大的权重会造成过拟合，所以实践中常设置权重上限 $w_{\max}$ 或截断指数项。</p>
+<p><b>4. 保守性的代价</b></p>
+<p>这种方法的上限受数据覆盖与质量限制：即使支持集外存在真正更优的动作，IQL 也不会主动发现它。$\tau$ 太小，$V_\psi(s)$ 更接近行为策略的平均水平，改进有限；$\tau$ 太大，则更接近数据内带噪最大值。类似地，$\beta$ 太小近似行为克隆，太大则可能被少数偶然高回报样本主导。此外，支持集内部仍存在函数逼近与自举误差，稀疏区域的不确定性尤其需要单独检查。</p>
+<p><b>5. 部署前的门控</b></p>
+<p>部署前不能只看训练集平均回报。至少应要求离线策略评估给出的回报下界优于基线、估计约束成本满足 $\hat{C}(\pi)\le\kappa$、相关状态动作的不确定性满足 $U(s,a)\le\delta$，并通过影子部署检查分布外表现、约束违反与失败案例；不满足条件时应回滚或退回保守策略，而不是直接扩大在线探索。</p>
+<p>一言以蔽之，IQL 用“支持集内近似最大化加优势加权模仿”替代“全动作空间无约束最大化”，以牺牲发现全新动作的机会换取离线学习下更可控的价值估计与策略更新。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 请完成以下三部分手算，并写出关键中间量。</p>
+<p class="qa-q">（一）IQL 的支持内价值与策略提取：某状态 $s$ 的离线数据只包含三个动作 $a_1,a_2,a_3$，行为分布为 $\mu(a_1\mid s)=0.5$、$\mu(a_2\mid s)=0.3$、$\mu(a_3\mid s)=0.2$，相应价值估计为 $Q(s,a_1)=2$、$Q(s,a_2)=5$、$Q(s,a_3)=9$。取 $\tau=0.8$，期望分位损失为 $\mathcal{L}(V)=\mathbb{E}_{a\sim\mu(\cdot\mid s)}\left[\left|\tau-\mathbf{1}\{Q(s,a)-V&lt;0\}\right|(Q(s,a)-V)^2\right]$。求最优的 $V_\psi(s)$，并验证求解时关于其所在区间的假设；再取 $\beta=0.4$，按 $\pi(a\mid s)\propto\mu(a\mid s)\exp\bigl(\beta(Q(s,a)-V_\psi(s))\bigr)$ 计算三个动作的优势和归一化概率。</p>
+<p class="qa-q">（二）世界模型的想象时域门控：采用简化误差上界 $\mathcal{E}_H\le\sum_{k=0}^{H-1}\gamma^k\varepsilon_r+\gamma^H\varepsilon_V$，其中每步奖励误差界为 $\varepsilon_r=0.05$、末端价值误差界为 $\varepsilon_V=0.2$、折扣因子为 $\gamma=0.95$。分别计算 $H=4$ 与 $H=2$ 时的误差上界，并判断哪一个满足门控条件 $\mathcal{E}_H\le\delta=0.30$。</p>
+<p class="qa-q">（三）GRPO 的组内相对优势：同一问题采样 $G=5$ 条回答，奖励依次为 $1,1,1,0,-1$。忽略 $\epsilon$，按 $\hat{A}_i=(r_i-\bar{r})/\sigma_r$ 计算优势，其中 $\sigma_r$ 为总体标准差；求奖励均值、标准差和每条回答的优势，并验证优势之和。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>（一）先由期望分位损失求 $V_\psi(s)$。在各动作位于 $V_\psi(s)$ 哪一侧已经确定的区间内，对损失求导并令导数为零，可得 $\sum_i\mu(a_i\mid s)w_i\bigl(Q(s,a_i)-V_\psi(s)\bigr)=0$，其中当 $Q(s,a_i)&gt;V_\psi(s)$ 时 $w_i=\tau$，当 $Q(s,a_i)&lt;V_\psi(s)$ 时 $w_i=1-\tau$；因此 $V_\psi(s)$ 是以 $\mu(a_i\mid s)w_i$ 为权重的加权平均。先假设 $5&lt;V_\psi(s)&lt;9$，则 $w_1=w_2=1-0.8=0.2$、$w_3=0.8$，有效权重依次为 $0.5\times0.2=0.10$、$0.3\times0.2=0.06$、$0.2\times0.8=0.16$。于是 $V_\psi(s)=(0.10\times2+0.06\times5+0.16\times9)/(0.10+0.06+0.16)=1.94/0.32=6.0625$。它确实满足 $5&lt;6.0625&lt;9$，区间假设自洽，故这就是所求期望分位价值。</p>
+<p>三个动作的优势分别为 $A_1=2-6.0625=-4.0625$、$A_2=5-6.0625=-1.0625$、$A_3=9-6.0625=2.9375$。乘以 $\beta=0.4$ 后得到 $-1.625$、$-0.425$、$1.175$，指数权重约为 $\exp(-1.625)\approx0.197$、$\exp(-0.425)\approx0.654$、$\exp(1.175)\approx3.238$。未归一化概率为 $\tilde{\pi}_1=0.5\times0.197\approx0.0985$、$\tilde{\pi}_2=0.3\times0.654\approx0.1961$、$\tilde{\pi}_3=0.2\times3.238\approx0.6476$，其和约为 $0.9422$。归一化后得到 $\pi(a_1\mid s)\approx0.1045$、$\pi(a_2\mid s)\approx0.2082$、$\pi(a_3\mid s)\approx0.6873$。也就是说，最好动作的概率由行为分布中的 $0.2$ 提升到约 $0.6873$，但策略仍只在离线数据出现过的动作上分配概率。</p>
+<p>（二）当 $H=4$ 时，奖励误差部分为 $0.05\sum_{k=0}^{3}0.95^k=0.05(1+0.95+0.9025+0.857375)=0.05\times3.709875\approx0.1855$；末端价值误差部分为 $0.95^4\times0.2=0.81450625\times0.2\approx0.1629$。因此 $\mathcal{E}_4\le0.1855+0.1629\approx0.3484$，大于阈值 $\delta=0.30$，不满足门控条件。当 $H=2$ 时，奖励误差部分为 $0.05(1+0.95)=0.0975$，末端价值误差部分为 $0.95^2\times0.2=0.9025\times0.2=0.1805$，故 $\mathcal{E}_2\le0.0975+0.1805=0.2780\le0.30$，满足这一简化门控。缩短时域减少了奖励误差的累积，却提高了末端价值误差的权重；而且该上界尚未计入潜状态转移误差的复合传播，所以通过门控也只是必要条件之一，不能单独证明部署安全。</p>
+<p>（三）奖励均值为 $\bar{r}=(1+1+1+0-1)/5=0.4$。总体方差为 $\sigma_r^2=[3\times(1-0.4)^2+(0-0.4)^2+(-1-0.4)^2]/5=(1.08+0.16+1.96)/5=0.64$，故 $\sigma_r=0.8$。前三条回答的优势均为 $\hat{A}_i=(1-0.4)/0.8=0.75$，第四条为 $\hat{A}_4=(0-0.4)/0.8=-0.5$，第五条为 $\hat{A}_5=(-1-0.4)/0.8=-1.75$。验证得 $0.75+0.75+0.75-0.5-1.75=0$，即组内标准化后优势之和为零；学习信号强调同一问题内部的相对好坏，而不是问题本身的绝对难易。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题（离线支持集缺口与不确定性门控消融）：请基于本课代码完成一次受控消融，不要改变网格环境、数据生成过程及原有超参数 $\tau=0.85$、$\beta=8.0$、$\gamma=0.99$。保留数据生成到 <code>D = np.array(data)</code> 为止，然后删除所有上行转移，即删除 $a=0$ 的样本，得到 <code>D_hole</code>；选择上行是因为最优路径只需下行 $a=1$ 或右行 $a=3$，这样既制造支持集缺口，又不删除最优动作。把原代码中从解包 <code>s_all</code> 到计算 <code>pi_safe</code> 的部分重构为 <code>train(D_in, mode)</code>，在函数内根据传入数据重新计算 <code>counts</code> 与 <code>mu</code>，并返回 <code>Q, V, pi, pi_safe, counts</code>。将 <code>Q</code> 与 <code>Q_targ</code> 初始化为 $2.0$ 而非原来的 $0$，<code>V</code> 初始化为 $0$，以此模拟函数逼近对分布外动作的乐观外推；当 <code>mode='iql'</code> 时，时序差分目标使用 $V(s')$，当 <code>mode='max'</code> 时改用 $\max_{a'}Q_{\bar{\phi}}(s',a')$ 对应的代码量，其余期望分位更新、优势截断与不确定性门控保持不变。另写 <code>evaluate_greedy(poli, max_steps=60)</code>，从全部非目标起点 $s=0,\ldots,23$ 出发贪心执行，失败时按 $60$ 步计入平均截断步数。分别训练两种模式，并对每种模式的 <code>pi</code> 与 <code>pi_safe</code> 打印已见动作平均价值 $\frac{1}{24\cdot3}\sum_{s=0}^{23}\sum_{a=1}^{3}Q(s,a)$、平均价值 $\frac{1}{24}\sum_{s=0}^{23}V(s)$、上行平均概率 $\frac{1}{24}\sum_{s=0}^{23}\mathrm{poli}(0\mid s)$、贪心成功率和平均截断步数；再打印 IQL 模式下 <code>pi</code> 在哪些状态把上行作为贪心动作。最后解释：两种模式的价值量级为何不同，尤其为何 <code>max</code> 模式可能在目标旁避开进入目标；IQL 训练时没有查询上行，为何未门控的 <code>pi</code> 仍可能给上行较大概率，而 <code>pi_safe</code> 能消除它；为什么门控救不了 <code>max</code> 模式；若把初始化改回 $0$，表格实验会掩盖什么问题，以及用乐观初始化模拟分布外外推有什么局限。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>参考改法：保留本课数据生成部分，把原来从 <code>s_all</code> 解包到 <code>pi_safe</code> 归一化的整段替换为下面的函数，并用新的 <code>evaluate_greedy</code> 做评估。关键改动只有三处：过滤上行样本、乐观初始化、以及时序差分目标在 $V(s')$ 与 $\max_{a'}Q_{\bar{\phi}}(s',a')$ 之间切换。</p>
+<pre class="code"><code>TAU, BETA = 0.85, 8.0
+D_hole = D[D[:, 1] != 0]  # 删除上行，制造支持集缺口；最优的下行/右行仍在数据中
+
+def train(D_in, mode):
+    s_all, a_all = D_in[:, 0].astype(int), D_in[:, 1].astype(int)
+    r_all, s2_all, d_all = D_in[:, 2], D_in[:, 3].astype(int), D_in[:, 4]
+    counts = np.bincount(s_all * A + a_all, minlength=S * A).reshape(S, A).astype(float)
+    mu = (counts + 1) / (counts + 1).sum(axis=1, keepdims=True)
+    Q = np.full((S, A), 2.0)       # 模拟分布外动作被乐观外推
+    Q_targ = Q.copy()
+    V = np.zeros(S)
+    for _ in range(3000):
+        idx = rng.integers(0, len(D_in), size=1024)
+        s, a, r, s2, d = s_all[idx], a_all[idx], r_all[idx], s2_all[idx], d_all[idx]
+        u = Q_targ[s, a] - V[s]
+        w = np.where(u &gt; 0, TAU, 1 - TAU)
+        cnt_s = np.bincount(s, minlength=S)
+        V += 0.2 * np.bincount(s, weights=w * u, minlength=S) / np.maximum(cnt_s, 1)
+        if mode == "iql":
+            next_value = V[s2]                         # 只用支持内价值自举
+        elif mode == "max":
+            next_value = np.max(Q_targ[s2], axis=1)    # 会查询未见的上行
+        else:
+            raise ValueError(mode)
+        td = r + GAMMA * (1 - d) * next_value - Q[s, a]
+        cnt_sa = np.bincount(s * A + a, minlength=S * A)
+        Q += 0.2 * (np.bincount(s * A + a, weights=td, minlength=S * A)
+                    / np.maximum(cnt_sa, 1)).reshape(S, A)
+        Q_targ = 0.98 * Q_targ + 0.02 * Q
+    adv = np.clip(BETA * (Q - V[:, None]), -5, 5)
+    pi = mu * np.exp(adv); pi /= pi.sum(axis=1, keepdims=True)
+    pi_safe = np.where(1 / np.sqrt(counts + 1) &gt; 0.25, 0.0, pi)
+    pi_safe = np.where(pi_safe.sum(axis=1, keepdims=True) == 0, mu, pi_safe)
+    pi_safe /= pi_safe.sum(axis=1, keepdims=True)
+    return Q, V, pi, pi_safe, counts
+
+def evaluate_greedy(poli, max_steps=60):
+    successes, capped_steps = 0, 0
+    for start in range(GOAL):
+        s, steps = start, max_steps
+        for t in range(1, max_steps + 1):
+            s, r, done = step(s, int(np.argmax(poli[s])))
+            if done:
+                successes += 1; steps = t; break
+        capped_steps += steps
+    return successes / GOAL, capped_steps / GOAL
+
+for mode in ("iql", "max"):
+    Q, V, pi, pi_safe, counts = train(D_hole, mode)
+    if mode == "iql":
+        print("argmax-up states:", np.where(np.argmax(pi[:GOAL], axis=1) == 0)[0])
+    for name, poli in (("pi", pi), ("pi_safe", pi_safe)):
+        succ, steps = evaluate_greedy(poli)
+        print(mode, name,
+              f"Q_seen={Q[:GOAL, 1:].mean():.3f}",
+              f"V={V[:GOAL].mean():.3f}",
+              f"p_up={poli[:GOAL, 0].mean():.3f}",
+              f"succ={succ:.3f}", f"steps={steps:.2f}")</code></pre>
+<p>预期现象如下，小数可有轻微实现差异，但量级与排序应稳定：</p>
+<table class="data"><tr><th>模式与策略</th><th>$\overline{Q}_{\mathrm{seen}}$</th><th>$\overline{V}$</th><th>上行平均概率</th><th>贪心成功率</th><th>平均截断步数</th></tr>
+<tr><td><code>iql</code> + <code>pi</code></td><td>$\approx0.95$</td><td>$\approx0.98$</td><td>$\approx0.15\sim0.25$</td><td>通常为 $1$</td><td>$\approx4.17$</td></tr>
+<tr><td><code>iql</code> + <code>pi_safe</code></td><td>$\approx0.95$</td><td>$\approx0.98$</td><td>$0$</td><td>$1$</td><td>$4.17$</td></tr>
+<tr><td><code>max</code> + <code>pi</code></td><td>$\approx1.94$</td><td>$\approx1.94$</td><td>$&lt;0.01$</td><td>$0$</td><td>$60$</td></tr>
+<tr><td><code>max</code> + <code>pi_safe</code></td><td>$\approx1.94$</td><td>$\approx1.94$</td><td>$0$</td><td>$0$</td><td>$60$</td></tr>
+</table>
+<p>解释要点：第一，<code>max</code> 模式中未见上行的价值始终停留在 $2$，所以任何进入非目标状态的已见动作，其目标都约为 $-0.01+0.99\times2=1.97$；而真正进入目标的动作目标只有 $1$。于是目标旁的停留或后退动作反而比进入目标更“值钱”，贪心策略会在目标附近循环，价值也被系统性抬高到超过本环境可达回报的量级。IQL 模式的目标只用由已见动作学出的 $V(s')$，因此已见动作价值收敛到接近真实回报的量级。第二，IQL 训练没有查询上行，但本课表格版策略提取是在全部动作上计算 $\pi(a\mid s)\propto\mu(a\mid s)\exp\bigl(\beta(Q(s,a)-V(s))\bigr)$；平滑使未见上行仍有 $\mu(0\mid s)=1/(N_{\mathrm{hole}}(s)+4)$ 的非零行为概率，而截断后的优势权重仍可达 $\exp(5)\approx148$，两者相乘便给上行留下百分之十几的平均概率。门控中上行计数为 $0$，不确定性 $1/\sqrt{0+1}=1&gt;0.25$，故被直接屏蔽。值得注意的是，未门控策略的贪心动作通常仍是下行或右行，所以只看贪心成功率会掩盖随机执行时的分布外风险；上行概率才是泄漏的直接证据。第三，门控只能删除低计数动作，救不了 <code>max</code> 模式，因为被污染的是计数充足的已见动作本身。第四，若初始化改回 $0$，未见动作价值低于已见动作的正价值，最大值查询和策略提取都不会选中它，表格实验便会假装没有分布外问题；但真实函数逼近会对未见动作产生不可控外推，乐观初始化只是把这种误差显式模拟出来，其数值大小并不代表真实神经网络的误差。若被删除的是完成任务必需的动作，保守方法与门控也无法凭空发明该技能，只能暴露覆盖不足并要求补充数据或安全探索。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Levine, Kumar, Tucker &amp; Fu, 2020, Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems, arXiv:2005.01643</li>
+<li>Kostrikov, Nair &amp; Levine, 2021, Offline Reinforcement Learning with Implicit Q-Learning, arXiv:2110.06169</li>
+<li>Chen et al., 2021, Decision Transformer: Reinforcement Learning via Sequence Modeling, arXiv:2106.01345</li>
+<li>Hafner, Pasukonis, Ba &amp; Lillicrap, 2023, Mastering Diverse Domains through World Models, arXiv:2301.04104</li>
+<li>Chi et al., 2023, Diffusion Policy: Visuomotor Policy Learning via Action Diffusion, arXiv:2303.04137</li>
+<li>Shao et al., 2024, DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models, arXiv:2402.03300</li>
+<li>Sutton &amp; Barto, 2018, Reinforcement Learning: An Introduction, 第17章 Frontiers</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-31.html">← 上一课：进阶专题：前沿 RL 话题</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 32 课 · 最新一课</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=7c25cee"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
