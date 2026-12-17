@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 33 课 · 进阶专题：前沿 RL 话题 · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 33 课 · 进阶专题：前沿 RL 话题</h1>
+<p class="meta">第 33 课 · 进阶专题：前沿 RL 话题 · RL 算法每日精讲 · 2026 年 12 月 17 日 · 高级主题 · 高级 · 约 40 分钟</p>
+<p class="meta">前置知识：已完成大纲主要算法</p>
+<div class="thesis">用数据与模型想象代替昂贵试错，保守地改进策略</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 进阶专题：前沿 RL 话题 · 40 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>本课讨论经典强化学习走向真实应用时共同面对的前沿问题。经典设定通常把任务写成马尔可夫决策过程 $(\mathcal{S},\mathcal{A},P,R,\gamma)$，并默认智能体可以反复与环境交互、随时重置、承受探索失败，且奖励函数已知；但在机器人、自动驾驶、医疗决策、工业控制和大模型后训练中，真实试错往往昂贵、危险、不可逆或根本无法大规模进行，同时还可能只有历史日志、人类偏好、可验证结果或带约束的安全要求。前沿强化学习因此不再只问如何最大化回报，而要同时处理离线数据分布偏移、模型误差、长时程信用分配、泛化与不确定性、安全约束以及部署前评估等问题。本课以一条可落地的技术主线串联这些方向：给定离线数据集 $\mathcal{D}=\{(s,a,r,s',d)\}$、可选的仿真器或世界模型、折扣因子 $\gamma$ 与安全阈值，学习一个不依赖大量在线试错的策略 $\pi_\theta(a\mid s)$；输出不仅包括策略本身，还应包括价值与不确定性估计、离线评估结果和是否允许部署的门控结论。适用场景是已有较多历史数据、在线探索成本高、但仍希望超越数据中行为策略表现的任务；若数据覆盖极差且环境可安全交互，则应优先考虑在线探索或主动数据采集，而不能指望离线算法凭空补齐缺失信息。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>分布偏移是核心矛盾：离线策略一旦选择数据中罕见的动作，价值函数便会在无数据支撑处外推，并可能系统性高估这些动作。</li>
+<li>保守改进用不确定性换取可靠性：通过压低分布外动作的 $Q$ 值、约束策略接近行为策略或惩罚模型分歧，避免把未知误当成高回报。</li>
+<li>世界模型把真实试错搬进想象：学习转移与奖励模型后可在潜空间中展开多步轨迹，从而提高样本效率，但展开越长，模型误差累积越严重。</li>
+<li>历史数据同时是信息与先验：行为策略划定了可信动作范围，算法应在该范围内寻找改进，而不是无约束地追逐价值函数给出的虚假峰值。</li>
+<li>部署前评估与训练同等重要：需要用留出数据、离策略评估、不确定性监测和安全回退机制判断策略是否可信，离线分数高并不等于真实环境中安全。</li>
+<li>前沿方法可统一看作带惩罚的优化：目标通常在期望回报之外加入不确定性、分布偏移、约束违反和信息增益等项，差别主要在于惩罚如何估计。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与近端策略优化等在线策略梯度方法相比，本课方法不再要求智能体在真实环境中反复采样，因而能利用机器人日志、医疗记录或历史交互数据，并减少探索带来的成本与风险；但它失去了在线纠错机会，策略错误可能因分布偏移被价值外推不断放大。与软演员-评论家等离策略在线算法相比，它同样复用历史数据，却额外强调对分布外动作的保守处理和部署前门控。与上一阶段讲授的人类反馈强化学习相比，人类反馈主要解决奖励难以手工定义的问题，仍通常需要从当前策略采样并防范奖励模型被钻空子；本课则进一步追问数据从哪里来、模型想象是否可信、策略能否安全部署。代价是算法更依赖数据覆盖质量，需要训练价值集成或世界模型并做离策略评估，计算与工程复杂度更高，而且保守惩罚过强时会低估真正有价值的新动作，使策略只能小幅改进。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>初始化并采样</b>初始化价值网络 $Q_\psi$、目标网络 $Q_{\bar{\psi}}$、世界模型 $p_\phi$ 与奖励模型 $R_\phi$，并从离线数据集 $\mathcal{D}$ 采样小批量转移 $(s,a,r,s',d)$ 作为本轮输入。</li>
+<li><span class="chip kind-compute">计算</span><b>计算保守损失</b>先计算目标值 $y=r+\gamma(1-d)\max_{a'}Q_{\bar{\psi}}(s',a')$，再由贝尔曼误差与 $\operatorname{logsumexp}_a Q_\psi(s,a)-Q_\psi(s,a_{\mathrm{data}})$ 组成保守损失。</li>
+<li><span class="chip kind-update">更新</span><b>更新价值模型</b>用梯度下降更新 $\psi$ 并拟合世界模型 $(p_\phi,R_\phi)$，随后按 $\bar{\psi}\leftarrow(1-\tau)\bar{\psi}+\tau\psi$ 软更新目标网络，输出可信的保守价值与模型。</li>
+<li><span class="chip kind-decide">决策</span><b>策略选择动作</b>从 $\mathcal{D}$ 采样起始状态 $s_0$，策略在想象轨迹的每一步按 $a_t\sim\pi_\theta(\cdot\mid s_t)$ 选择动作，动作同时受行为策略 $\pi_{\mathrm{b}}$ 的接近程度约束。</li>
+<li><span class="chip kind-feedback">反馈</span><b>世界模型反馈</b>世界模型给出 $s_{t+1}\sim p_\phi(\cdot\mid s_t,a_t)$ 与预测奖励 $R_\phi(s_t,a_t)$，连续展开 $H$ 步形成想象轨迹，而不消耗真实环境交互。</li>
+<li><span class="chip kind-compute">计算</span><b>计算惩罚回报</b>计算想象回报 $\hat{G}$，并用集成模型分歧估计不确定性 $U(s_t,a_t)$，得到扣除不确定性与分布偏移惩罚后的策略目标。</li>
+<li><span class="chip kind-update">更新</span><b>更新策略参数</b>沿惩罚后目标的梯度上升方向更新 $\theta$，使策略偏好高回报、低不确定性且不远离数据支持范围的动作。</li>
+<li><span class="chip kind-loop">循环</span><b>门控并循环</b>在留出数据与仿真中评估回报、约束违反率和分布外动作比例；若超过阈值则减小 $H$、增大 $\beta$ 或回退到 $\pi_{\mathrm{b}}$，否则进入下一轮迭代直至收敛。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>保守价值损失</h4>
+<div>$$\mathcal{L}_{Q}(\psi)=\mathbb{E}_{(s,a,r,s',d)\sim\mathcal{D}}\big[(Q_\psi(s,a)-y)^2\big]+\alpha\,\mathbb{E}_{s\sim\mathcal{D}}\big[\operatorname{logsumexp}_{a}Q_\psi(s,a)-Q_\psi(s,a_{\mathrm{data}})\big]$$</div>
+<p>第一项让 $Q_\psi(s,a)$ 拟合贝尔曼目标 $y$，第二项用软最大值压低所有动作的价值、同时相对抬高数据中动作 $a_{\mathrm{data}}$ 的价值。系数 $\alpha$ 越大，算法对分布外动作越悲观，但也可能过度抑制真正有价值的新动作。</p>
+<ul>
+<li>$Q_\psi(s,a)$：参数为 $\psi$ 的价值网络对状态动作对的估计</li>
+<li>$y$：由奖励与目标网络构造的贝尔曼目标值</li>
+<li>$\mathcal{D}$：离线历史数据集</li>
+<li>$a_{\mathrm{data}}$：数据集中在状态 $s$ 实际执行过的动作</li>
+<li>$\alpha$：保守惩罚系数，控制悲观程度</li>
+<li>$\operatorname{logsumexp}_{a}$：对所有动作价值做软最大值聚合</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>世界模型拟合目标</h4>
+<div>$$\mathcal{L}_{\mathrm{model}}(\phi)=-\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}\big[\log p_\phi(s'\mid s,a)\big]+\mathbb{E}_{(s,a,r,s')\sim\mathcal{D}}\big[(R_\phi(s,a)-r)^2\big]$$</div>
+<p>该目标同时要求转移模型 $p_\phi$ 提高真实后继状态 $s'$ 的似然，并要求奖励模型 $R_\phi$ 拟合真实奖励 $r$。训练完成后，策略可以在模型中想象多步轨迹，但模型只在数据覆盖区域附近可信。</p>
+<ul>
+<li>$p_\phi(s'\mid s,a)$：世界模型预测的后继状态分布</li>
+<li>$R_\phi(s,a)$：世界模型预测的即时奖励</li>
+<li>$s,a,r,s'$：离线转移中的状态、动作、奖励与后继状态</li>
+<li>$\phi$：世界模型与奖励模型的参数</li>
+<li>$\mathcal{D}$：用于训练模型的离线数据集</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>想象回报</h4>
+<div>$$\hat{G}=\sum_{t=0}^{H-1}\gamma^t R_\phi(s_t,a_t)+\gamma^H Q_\psi(s_H,a_H)$$</div>
+<p>想象回报把 $H$ 步模型预测奖励按 $\gamma^t$ 折扣求和，再用保守价值 $Q_\psi(s_H,a_H)$ 补齐截断之后的长期回报。增大 $H$ 能减少对价值函数的依赖，却会让模型误差在展开中逐步累积。</p>
+<ul>
+<li>$\hat{G}$：在世界模型中估计的截断回报</li>
+<li>$H$：想象展开步长</li>
+<li>$\gamma$：折扣因子</li>
+<li>$R_\phi(s_t,a_t)$：第 $t$ 步的模型预测奖励</li>
+<li>$Q_\psi(s_H,a_H)$：想象终点处的保守价值自举项</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>带惩罚的策略目标</h4>
+<div>$$J(\theta)=\mathbb{E}\left[\hat{G}-\beta\sum_{t=0}^{H-1}\gamma^t U(s_t,a_t)-\lambda D_{\mathrm{KL}}\big(\pi_\theta(\cdot\mid s_0)\,\|\,\pi_{\mathrm{b}}(\cdot\mid s_0)\big)\right]$$</div>
+<p>策略不仅追求想象回报 $\hat{G}$，还要为模型或价值不确定性 $U(s_t,a_t)$ 以及偏离行为策略 $\pi_{\mathrm{b}}$ 付出代价。权重 $\beta$ 与 $\lambda$ 决定算法愿意用多少表面回报换取可靠性。</p>
+<ul>
+<li>$J(\theta)$：参数为 $\theta$ 的策略的惩罚后优化目标</li>
+<li>$\hat{G}$：世界模型中的想象回报</li>
+<li>$U(s_t,a_t)$：模型集成或价值集成给出的不确定性估计</li>
+<li>$\beta$：不确定性惩罚权重</li>
+<li>$\lambda$：偏离行为策略的惩罚权重</li>
+<li>$\pi_\theta,\ \pi_{\mathrm{b}}$：待学习策略与数据中的行为策略</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步，先写普通离线价值学习的目标：让 $Q_\psi(s,a)$ 接近由即时奖励和后继价值组成的贝尔曼目标。</p>
+<div>$$y=r+\gamma(1-d)\max_{a'}Q_{\bar{\psi}}(s',a')$$</div>
+</li>
+<li>
+<p>第二步，问题出在 $\max_{a'}$ 往往会挑中数据中很少出现的动作，此时 $Q_{\bar{\psi}}(s',a')$ 只是神经网络的外推，高估会被目标值 $y$ 反复放大。</p>
+</li>
+<li>
+<p>第三步，因此在贝尔曼误差之外加入保守项，用 $\operatorname{logsumexp}_a Q_\psi(s,a)$ 近似所有动作价值的软最大值，再减去数据动作的价值 $Q_\psi(s,a_{\mathrm{data}})$。</p>
+<div>$$\mathcal{L}_{Q}(\psi)=\mathbb{E}_{\mathcal{D}}\big[(Q_\psi(s,a)-y)^2\big]+\alpha\,\mathbb{E}_{s\sim\mathcal{D}}\big[\operatorname{logsumexp}_{a}Q_\psi(s,a)-Q_\psi(s,a_{\mathrm{data}})\big]$$</div>
+</li>
+<li>
+<p>第四步，这个差值越大，说明某个非数据动作被估得越突出，最小化它就会压低分布外动作的相对价值；$\alpha$ 决定压制的强度。</p>
+</li>
+<li>
+<p>第五步，世界模型则用最大似然学习转移、用平方误差学习奖励，得到 $p_\phi(s'\mid s,a)$ 与 $R_\phi(s,a)$，从而把真实试错替换为潜空间或状态空间中的想象展开。</p>
+</li>
+<li>
+<p>第六步，展开 $H$ 步后用保守价值自举截断尾部，得到 $\hat{G}=\sum_{t=0}^{H-1}\gamma^tR_\phi(s_t,a_t)+\gamma^HQ_\psi(s_H,a_H)$，这是在模型误差与价值偏差之间做权衡。</p>
+</li>
+<li>
+<p>第七步，最后把不确定性惩罚与行为策略约束加入目标，使高回报必须同时经得起 $U(s_t,a_t)$ 和 $D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{b}})$ 的检验。</p>
+<div>$$J(\theta)=\mathbb{E}\left[\hat{G}-\beta\sum_{t=0}^{H-1}\gamma^tU(s_t,a_t)-\lambda D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{b}})\right]$$</div>
+</li>
+<li>
+<p>数值例子一：设 $r=1$、$\gamma=0.9$、$d=0$ 且 $\max_{a'}Q_{\bar{\psi}}(s',a')=4$，则 $y=1+0.9\times4=4.6$；若当前 $Q_\psi(s,a)=5$，贝尔曼平方误差为 $(5-4.6)^2=0.16$。</p>
+</li>
+<li>
+<p>数值例子二：同一状态下数据动作价值为 $5$、分布外动作价值为 $9$，则 $\operatorname{logsumexp}(5,9)\approx9.018$，保守差值约为 $9.018-5=4.018$；取 $\alpha=0.5$ 时额外惩罚约为 $2.009$，远大于上面的贝尔曼误差，梯度会优先压低那个可疑的高价值动作。</p>
+</li>
+<li>
+<p>数值例子三：取 $H=3$、$\gamma=0.9$，三步预测奖励均为 $1$ 且 $Q_\psi(s_3,a_3)=2$，则 $\hat{G}=1+0.9+0.81+0.729\times2=4.168$。</p>
+</li>
+<li>
+<p>数值例子四：若三步不确定性依次为 $0.1$、$0.3$、$0.8$ 且 $\beta=1$，折扣不确定性惩罚为 $0.1+0.27+0.648=1.018$；再设 $\lambda=2$、$D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{b}})=0.05$，则 $J(\theta)\approx4.168-1.018-0.1=3.05$。</p>
+</li>
+<li>
+<p>结论是，表面想象回报 $4.168$ 并不能直接当作真实收益，扣除不确定性与分布偏移后只剩约 $3.05$；若门控评估仍显示不确定性过高，就应缩短 $H$、增大 $\beta$，甚至拒绝部署并回退到 $\pi_{\mathrm{b}}$。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>算法一：离线保守价值与世界模型学习</h4>
+<div class="step"><span class="stepnum">·</span> 输入：离线数据集 $\mathcal{D}$、折扣因子 $\gamma$、保守系数 $\alpha$、目标网络更新率 $\tau$</div>
+<div class="step"><span class="stepnum">·</span> 初始化：价值网络 $Q_\psi$、目标价值网络 $Q_{\bar{\psi}}$、世界模型 $p_\phi$ 与奖励模型 $R_\phi$</div>
+<div class="step"><span class="stepnum">·</span> 重复以下步骤直至收敛：</div>
+<div class="step"><span class="stepnum">·</span>   从 $\mathcal{D}$ 中采样小批量转移 $(s,a,r,s',d)$</div>
+<div class="step"><span class="stepnum">·</span>   计算目标值 $y=r+\gamma(1-d)\max_{a'}Q_{\bar{\psi}}(s',a')$</div>
+<div class="step"><span class="stepnum">·</span>   计算贝尔曼误差 $\mathcal{L}_{\mathrm{TD}}=\mathbb{E}[(Q_\psi(s,a)-y)^2]$</div>
+<div class="step"><span class="stepnum">·</span>   计算保守惩罚 $\mathcal{L}_{\mathrm{cons}}=\mathbb{E}_{s\sim\mathcal{D}}[\operatorname{logsumexp}_{a}Q_\psi(s,a)-Q_\psi(s,a_{\mathrm{data}})]$</div>
+<div class="step"><span class="stepnum">·</span>   更新价值网络以最小化 $\mathcal{L}_{\mathrm{TD}}+\alpha\mathcal{L}_{\mathrm{cons}}$</div>
+<div class="step"><span class="stepnum">·</span>   更新世界模型以最大化 $\mathbb{E}_{\mathcal{D}}[\log p_\phi(s'\mid s,a)]$ 并拟合 $R_\phi(s,a)$</div>
+<div class="step"><span class="stepnum">·</span>   以 $\bar{\psi}\leftarrow(1-\tau)\bar{\psi}+\tau\psi$ 更新目标网络</div>
+<div class="step"><span class="stepnum">·</span> 输出：保守价值函数 $Q_\psi$ 与世界模型 $(p_\phi,R_\phi)$</div>
+</div>
+<div class="pseudo">
+<h4>算法二：带不确定性惩罚的想象策略改进与部署门控</h4>
+<div class="step"><span class="stepnum">·</span> 输入：数据集 $\mathcal{D}$、价值函数 $Q_\psi$、世界模型 $(p_\phi,R_\phi)$、想象步长 $H$、不确定性权重 $\beta$</div>
+<div class="step"><span class="stepnum">·</span> 初始化：策略 $\pi_\theta$，并估计数据中的行为策略 $\pi_{\mathrm{b}}$</div>
+<div class="step"><span class="stepnum">·</span> 重复以下步骤直至达到迭代上限：</div>
+<div class="step"><span class="stepnum">·</span>   从 $\mathcal{D}$ 中采样起始状态 $s_0$</div>
+<div class="step"><span class="stepnum">·</span>   在世界模型中按 $a_t\sim\pi_\theta(\cdot\mid s_t)$ 与 $s_{t+1}\sim p_\phi(\cdot\mid s_t,a_t)$ 展开 $H$ 步</div>
+<div class="step"><span class="stepnum">·</span>   计算想象回报 $\hat{G}=\sum_{t=0}^{H-1}\gamma^tR_\phi(s_t,a_t)+\gamma^HQ_\psi(s_H,a_H)$</div>
+<div class="step"><span class="stepnum">·</span>   估计模型集成或价值集成给出的不确定性 $U(s_t,a_t)$</div>
+<div class="step"><span class="stepnum">·</span>   更新策略以最大化 $\mathbb{E}[\hat{G}-\beta\sum_{t=0}^{H-1}\gamma^tU(s_t,a_t)-\lambda D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{b}})]$</div>
+<div class="step"><span class="stepnum">·</span>   在留出数据与仿真环境中评估策略回报、约束违反率和分布外动作比例</div>
+<div class="step"><span class="stepnum">·</span>   若不确定性或约束违反率超过预设阈值，则降低 $H$、增大 $\beta$ 或回退到 $\pi_{\mathrm{b}}$</div>
+<div class="step"><span class="stepnum">·</span> 输出：通过门控的策略 $\pi_\theta$、评估报告与部署或拒绝部署的结论</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+rng = np.random.<span class="tok-fn">default_rng</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定种子，保证课堂演示可复现</span>
+N, S, A, gamma = <span class="tok-num">4</span>, <span class="tok-num">16</span>, <span class="tok-num">4</span>, <span class="tok-num">0.95</span>  <span class="tok-com"># 4x4 网格、16 个状态、4 个动作</span>
+GOAL, PIT = <span class="tok-num">15</span>, <span class="tok-num">6</span>  <span class="tok-com"># 右下角为目标，(1, 2) 为陷阱</span>
+MOVES = [(-<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">0</span>, -<span class="tok-num">1</span>), (<span class="tok-num">0</span>, <span class="tok-num">1</span>)]  <span class="tok-com"># 上、下、左、右</span>
+<span class="tok-kw">def</span> <span class="tok-fn">step_env</span>(s, a):  <span class="tok-com"># 真实环境只用于采集历史数据和最后评估</span>
+    r, c = <span class="tok-fn">divmod</span>(s, N); dr, dc = MOVES[a]
+    r2 = <span class="tok-bi">min</span>(<span class="tok-bi">max</span>(r + dr, <span class="tok-num">0</span>), N - <span class="tok-num">1</span>); c2 = <span class="tok-bi">min</span>(<span class="tok-bi">max</span>(c + dc, <span class="tok-num">0</span>), N - <span class="tok-num">1</span>)
+    ns = r2 * N + c2
+    rew = <span class="tok-num">1.0</span> <span class="tok-kw">if</span> ns == GOAL <span class="tok-kw">else</span> -<span class="tok-num">1.0</span> <span class="tok-kw">if</span> ns == PIT <span class="tok-kw">else</span> -<span class="tok-num">0.02</span>
+    <span class="tok-kw">return</span> ns, rew, <span class="tok-bi">float</span>(ns <span class="tok-kw">in</span> (GOAL, PIT))
+
+<span class="tok-com"># 行为策略偏向靠近目标但带噪声：覆盖不均正是分布偏移的来源</span>
+pi_b_true = np.<span class="tok-fn">full</span>((S, A), <span class="tok-num">0.03</span>)
+<span class="tok-kw">for</span> s <span class="tok-kw">in</span> <span class="tok-bi">range</span>(S):
+    <span class="tok-kw">for</span> a <span class="tok-kw">in</span> <span class="tok-bi">range</span>(A):
+        ns, _, _ = <span class="tok-fn">step_env</span>(s, a); r, c = <span class="tok-fn">divmod</span>(ns, N)
+        pi_b_true[s, a] += np.<span class="tok-fn">exp</span>(-<span class="tok-num">0.6</span> * ((N - <span class="tok-num">1</span> - r) + (N - <span class="tok-num">1</span> - c)))
+pi_b_true /= pi_b_true.<span class="tok-bi">sum</span>(<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+D = []  <span class="tok-com"># 离线数据集：训练阶段不再与真实环境交互</span>
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">600</span>):
+    s = <span class="tok-num">0</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">25</span>):
+        a = <span class="tok-bi">int</span>(rng.<span class="tok-fn">choice</span>(A, p=pi_b_true[s])); ns, rew, d = <span class="tok-fn">step_env</span>(s, a)
+        D.<span class="tok-fn">append</span>((s, a, rew, ns, d)); s = ns
+        <span class="tok-kw">if</span> d: <span class="tok-kw">break</span>
+D = np.<span class="tok-fn">array</span>(D, dtype=<span class="tok-bi">float</span>)
+s_d, a_d, ns_d = D[:, <span class="tok-num">0</span>].<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>), D[:, <span class="tok-num">1</span>].<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>), D[:, <span class="tok-num">3</span>].<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>)
+r_d, d_d = D[:, <span class="tok-num">2</span>], D[:, <span class="tok-num">4</span>]
+<span class="tok-com"># 表格世界模型：用计数估计转移与奖励，少量平滑避免零概率</span>
+cnt = np.<span class="tok-fn">zeros</span>((S, A)); trans = np.<span class="tok-fn">full</span>((S, A, S), <span class="tok-num">0.05</span>); rew_sum = np.<span class="tok-fn">zeros</span>((S, A))
+np.add.<span class="tok-fn">at</span>(cnt, (s_d, a_d), <span class="tok-num">1</span>); np.add.<span class="tok-fn">at</span>(trans, (s_d, a_d, ns_d), <span class="tok-num">1</span>)
+np.add.<span class="tok-fn">at</span>(rew_sum, (s_d, a_d), r_d)
+P_hat = trans / trans.<span class="tok-bi">sum</span>(<span class="tok-num">2</span>, keepdims=<span class="tok-kw">True</span>)  <span class="tok-com"># 世界模型的转移概率</span>
+R_hat = rew_sum / np.<span class="tok-fn">maximum</span>(cnt, <span class="tok-num">1</span>)  <span class="tok-com"># 未见动作奖励记为 0，不能直接相信</span>
+pi_b = (cnt + <span class="tok-num">1</span>) / (cnt.<span class="tok-bi">sum</span>(<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>) + A)  <span class="tok-com"># 估计行为策略，划定可信范围</span>
+U = <span class="tok-num">1.0</span> / np.<span class="tok-fn">sqrt</span>(cnt + <span class="tok-num">1.0</span>)  <span class="tok-com"># 计数越少不确定性越大，近似模型集成分歧</span>
+<span class="tok-com"># 保守价值学习：TD 误差之外，压低分布外动作、相对抬高数据动作</span>
+Q = np.<span class="tok-fn">zeros</span>((S, A)); Q_targ = Q.<span class="tok-fn">copy</span>(); alpha, tau, lr = <span class="tok-num">0.10</span>, <span class="tok-num">0.01</span>, <span class="tok-num">0.05</span>
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">2500</span>):
+    idx = rng.<span class="tok-fn">integers</span>(<span class="tok-num">0</span>, <span class="tok-bi">len</span>(D), <span class="tok-num">256</span>)
+    s, a, r, ns, d = s_d[idx], a_d[idx], r_d[idx], ns_d[idx], d_d[idx]
+    y = r + gamma * (<span class="tok-num">1</span> - d) * Q_targ[ns].<span class="tok-bi">max</span>(<span class="tok-num">1</span>)  <span class="tok-com"># 目标网络减缓自举震荡</span>
+    td = Q[s, a] - y
+    probs = np.<span class="tok-fn">exp</span>(Q[s] - Q[s].<span class="tok-bi">max</span>(<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)); probs /= probs.<span class="tok-bi">sum</span>(<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+    grad = np.<span class="tok-fn">zeros_like</span>(Q)
+    np.add.<span class="tok-fn">at</span>(grad, (s, a), <span class="tok-num">2</span> * td / <span class="tok-bi">len</span>(idx))  <span class="tok-com"># 贝尔曼误差的梯度</span>
+    np.add.<span class="tok-fn">at</span>(grad, s, (alpha / <span class="tok-bi">len</span>(idx)) * (probs - np.<span class="tok-fn">eye</span>(A)[a]))  <span class="tok-com"># 保守惩罚的梯度</span>
+    Q -= lr * grad; Q_targ = (<span class="tok-num">1</span> - tau) * Q_targ + tau * Q
+<span class="tok-com"># 想象改进：在世界模型中展开，奖励先扣除不确定性惩罚</span>
+beta, lam, H = <span class="tok-num">0.25</span>, <span class="tok-num">0.20</span>, <span class="tok-num">40</span>  <span class="tok-com"># 不确定性权重、行为约束强度、想象展开步数</span>
+R_pen = R_hat - beta * U  <span class="tok-com"># 未知不等于高回报，先为未知付费</span>
+Q_plan, pi = Q.<span class="tok-fn">copy</span>(), pi_b.<span class="tok-fn">copy</span>()  <span class="tok-com"># 以保守价值作为想象末端自举的起点</span>
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(H):  <span class="tok-com"># 多步想象的动态规划形式；展开越长越依赖模型准确性</span>
+    V = np.<span class="tok-bi">sum</span>(pi * Q_plan, axis=<span class="tok-num">1</span>); V[[GOAL, PIT]] = <span class="tok-num">0.0</span>  <span class="tok-com"># 终止状态价值为 0</span>
+    Q_new = R_pen + gamma * np.<span class="tok-fn">einsum</span>(<span class="tok-str">"sat,t-&gt;sa"</span>, P_hat, V)
+    Q_plan = <span class="tok-num">0.5</span> * Q_plan + <span class="tok-num">0.5</span> * Q_new  <span class="tok-com"># 阻尼更新，抑制模型误差引起的震荡</span>
+    logits = np.<span class="tok-fn">log</span>(pi_b) + Q_plan / lam; logits -= logits.<span class="tok-bi">max</span>(<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+    pi = np.<span class="tok-fn">exp</span>(logits); pi /= pi.<span class="tok-bi">sum</span>(<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)  <span class="tok-com"># KL 约束下贴近行为策略改进</span>
+
+<span class="tok-kw">def</span> <span class="tok-fn">evaluate</span>(policy, greedy=<span class="tok-kw">False</span>, episodes=<span class="tok-num">300</span>):  <span class="tok-com"># 留出仿真评估，不参与训练</span>
+    total, ood, steps, unc = <span class="tok-num">0.0</span>, <span class="tok-num">0</span>, <span class="tok-num">0</span>, <span class="tok-num">0.0</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(episodes):
+        s = <span class="tok-num">0</span>
+        <span class="tok-kw">for</span> t <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">25</span>):
+            a = <span class="tok-bi">int</span>(np.<span class="tok-fn">argmax</span>(policy[s])) <span class="tok-kw">if</span> greedy <span class="tok-kw">else</span> <span class="tok-bi">int</span>(rng.<span class="tok-fn">choice</span>(A, p=policy[s]))
+            ood += <span class="tok-bi">int</span>(cnt[s, a] &lt; <span class="tok-num">5</span>); unc += U[s, a]; steps += <span class="tok-num">1</span>  <span class="tok-com"># 监测低计数动作</span>
+            s, rew, d = <span class="tok-fn">step_env</span>(s, a); total += (gamma ** t) * rew
+            <span class="tok-kw">if</span> d: <span class="tok-kw">break</span>
+    <span class="tok-kw">return</span> total / episodes, ood / steps, unc / steps
+ret_b, ood_b, unc_b = <span class="tok-fn">evaluate</span>(pi_b)
+ret_pi, ood_pi, unc_pi = <span class="tok-fn">evaluate</span>(pi, greedy=<span class="tok-kw">True</span>)  <span class="tok-com"># 贪心部署便于审计动作来源</span>
+<span class="tok-bi">print</span>(f<span class="tok-str">"数据量={len(D)} 行为策略: 回报={ret_b:.3f}, 分布外比例={ood_b:.2%}, 不确定性={unc_b:.3f}"</span>)
+<span class="tok-bi">print</span>(f<span class="tok-str">"保守想象策略: 回报={ret_pi:.3f}, 分布外比例={ood_pi:.2%}, 不确定性={unc_pi:.3f}"</span>)
+<span class="tok-com"># 部署门控：回报、分布外比例、不确定性任一不可信，就回退到行为策略</span>
+deploy = <span class="tok-fn">bool</span>(ret_pi &gt;= ret_b <span class="tok-kw">and</span> ood_pi &lt;= <span class="tok-num">0.20</span> <span class="tok-kw">and</span> unc_pi &lt;= <span class="tok-num">0.35</span>)
+final_pi = pi <span class="tok-kw">if</span> deploy <span class="tok-kw">else</span> pi_b
+<span class="tok-bi">print</span>(<span class="tok-str">"门控结论:"</span>, <span class="tok-str">"部署新策略"</span> <span class="tok-kw">if</span> deploy <span class="tok-kw">else</span> <span class="tok-str">"回退行为策略"</span>)
+<span class="tok-bi">print</span>(<span class="tok-str">"起点动作概率(上/下/左/右):"</span>, np.<span class="tok-fn">round</span>(final_pi[<span class="tok-num">0</span>], <span class="tok-num">3</span>))
+<span class="tok-bi">print</span>(<span class="tok-str">"起点保守价值:"</span>, np.<span class="tok-fn">round</span>(Q[<span class="tok-num">0</span>], <span class="tok-num">3</span>), <span class="tok-str">"起点惩罚后奖励:"</span>, np.<span class="tok-fn">round</span>(R_pen[<span class="tok-num">0</span>], <span class="tok-num">3</span>))</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li><b>环境与离线数据：</b> <code>step_env</code> 定义 $4\times4$ 确定性网格，撞墙时坐标被截断，终点、陷阱与普通步奖励分别为 $+1$、$-1$、$-0.02$。<code>pi_b_true</code> 给每个动作保留 $0.03$ 基础概率，再按到目标的曼哈顿距离加权，因此行为策略总体向右下移动但覆盖明显不均。随后采集 $600$ 条、每条至多 $25$ 步的轨迹形成数据集 <code>D</code>；此后训练只使用 <code>D</code>，真实环境仅在最后评估时出现，这正是离线设定与在线试错的分界。</li>
+<li><b>世界模型、不确定性与可信范围：</b> 代码用 <code>np.add.at</code> 累计状态-动作计数、转移计数和奖励和。<code>P_hat</code> 是带 $0.05$ 平滑的经验转移分布，<code>R_hat</code> 是经验平均奖励，<code>pi_b</code> 用加一平滑估计行为策略，$U(s,a)=1/\sqrt{\mathrm{cnt}(s,a)+1}$ 则把低计数近似为高不确定性。需要特别注意，未见动作的 <code>R_hat</code> 被设为 $0$、转移接近均匀分布，这不是“学到的知识”，而是必须靠后续惩罚压制的未知区域。</li>
+<li><b>保守价值学习：</b> 每轮从 <code>D</code> 抽取 $256$ 条转移，以 $y=r+\gamma(1-d)\max_{a'}Q_{\mathrm{targ}}(s',a')$ 构造目标，并用 $Q(s,a)-y$ 的平方误差更新数据动作。保守项的梯度为 $\alpha\bigl(\mathrm{softmax}(Q(s,\cdot))-\mathbf{e}_a\bigr)$：梯度下降会压低 softmax 偏爱的动作、相对抬高数据中实际出现的动作，从而抑制分布外动作被高估。<code>np.add.at</code> 保证同一批内重复状态或动作的梯度被累加而不是覆盖，目标网络再以系数 $\tau$ 缓慢跟随。</li>
+<li><b>带惩罚的想象改进：</b> 先构造 $R_{\mathrm{pen}}=\hat R-\beta U$，让低计数动作在进入规划前先支付不确定性成本。随后以保守 $Q$ 初始化 <code>Q_plan</code>、以 <code>pi_b</code> 初始化策略，迭代计算 $V(s)=\sum_a\pi(a\mid s)Q_{\mathrm{plan}}(s,a)$ 与 $Q_{\mathrm{new}}=R_{\mathrm{pen}}+\gamma\hat P V$，并用 $0.5$ 阻尼混合新旧价值。策略更新 $\pi(\cdot\mid s)\propto\pi_b(\cdot\mid s)\exp\!\bigl(Q_{\mathrm{plan}}(s,\cdot)/\lambda\bigr)$ 体现了在贴近行为策略的约束下改进；这里的 $H=40$ 是动态规划式扫描次数，而非直接采样一条 $40$ 步想象轨迹。</li>
+<li><b>部署前监测：</b> <code>evaluate</code> 在真实环境中运行 $300$ 回合，同时记录折扣回报、选择 $\mathrm{cnt}(s,a)&lt;5$ 的低计数动作比例，以及所选动作的平均不确定性。行为策略按概率采样、新策略用贪心动作，因此结果既能审计新策略实际会选什么，也提醒我们两者评估协议并不完全一致。只看回报会漏掉“靠罕见动作侥幸成功”的情况，三项指标必须一起看。</li>
+<li><b>门控与回退：</b> 只有当新策略回报不低于行为策略、分布外比例不超过 $20\%$、平均不确定性不超过 $0.35$ 时才部署新策略，否则整体回退到 <code>pi_b</code>。最后打印起点的动作概率、保守 $Q$ 值和惩罚后奖励，便于检查策略是否真的偏向可信动作，以及价值排序是否被不确定性惩罚合理修正。阈值只是教学示例，真实系统应由风险预算和留出评估结果校准。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>$\alpha$：保守惩罚权重</td><td>$0.01$–$1.0$；本例 $0.10$</td><td>控制压低分布外动作的强度；过小仍会追逐虚假峰值，过大则连数据动作也被过度压低、策略改进不足。应结合数据动作与分布外动作的 $Q$ 值间隔调参。</td></tr>
+<tr><td>$\beta$：不确定性奖励惩罚权重</td><td>$0.1$–$1.0$；本例 $0.25$</td><td>把计数不确定性换算成奖励惩罚，取值必须与奖励尺度匹配。过小会把未见动作的零奖励误当机会，过大则策略只敢重复最常见动作。</td></tr>
+<tr><td>$\lambda$：行为策略约束系数</td><td>$0.05$–$1.0$；本例 $0.20$</td><td>对应 $D_{\mathrm{KL}}(\pi\|\pi_b)$ 约束的惩罚系数；$\lambda$ 越大越贴近行为策略，越小越允许追逐高 $Q$ 动作。调参时应同时报告实际的 $D_{\mathrm{KL}}(\pi\|\pi_b)$，不要只看名义参数。</td></tr>
+<tr><td>$\gamma$：折扣因子</td><td>$0.9$–$0.99$；本例 $0.95$</td><td>决定远期目标奖励与模型误差被传播多远；越大越重视长程回报，但想象展开中的转移误差也会被反复自举放大。</td></tr>
+<tr><td>$H$：想象规划扫描次数</td><td>$5$–$50$ 次；本例 $40$ 次</td><td>本例是表格动态规划扫描，深度方法中常对应想象展开长度。增大可传播更远的价值信息，也会累积世界模型误差，应以留出回报而非想象回报选值。</td></tr>
+<tr><td>$\tau$：目标网络软更新系数</td><td>$0.001$–$0.05$；本例 $0.01$</td><td>与学习率 $0.05$ 共同决定价值更新稳定性；过快容易自举震荡，过慢则目标陈旧、保守惩罚的效果传播迟缓。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li><b>未见动作被误读为好动作：</b> 未见动作的 <code>R_hat</code> 为 $0$，高于普通步的 $-0.02$，且平滑后的 <code>P_hat</code> 接近均匀分布，规划时甚至可能想象出“传送”到高价值状态。调试时按计数从低到高打印 <code>cnt</code>、<code>R_hat</code>、<code>R_pen</code> 与 <code>P_hat</code> 的最大概率；若低计数动作仍排名靠前，应增大 $\beta$、减小转移平滑或直接屏蔽无支撑动作。</li>
+<li><b>惩罚方向调反或尺度失配：</b> $\alpha$、$\beta$ 越大越保守，但 $\lambda$ 越大才越贴近行为策略、越小反而越激进。若奖励整体放大十倍而惩罚不变，约束会相对失效。建议逐个参数做对数尺度扫描，同时记录回报、分布外比例、$D_{\mathrm{KL}}(\pi\|\pi_b)$ 和数据内外 $Q$ 值差，不要只盯训练损失。</li>
+<li><b>目标中的最大值重新引入分布外自举：</b> 即使有保守项，$y$ 仍使用 $\max_{a'}Q_{\mathrm{targ}}(s',a')$；当 $\alpha$ 不足时，下一状态的虚假高价值会沿轨迹向前传播。可用行为策略加权或受约束的下一动作价值做对照实验，并检查高 $Q$ 动作的计数，判断峰值来自数据还是外推。</li>
+<li><b>想象越久不等于越准：</b> 增大 $H$ 或减小阻尼可能让模型误差在反复扫描中自我强化，想象回报上升而真实回报下降。应保存不同 $H$ 下的策略，在留出仿真或离策略评估中比较，并监控想象转移与真实转移的差异；出现背离时优先缩短展开、加强不确定性惩罚。</li>
+<li><b>评估协议与门控阈值造成假象：</b> 本例行为策略随机采样、新策略贪心执行，且只用一个随机种子和经验阈值 $20\%$、$0.35$。正式比较应统一贪心或采样协议、更换多个种子报告均值与波动，并用留出数据校准门控；否则一次幸运评估就可能放行靠低计数动作获利的策略。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 为什么在离线强化学习中，仅最小化贝尔曼误差可能学到离线分数很高、但在真实环境中表现很差甚至危险的策略？请结合分布偏移、保守价值损失 $\mathcal{L}_{Q}(\psi)=\mathbb{E}_{\mathcal{D}}[(Q_\psi(s,a)-y)^2]+\alpha\,\mathbb{E}_{s\sim\mathcal{D}}[\operatorname{logsumexp}_{a}Q_\psi(s,a)-Q_\psi(s,a_{\mathrm{data}})]$、世界模型想象回报 $\hat{G}=\sum_{t=0}^{H-1}\gamma^tR_\phi(s_t,a_t)+\gamma^HQ_\psi(s_H,a_H)$ 以及带惩罚目标 $J(\theta)=\mathbb{E}[\hat{G}-\beta\sum_{t=0}^{H-1}\gamma^tU(s_t,a_t)-\lambda D_{\mathrm{KL}}(\pi_\theta\Vert\pi_{\mathrm{b}})]$，说明高估如何产生、保守改进如何缓解它，以及想象步数 $H$ 为什么不能无限增大。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>核心原因是：离线学习只能在历史数据覆盖的范围内获得可靠反馈，但策略优化和价值自举却很容易把注意力推向数据之外；如果不对这种外推加以惩罚，算法会把“未知”误认为“高回报”。</p>
+<p><b>1. 分布偏移使最大值算子系统性挑中高估动作</b></p>
+<p>历史数据由行为策略 $\pi_{\mathrm{b}}$ 产生，因此某些状态—动作对可能从未出现。普通贝尔曼目标为 $y=r+\gamma(1-d)\max_{a'}Q_{\bar{\psi}}(s',a')$。其中 $\max_{a'}$ 不区分动作是否有数据支撑，在数据稀疏或未覆盖处，$Q_{\bar{\psi}}(s',a')$ 只是函数逼近的外推；多个动作的估计误差中，最大值更容易选中正误差，于是高估被写进目标 $y$，再通过自举传播到前驱状态。更关键的是，离线更新通常只修正数据中实际出现的动作，未出现动作没有真实奖励来纠正其虚假高值，因此策略越是追逐这些峰值，实际访问分布越偏离数据分布，误差越可能被放大。这就是分布偏移与外推误差的正反馈。本课网格例子中，行为策略从不选择某个方向，该动作的价值可能停留在初始值 $0$，反而高于每步 $-0.15$ 的真实代价所对应的负价值，朴素策略便可能偏爱这个从未被验证的动作。</p>
+<p><b>2. 保守项压低分布外动作的相对价值</b></p>
+<p>保守价值损失在贝尔曼误差之外加入 $\alpha\,\mathbb{E}_{s\sim\mathcal{D}}[\operatorname{logsumexp}_{a}Q_\psi(s,a)-Q_\psi(s,a_{\mathrm{data}})]$。这里 $\operatorname{logsumexp}_{a}Q_\psi(s,a)$ 是所有动作价值的软最大值，$Q_\psi(s,a_{\mathrm{data}})$ 是数据动作价值。若某个分布外动作被估得异常高，软最大值会被它主导，两者差值变大，最小化损失就会压低该动作的相对价值；与此同时，减去数据动作价值又相对保护有数据支撑的动作。系数 $\alpha$ 控制保守程度：$\alpha$ 太小，压制不足；$\alpha$ 太大，则可能把真正有潜力的改进也一并压掉，使策略退化为近似模仿行为策略。例如数据动作与分布外动作的价值分别为 $5$ 和 $9$ 时，$\operatorname{logsumexp}(5,9)\approx9.018$，保守差值约为 $4.018$；当 $\alpha=0.5$ 时，额外惩罚约为 $2.009$，足以让梯度优先修正这个可疑的高价值动作。类似思想也可以表现为约束新策略接近 $\pi_{\mathrm{b}}$，或惩罚集成模型分歧、计数不足等不确定性信号；本质都是只在可信范围内寻找改进。</p>
+<p><b>3. 世界模型提高样本效率，但长展开会累积误差</b></p>
+<p>世界模型学习 $p_\phi(s'\mid s,a)$ 与 $R_\phi(s,a)$ 后，可以在模型中展开想象轨迹，并用 $\hat{G}=\sum_{t=0}^{H-1}\gamma^tR_\phi(s_t,a_t)+\gamma^HQ_\psi(s_H,a_H)$ 评价策略，从而减少真实试错、提高样本效率。但模型同样只在数据覆盖范围内可靠：展开越久，预测状态越可能偏离真实状态，也越可能进入模型从未见过的区域，后续奖励和转移预测便建立在先前错误之上，误差随步数累积。步数 $H$ 太短时，回报更依赖末端价值 $Q_\psi(s_H,a_H)$，容易继承价值偏差；步数 $H$ 太长时，模型误差和分布偏移占主导，策略还可能专门利用模型臆想出的捷径。因此 $H$ 是在价值偏差与模型误差之间折中，而不是越大越好。</p>
+<p><b>4. 前沿方法可统一看作带惩罚的优化</b></p>
+<p>目标 $J(\theta)=\mathbb{E}[\hat{G}-\beta\sum_{t=0}^{H-1}\gamma^tU(s_t,a_t)-\lambda D_{\mathrm{KL}}(\pi_\theta\Vert\pi_{\mathrm{b}})]$ 把上述思想统一起来：$\hat{G}$ 鼓励高回报，$\beta$ 加权的不确定性惩罚要求回报不能建立在不可信预测上，$\lambda$ 加权的散度项限制策略偏离行为策略所划定的可信范围。不同前沿方法的差别，往往在于如何估计不确定性 $U(s_t,a_t)$、如何度量分布偏移，以及惩罚强度如何选择，而不是是否需要面对这一矛盾。</p>
+<p><b>5. 离线高分不等于真实部署安全</b></p>
+<p>训练与评估若共用同一个价值函数或世界模型，虚假峰值可能同时骗过两者。部署前应使用留出数据检查模型与价值预测，借助离策略评估估计新策略表现，监测访问状态和动作的覆盖率与不确定性，并设置超出可信范围时回退到行为策略或安全策略的机制。概括地说，历史数据既提供学习信号，也划定可信边界；可靠的离线与模型式强化学习不是无约束地追逐最高预测回报，而是在不确定性和分布偏移的约束下寻找可验证的改进。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 设某状态 $s$ 只有数据动作 $a_{\mathrm{data}}$ 与分布外动作 $a_{\mathrm{ood}}$ 两个候选动作，当前价值为 $Q_\psi(s,a_{\mathrm{data}})=2$、$Q_\psi(s,a_{\mathrm{ood}})=5$。一条离线转移满足 $r=0.5$、$\gamma=0.9$、$d=0$、$\max_{a'}Q_{\bar{\psi}}(s',a')=2$。单样本保守价值损失近似为 $\mathcal{L}_{Q}\approx(Q_\psi(s,a_{\mathrm{data}})-y)^2+\alpha[\operatorname{logsumexp}_{a}Q_\psi(s,a)-Q_\psi(s,a_{\mathrm{data}})]$，其中 $y=r+\gamma(1-d)\max_{a'}Q_{\bar{\psi}}(s',a')$，且 $\alpha=0.4$。一、计算贝尔曼目标 $y$、贝尔曼平方误差、保守项与总损失。二、把 $y$ 视为常数，推导总损失对 $Q_\psi(s,a_{\mathrm{ood}})$ 与 $Q_\psi(s,a_{\mathrm{data}})$ 的梯度，并用学习率 $\eta=0.1$ 做一步梯度下降，求更新后的两个价值。三、再比较两个候选策略在世界模型中的三步想象展开，即 $H=3$、$\gamma=0.9$。激进策略 $\pi_A$ 的三步预测奖励均为 $1.2$，三步不确定性依次为 $0.2$、$0.6$、$1.0$，终端价值为 $3$，且 $D_{\mathrm{KL}}(\pi_A\|\pi_{\mathrm{b}})=0.8$；保守策略 $\pi_B$ 的三步预测奖励均为 $0.8$，三步不确定性依次为 $0.05$、$0.05$、$0.1$，终端价值为 $2$，且 $D_{\mathrm{KL}}(\pi_B\|\pi_{\mathrm{b}})=0.1$。已知 $\hat{G}=\sum_{t=0}^{H-1}\gamma^tR_\phi(s_t,a_t)+\gamma^HQ_\psi(s_H,a_H)$，带惩罚目标为 $J=\hat{G}-\beta\sum_{t=0}^{H-1}\gamma^tU(s_t,a_t)-\lambda D_{\mathrm{KL}}(\pi\|\pi_{\mathrm{b}})$。取 $\beta=1.5$、$\lambda=0.5$，分别计算两个策略的 $\hat{G}$、折扣不确定性之和与 $J$，判断应选择哪个策略；并求在 $\lambda=0.5$ 固定时，使两个策略的 $J$ 相等的临界值 $\beta^\star$。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>一、贝尔曼目标为 $y=0.5+0.9\times(1-0)\times2=2.3$。数据动作的贝尔曼平方误差为 $(Q_\psi(s,a_{\mathrm{data}})-y)^2=(2-2.3)^2=0.09$。两个动作价值的对数和指数为 $\operatorname{logsumexp}(2,5)=5+\log(1+e^{2-5})=5+\log(1+e^{-3})\approx5.0486$，因此保守差值为 $5.0486-2=3.0486$。乘以 $\alpha=0.4$ 后，保守惩罚约为 $0.4\times3.0486=1.2194$。于是单样本总损失约为 $\mathcal{L}_{Q}\approx0.09+1.2194=1.3094$。可见，虽然数据动作的贝尔曼误差很小，但分布外动作被估得明显更高，保守项成为损失的主要部分。</p>
+<p>二、对数和指数函数对某个动作价值的导数等于该动作的软最大化概率。分布外动作的概率为 $p_{\mathrm{ood}}=\frac{e^5}{e^2+e^5}=\frac{1}{1+e^{-3}}\approx0.9526$，数据动作的概率为 $p_{\mathrm{data}}=1-p_{\mathrm{ood}}\approx0.0474$。因此，总损失对分布外动作价值的梯度为 $\frac{\partial\mathcal{L}_{Q}}{\partial Q_\psi(s,a_{\mathrm{ood}})}=\alpha p_{\mathrm{ood}}\approx0.4\times0.9526=0.3810$。对数据动作价值的梯度同时包含贝尔曼项与保守项，即 $\frac{\partial\mathcal{L}_{Q}}{\partial Q_\psi(s,a_{\mathrm{data}})}=2(2-2.3)+0.4(p_{\mathrm{data}}-1)\approx-0.6+0.4\times(0.0474-1)\approx-0.9810$。用学习率 $\eta=0.1$ 更新后，分布外动作价值变为 $5-0.1\times0.3810\approx4.9619$，数据动作价值变为 $2-0.1\times(-0.9810)\approx2.0981$。两者的差距由原来的 $3$ 缩小到约 $2.8638$，说明保守项确实在压低缺乏数据支撑的高价值动作，并相对抬高数据动作。</p>
+<p>三、激进策略 $\pi_A$ 的想象回报为 $\hat{G}_A=1.2+0.9\times1.2+0.9^2\times1.2+0.9^3\times3=1.2+1.08+0.972+2.187=5.439$；其折扣不确定性之和为 $0.2+0.9\times0.6+0.9^2\times1.0=0.2+0.54+0.81=1.55$。因此 $J_A=5.439-1.5\times1.55-0.5\times0.8=5.439-2.325-0.4=2.714$。保守策略 $\pi_B$ 的想象回报为 $\hat{G}_B=0.8+0.9\times0.8+0.9^2\times0.8+0.9^3\times2=0.8+0.72+0.648+1.458=3.626$；其折扣不确定性之和为 $0.05+0.9\times0.05+0.9^2\times0.1=0.05+0.045+0.081=0.176$。因此 $J_B=3.626-1.5\times0.176-0.5\times0.1=3.626-0.264-0.05=3.312$。虽然 $\hat{G}_A&gt;\hat{G}_B$，但计入不确定性与行为策略偏移惩罚后有 $J_B&gt;J_A$，故应选择保守策略 $\pi_B$。</p>
+<p>最后求临界惩罚强度。令 $J_A=J_B$，并固定 $\lambda=0.5$，得到 $5.439-1.55\beta^\star-0.5\times0.8=3.626-0.176\beta^\star-0.5\times0.1$，整理为 $1.463=1.374\beta^\star$，所以 $\beta^\star=\frac{1.463}{1.374}\approx1.0648$。当 $\beta&gt;1.0648$ 时，保守策略 $\pi_B$ 的带惩罚目标更高；当 $\beta&lt;1.0648$ 时，激进策略 $\pi_A$ 仍会被选中。这说明最终选择不仅取决于想象回报，还取决于我们愿意为不确定性付出多大的保守代价。</p>
+</div></details>
+<p><b>代码改造题：用乐观初始化暴露分布外高估</b></p>
+<p class="qa-q"><b>练习题 3</b> 本课的表格代码中，未被数据充分更新的动作价值会停留在初始化附近；这可以用来模拟神经网络对分布外动作的外推高估。请只改变保守强度，做受控消融，不要改变数据采集、世界模型和其余超参数。</p>
+<p class="qa-q">1. 把下面一行</p>
+<pre class="code"><code>Q = np.zeros((S, A)); Q_targ = Q.copy(); alpha, tau, lr = 0.10, 0.01, 0.05</code></pre>
+<p class="qa-q">改成可切换 $\alpha$ 的乐观初始化版本，使 $Q$ 与目标网络的每个分量都从 $2.0$ 开始；分别取 $\alpha=0$、$\alpha=0.10$、$\alpha=1.0$，每次都从头运行整个脚本。</p>
+<p class="qa-q">2. 在保守价值学习循环结束后、想象改进开始前插入诊断代码。只统计至少访问过一次的状态，输出贪心动作在离线数据中的平均计数、计数小于 $5$ 的贪心动作比例、平均保守间隔 $\operatorname{logsumexp}_a Q(s,a)-\sum_a\pi_{\mathrm{b}}(a\mid s)Q(s,a)$、状态 $14$ 按上、下、左、右顺序排列的四个价值，以及从起点出发最多 $25$ 步的贪心路径与折扣回报。诊断时可以用真实环境评估，但不能把这些转移加入训练数据。</p>
+<p class="qa-q">3. 记录三组结果并解释：为什么 $\alpha=0$ 时策略可能在目标相邻状态也不进入目标；$\alpha$ 增大后，贪心动作的支持计数与保守间隔应如何变化；为什么 $\alpha=1.0$ 即使到达目标，也不能把学到的 $Q$ 直接当作真实回报；若 $\alpha=0.10$ 仍未到达目标，这说明什么？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>#### 改动一：乐观初始化并切换 $\alpha$</p>
+<p>把原来的价值初始化行替换为：</p>
+<pre class="code"><code>ALPHA = 0.0  # 依次改成 0.0、0.10、1.0，每次都从头运行整个脚本
+Q = np.full((S, A), 2.0); Q_targ = Q.copy(); alpha, tau, lr = ALPHA, 0.01, 0.05</code></pre>
+<p>目标网络必须在乐观初始化之后复制；若目标网络仍从 $0$ 开始，实验同时改变了贝尔曼目标，就不再是只改变 $\alpha$ 的消融。由于脚本开头固定了随机种子，每次从头运行时离线数据和训练批次顺序相同。</p>
+<p>#### 改动二：在想象改进前插入诊断</p>
+<p>在保守价值学习循环结束后、想象改进开始前插入：</p>
+<pre class="code"><code>visited = cnt.sum(axis=1) &gt; 0
+greedy = Q.argmax(axis=1)
+support = cnt[np.arange(S), greedy]
+weighted_q = np.sum(pi_b * Q, axis=1)
+lse_q = Q.max(axis=1) + np.log(
+    np.exp(Q - Q.max(axis=1, keepdims=True)).sum(axis=1)
+)
+gap = lse_q - weighted_q
+
+s, ret, path = 0, 0.0, [0]
+for t in range(25):
+    ns, rew, d = step_env(s, int(greedy[s]))
+    ret += (gamma ** t) * rew
+    path.append(ns)
+    s = ns
+    if d:
+        break
+
+print(
+    f"alpha={alpha:.2f} "
+    f"support_mean={support[visited].mean():.1f} "
+    f"low_support={(support[visited] &lt; 5).mean():.2f} "
+    f"gap={gap[visited].mean():.3f} "
+    f"Q14={np.round(Q[14], 2)} "
+    f"path={path} return={ret:.3f}"
+)</code></pre>
+<p>只统计访问过的状态，是因为未访问状态的四个价值仍同为 $2.0$，其 $\arg\max_a Q(s,a)$ 只是并列时的任意选择，会稀释支持计数。诊断中的真实环境转移只用于评估，不能加入 $\mathcal{D}$。</p>
+<p>#### 预期现象</p>
+<table class="data"><tr><th>设置</th><th>预期看到的现象</th></tr>
+<tr><td>$\alpha=0$</td><td>保守间隔总体最大，贪心动作的平均支持计数最低；在状态 $14$，向右进入目标的动作价值接近 $1$，但至少一个非终止动作容易高于它，路径常在目标附近循环或徘徊，$25$ 步内未必到达目标，回报明显低于顺利到达时的水平。</td></tr>
+<tr><td>$\alpha=0.10$</td><td>保守间隔开始缩小，平均支持计数上升，状态 $14$ 的价值排序差距收窄；但修正可能仍不足以翻转贪心动作，因此仍可能循环。</td></tr>
+<tr><td>$\alpha=1.0$</td><td>保守间隔总体最小，贪心动作多为高支持动作；通常能沿单调路径在 $6$ 步内到达目标，回报约为 $-0.02\sum_{t=0}^{4}0.95^t+0.95^5\approx0.68$。但价值尺度已被保守项明显扭曲。</td></tr>
+</table>
+<p>原因在于，保守项对动作 $a$ 的梯度在对数据动作取期望后正比于 $\alpha\left[\frac{\exp Q(s,a)}{\sum_{a'}\exp Q(s,a')}-\pi_{\mathrm{b}}(a\mid s)\right]$。若某动作价值很高、软最大概率超过行为概率，梯度为正，梯度下降会压低它；若某动作是高频数据动作，则可能被相对抬高。$\alpha=0$ 时没有这股力量：状态 $14$ 向右动作的贝尔曼目标就是终止奖励 $1$，会被学到 $1$ 附近；向上、向左或向下等非终止动作却保留乐观初始化，并通过后继状态的膨胀最大值自举，因而可能反超向右动作。这正是分布外高估在表格代码中的对应现象。</p>
+<p>$\alpha=0.10$ 未必足够，因为保守梯度的尺度正比于 $\alpha$，还受状态在数据中出现频率的影响；当初始乐观偏差很大时，它只能部分收窄间隔，未必能翻转贪心排序。这不一定是代码错误，应结合支持计数和保守间隔的相对变化判断。</p>
+<p>$\alpha=1.0$ 到达目标也不等于价值校准。此时目标已不是纯粹的贝尔曼误差最小化，价值排序会部分编码数据支持和行为频率：高频的平庸动作可能被抬高，真正有用的罕见动作可能被压低，状态 $14$ 向右动作的价值甚至可能超过终止奖励 $1$。本例中行为策略本身偏向目标，所以强保守近似行为模仿也能成功；若行为策略很差，过大的 $\alpha$ 会阻止策略超越数据。</p>
+<p>保守间隔也不必趋于 $0$：当 $Q(s,a)=\log\pi_{\mathrm{b}}(a\mid s)+C(s)$ 时，间隔约等于行为分布的熵 $-\sum_a\pi_{\mathrm{b}}(a\mid s)\log\pi_{\mathrm{b}}(a\mid s)$。因此应看三组之间的相对变化、支持计数和路径，而不是要求间隔消失。这组消融说明，保守项的作用不是让价值更接近无约束的贝尔曼最优值，而是把贪心选择从无支持的虚假峰值拉回数据支持范围；强度太小压不住高估，强度太大则会把策略推向行为模仿。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Levine et al. 2020, Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems, arXiv:2005.01643</li>
+<li>Kumar et al. 2020, Conservative Q-Learning for Offline Reinforcement Learning, arXiv:2006.04779</li>
+<li>Kostrikov et al. 2022, Offline Reinforcement Learning with Implicit Q-Learning, arXiv:2110.06169</li>
+<li>Hafner et al. 2023, Mastering Diverse Domains through World Models, arXiv:2301.04104</li>
+<li>Sutton &amp; Barto 2018, Reinforcement Learning: An Introduction, 第17章 Frontiers</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-32.html">← 上一课：进阶专题：前沿 RL 话题</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 33 课 · 最新一课</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=2d18cb0"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
