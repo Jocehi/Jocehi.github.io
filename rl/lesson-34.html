@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 34 课 · 进阶专题：前沿 RL 话题 · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 34 课 · 进阶专题：前沿 RL 话题</h1>
+<p class="meta">第 34 课 · 进阶专题：前沿 RL 话题 · RL 算法每日精讲 · 2026 年 12 月 18 日 · 高级主题 · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：已完成大纲主要算法</p>
+<div class="thesis">不用再试错，只从旧数据里学出更安全的策略。</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 进阶专题：前沿 RL 话题 · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>本课选择离线强化学习作为前沿专题，因为许多真实系统已经积累了大量历史日志，却不能为了训练再让智能体自由试错，例如医疗决策、自动驾驶、工业控制、机器人操作和推荐系统。形式上，环境仍可看作马尔可夫决策过程，学习者只能拿到由未知行为策略 $\pi_\beta$ 或多个旧策略混合产生的静态数据集 $\mathcal{D}=\{(s,a,r,s',d)\}$，其中 $s$ 是状态、$a$ 是动作、$r$ 是奖励、$s'$ 是下一状态、$d$ 是终止标记；训练期间不能向环境查询新转移，也不能试探数据中没有出现过的动作。目标是输出新策略 $\pi$，使其真实期望折扣回报 $J(\pi)=\mathbb{E}_{\pi}\left[\sum_{t=0}^{\infty}\gamma^t r_t\right]$ 尽可能高，最好超过产生数据的行为策略，同时避免在数据支持不足的区域做出危险决策。输入除数据集外还包括折扣因子 $\gamma$、保守程度和离线评估方案，输出包括策略 $\pi_\phi$、价值函数 $Q_\theta$ 以及对新策略回报和不确定性的估计。它适合交互昂贵、危险、缓慢或不可复现，但日志覆盖较广且奖励可事后标注的场景；若数据只覆盖很窄的行为、奖励定义已变化或环境分布明显漂移，则任何离线算法都无法凭空保证泛化，必须先补数据或做受控的在线验证。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>分布偏移是核心困难：价值自举会查询数据外动作，最大化又会放大其高估，而离线训练没有新反馈来纠正这种外推误差。</li>
+<li>保守价值估计主动压低候选动作的 $Q$ 值、抬高数据中真实动作的 $Q$ 值，使学得价值更接近真实价值的下界而非乐观幻想。</li>
+<li>策略必须留在数据支持附近，可用行为克隆、分布约束或熵正则限制偏离，避免策略专挑价值网络误判的高分动作。</li>
+<li>离线学习仍能拼接不同轨迹中的好片段，从而可能超过行为策略；但它不能可靠发明数据从未支持过的新技能，覆盖质量决定性能上限。</li>
+<li>部署前必须做离线策略评估与不确定性检查，因为训练损失低并不等于新策略真实回报高，必要时应回退或补充数据。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与最近课程中常见的在线方法相比，PPO 需要不断用当前策略采集新轨迹，SAC 虽然是离策略算法，也依赖持续交互和探索来修正价值误差；它们在模拟器中很强，却难以直接用于不能试错的真实日志。朴素地把 DQN 或 SAC 搬到静态数据上，又会因查询数据外动作而系统性高估。离线保守学习的新贡献是把“不知道就悲观”写进价值目标，并结合策略约束与离线评估，使历史数据也能被用于改进策略。代价是结果高度依赖数据覆盖与保守系数 $\beta$：过于保守会退化为模仿次优行为，过于乐观又会重现外推误差；连续动作下对全部动作求和只能采样近似，计算更贵，且离线评估本身也可能误判，因此它通常是安全上线前的第一步，而不是完全替代在线验证。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>初始化网络</b>输入静态数据集 $\mathcal{D}$ 与超参数，初始化 $Q_\theta$、$\pi_\phi$，并令目标网络参数 $\bar{\theta}\leftarrow\theta$。此后训练只读取历史日志，不向真实环境索取新转移。</li>
+<li><span class="chip kind-feedback">反馈</span><b>读取静态转移</b>从 $\mathcal{D}$ 均匀采样小批量 $(s,a,r,s',d)$，其中奖励与下一状态是历史环境反馈。输出的批次同时提供数据动作和后续自举所需的下一状态。</li>
+<li><span class="chip kind-decide">决策</span><b>采样下一动作</b>对每个下一状态采样 $a'\sim\pi_\phi(\cdot\mid s')$，并为当前状态构造包含数据动作与策略动作的候选集 $\mathcal{A}_{\mathrm{cand}}(s)$。这一步正是可能查询数据外动作、引入外推误差的位置。</li>
+<li><span class="chip kind-compute">计算</span><b>计算双重损失</b>先计算目标 $y=r+\gamma(1-d)[Q_{\bar{\theta}}(s',a')-\alpha\log\pi_\phi(a'\mid s')]$，再得到时序差分损失与保守惩罚 $\mathcal{L}_{\mathrm{CQL}}(\theta)$。输出两者供价值网络按保守系数 $\beta$ 加权合并。</li>
+<li><span class="chip kind-update">更新</span><b>更新价值网络</b>按 $\theta\leftarrow\theta-\eta_Q\nabla_\theta(\mathcal{L}_{\mathrm{TD}}(\theta)+\beta\mathcal{L}_{\mathrm{CQL}}(\theta))$ 更新价值参数。结果是数据动作价值贴近目标，而高估的候选动作价值被主动压低。</li>
+<li><span class="chip kind-update">更新</span><b>更新策略网络</b>在数据集状态上采样 $\hat{a}\sim\pi_\phi(\cdot\mid s)$，沿 $Q_\theta(s,\hat{a})-\alpha\log\pi_\phi(\hat{a}\mid s)$ 的梯度更新 $\phi$。随后以 $\bar{\theta}\leftarrow\tau\theta+(1-\tau)\bar{\theta}$ 软更新目标网络，稳定下一轮目标。</li>
+<li><span class="chip kind-decide">决策</span><b>离线评估门控</b>训练后固定 $\pi_\phi$，在留出集上估计回报 $\hat{J}(\pi_\phi)$，并用集成价值分歧 $u(s,a)=\mathrm{Std}_k[Q_{\theta_k}(s,a)]$ 检查不确定性。只有回报占优且高不确定性动作占比达标时，才允许影子部署或小流量验证。</li>
+<li><span class="chip kind-loop">循环</span><b>循环或回退</b>若未达标，则回退到行为策略或更保守的策略，并优先补充覆盖不足区域的数据后重新训练。若达标也只逐步扩大验证范围，因为离线估计不能替代真实分布下的安全确认。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>熵正则时序差分目标</h4>
+<div>$$y=r+\gamma(1-d)\left[Q_{\bar{\theta}}(s',a')-\alpha\log\pi_\phi(a'\mid s')\right],\quad a'\sim\pi_\phi(\cdot\mid s')$$</div>
+<p>该目标用目标网络在下一状态评估当前策略采样的动作，并以 $-\alpha\log\pi_\phi(a'\mid s')$ 鼓励策略保持适当随机性、不过早坍缩。终止标记 $d=1$ 时切断自举，只保留即时奖励 $r$；但若 $a'$ 超出数据支持，目标仍可能继承外推高估，所以还需保守惩罚纠正。</p>
+<ul>
+<li>$y$：价值网络要拟合的自举目标</li>
+<li>$r$：数据集中记录的即时奖励</li>
+<li>$\gamma$：折扣因子，控制未来价值的权重</li>
+<li>$d$：终止标记，取值为一时不再自举下一状态价值</li>
+<li>$Q_{\bar{\theta}}(s',a')$：目标价值网络对下一状态与下一动作的估计</li>
+<li>$\alpha$：熵温度，控制随机性奖励的强度</li>
+<li>$\pi_\phi(a'\mid s')$：当前策略在下一状态选择该动作的概率或概率密度</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>保守价值惩罚</h4>
+<div>$$\mathcal{L}_{\mathrm{CQL}}(\theta)=\mathbb{E}_{s\sim\mathcal{D}}\left[\log\sum_{\tilde{a}\in\mathcal{A}_{\mathrm{cand}}(s)}\exp Q_\theta(s,\tilde{a})-Q_\theta(s,a)\right]$$</div>
+<p>对数和指数项近似候选动作中的最大值，因此最小化该惩罚会优先压低被高估的候选动作价值。减去数据动作的 $Q_\theta(s,a)$ 则相对抬高真实出现过的动作，使价值排序更偏向有数据证据的动作。它不是简单把所有价值一起调小，而是改变候选动作与数据动作之间的相对差距。</p>
+<ul>
+<li>$\mathcal{L}_{\mathrm{CQL}}(\theta)$：保守价值惩罚损失</li>
+<li>$\mathcal{D}$：由历史行为策略产生的静态数据集</li>
+<li>$\mathcal{A}_{\mathrm{cand}}(s)$：状态下参与保守惩罚的候选动作集合</li>
+<li>$\tilde{a}$：候选集中的一个动作，可能来自策略采样而非数据</li>
+<li>$Q_\theta(s,\tilde{a})$：价值网络对候选动作的估计</li>
+<li>$Q_\theta(s,a)$：价值网络对数据中真实动作的估计</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>价值网络总损失</h4>
+<div>$$\mathcal{L}_Q(\theta)=\mathbb{E}_{(s,a,r,s',d)\sim\mathcal{D}}\left[(Q_\theta(s,a)-y)^2\right]+\beta\mathcal{L}_{\mathrm{CQL}}(\theta)$$</div>
+<p>第一项要求数据动作的预测接近自举目标 $y$，第二项以权重 $\beta$ 抑制数据外动作的乐观外推。$\beta$ 太小难以纠正高估，太大又会过度悲观、压低真正有潜力的拼接动作，因此需结合离线评估调节。</p>
+<ul>
+<li>$\mathcal{L}_Q(\theta)$：价值网络的总训练损失</li>
+<li>$Q_\theta(s,a)$：价值网络对数据状态与数据动作的预测</li>
+<li>$y$：由奖励和目标网络构造的自举目标</li>
+<li>$\beta$：保守系数，控制惩罚项的相对强度</li>
+<li>$\mathcal{L}_{\mathrm{CQL}}(\theta)$：压低候选动作并相对抬高数据动作的惩罚</li>
+<li>$\mathcal{D}$：静态离线数据集</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>策略提升目标</h4>
+<div>$$\mathcal{J}_\pi(\phi)=\mathbb{E}_{s\sim\mathcal{D},\,\hat{a}\sim\pi_\phi(\cdot\mid s)}\left[Q_\theta(s,\hat{a})-\alpha\log\pi_\phi(\hat{a}\mid s)\right]$$</div>
+<p>策略只在数据集状态 $s\sim\mathcal{D}$ 上提升，并同时追求高保守价值与适当熵，避免过早锁定单一动作。由于状态分布来自历史数据而非新策略的真实访问分布，该目标仍依赖 $Q_\theta$ 的保守性来阻止策略专挑价值网络的误判高分。</p>
+<ul>
+<li>$\mathcal{J}_\pi(\phi)$：策略网络要最大化的目标</li>
+<li>$\phi$：策略网络参数</li>
+<li>$s\sim\mathcal{D}$：状态从静态数据集的分布中采样</li>
+<li>$\hat{a}$：当前策略在该状态采样的动作</li>
+<li>$Q_\theta(s,\hat{a})$：保守价值网络对策略动作的评分</li>
+<li>$\alpha$：熵温度，平衡价值最大化与策略随机性</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>步骤一（定位困难）：离线训练的状态来自历史数据分布 $s\sim\mathcal{D}$，但自举时查询的下一动作来自新策略 $a'\sim\pi_\phi(\cdot\mid s')$，两者不一致便产生分布偏移。</p>
+</li>
+<li>
+<p>步骤二（普通自举）：若直接沿用在线演员—评论家方法的目标，就会得到下面的熵正则自举目标，其中终止时由 $1-d$ 切断未来价值。</p>
+<div>$$y=r+\gamma(1-d)\left[Q_{\bar{\theta}}(s',a')-\alpha\log\pi_\phi(a'\mid s')\right]$$</div>
+</li>
+<li>
+<p>步骤三（误差为何放大）：若数据外动作的价值被高估了 $\epsilon&gt;0$，目标会额外带入约 $\gamma\epsilon$ 的虚假价值；策略又倾向选择高分动作，于是下一轮更容易继续查询这类被误判的动作。</p>
+</li>
+<li>
+<p>步骤四（把最大值写成可微形式）：对数和指数是对最大值的平滑近似，满足 $\max_{\tilde{a}}Q_\theta(s,\tilde{a})\le\log\sum_{\tilde{a}}\exp Q_\theta(s,\tilde{a})\le\max_{\tilde{a}}Q_\theta(s,\tilde{a})+\log|\mathcal{A}_{\mathrm{cand}}(s)|$，所以惩罚它近似于惩罚候选动作中的最高价值。</p>
+</li>
+<li>
+<p>步骤五（相对排序而非整体平移）：再减去数据动作价值 $Q_\theta(s,a)$，惩罚关注的是候选动作相对真实数据动作高出多少，从而同时形成压低候选动作、相对抬高数据动作的梯度。</p>
+<div>$$\mathcal{L}_{\mathrm{CQL}}(\theta)=\mathbb{E}_{s\sim\mathcal{D}}\left[\log\sum_{\tilde{a}\in\mathcal{A}_{\mathrm{cand}}(s)}\exp Q_\theta(s,\tilde{a})-Q_\theta(s,a)\right]$$</div>
+</li>
+<li>
+<p>步骤六（看梯度权重）：对单个样本求导可得 $\frac{\partial\mathcal{L}_{\mathrm{CQL}}}{\partial Q_\theta(s,\tilde{a})}=\frac{\exp Q_\theta(s,\tilde{a})}{\sum_{\tilde{b}\in\mathcal{A}_{\mathrm{cand}}(s)}\exp Q_\theta(s,\tilde{b})}-\mathbf{1}[\tilde{a}=a]$，因此价值越高的候选动作获得越大的下压梯度，而数据动作通常获得负梯度并在梯度下降中被抬高。</p>
+</li>
+<li>
+<p>步骤七（与时序差分损失合并）：总损失 $\mathcal{L}_Q(\theta)=\mathbb{E}_{\mathcal{D}}[(Q_\theta(s,a)-y)^2]+\beta\mathcal{L}_{\mathrm{CQL}}(\theta)$ 中，第一项负责把价值传播到数据动作，第二项负责抑制无证据的乐观外推，$\beta$ 决定悲观程度。</p>
+</li>
+<li>
+<p>步骤八（数值例子之自举目标）：设 $r=2$、$\gamma=0.9$、$d=0$、$Q_{\bar{\theta}}(s',a')=6$、$\alpha=0.2$ 且 $\log\pi_\phi(a'\mid s')=-1$，则 $y=2+0.9\times[6-0.2\times(-1)]=7.58$。</p>
+</li>
+<li>
+<p>步骤九（数值例子之时序差分项）：若当前 $Q_\theta(s,a)=5$，则平方误差为 $(5-7.58)^2=6.6564\approx6.66$，说明仅看自举目标时应把数据动作价值向上修正。</p>
+</li>
+<li>
+<p>步骤十（数值例子之保守惩罚）：同一状态下再设两个候选动作价值为 $Q_\theta(s,\tilde{a}_1)=9$ 与 $Q_\theta(s,\tilde{a}_2)=7$，则 $\log(e^9+e^7+e^5)\approx9.14$，保守惩罚约为 $9.14-5=4.14$。</p>
+</li>
+<li>
+<p>步骤十一（数值例子之梯度分配）：三个动作的归一化指数权重约为 $0.867$、$0.117$ 与 $0.016$，所以最高估的候选动作承受最强下压；数据动作的惩罚梯度约为 $0.016-1=-0.984$，梯度下降反而会抬高它。</p>
+</li>
+<li>
+<p>步骤十二（合并后的直观结果）：取 $\beta=0.5$ 时，惩罚贡献约为 $0.5\times4.14=2.07$，样本总损失约为 $6.66+2.07=8.73$；训练方向不是盲目相信价值为 $9$ 的数据外动作，而是要求它先被压低、再与有证据的数据动作竞争。</p>
+</li>
+<li>
+<p>步骤十三（为何仍能超过行为策略）：当不同轨迹在相近状态交汇时，价值传播可以把一条轨迹后段的好结果拼接给另一条轨迹前段的动作，因此保守估计并不等于行为克隆。</p>
+</li>
+<li>
+<p>步骤十四（边界与部署检查）：有限样本和函数逼近下，保守惩罚只是促使估计接近下界，并不自动保证真实回报；部署前还应估计 $\hat{J}(\pi_\phi)$ 并检查集成价值分歧 $u(s,a)=\mathrm{Std}_k[Q_{\theta_k}(s,a)]$，覆盖不足时应回退或补数据。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>子算法一：保守价值与策略联合训练（CQL 风格）</h4>
+<div class="step"><span class="stepnum">·</span> 输入：静态数据集 $\mathcal{D}=\{(s_i,a_i,r_i,s_i',d_i)\}_{i=1}^{N}$，折扣因子 $\gamma$，保守系数 $\beta$，熵温度 $\alpha$，学习率 $\eta_Q$ 与 $\eta_\pi$，软更新系数 $\tau$</div>
+<div class="step"><span class="stepnum">·</span> 初始化价值网络 $Q_\theta$、策略网络 $\pi_\phi$ 与目标网络 $Q_{\bar{\theta}}\leftarrow Q_\theta$</div>
+<div class="step"><span class="stepnum">·</span> 重复训练轮次：</div>
+<div class="step"><span class="stepnum">·</span>   从 $\mathcal{D}$ 均匀采样小批量转移 $(s,a,r,s',d)$</div>
+<div class="step"><span class="stepnum">·</span>   采样下一动作 $a'\sim\pi_\phi(\cdot\mid s')$</div>
+<div class="step"><span class="stepnum">·</span>   计算目标 $y=r+\gamma(1-d)\left[Q_{\bar{\theta}}(s',a')-\alpha\log\pi_\phi(a'\mid s')\right]$</div>
+<div class="step"><span class="stepnum">·</span>   计算时序差分损失 $\mathcal{L}_{\mathrm{TD}}(\theta)=\mathbb{E}_{\mathcal{D}}\left[(Q_\theta(s,a)-y)^2\right]$</div>
+<div class="step"><span class="stepnum">·</span>   为每个状态采样候选动作集合 $\mathcal{A}_{\mathrm{cand}}(s)$，其中包含数据动作与策略采样动作</div>
+<div class="step"><span class="stepnum">·</span>   计算保守惩罚 $\mathcal{L}_{\mathrm{CQL}}(\theta)=\mathbb{E}_{s\sim\mathcal{D}}\left[\log\sum_{\tilde{a}\in\mathcal{A}_{\mathrm{cand}}(s)}\exp Q_\theta(s,\tilde{a})-Q_\theta(s,a)\right]$</div>
+<div class="step"><span class="stepnum">·</span>   更新价值参数 $\theta\leftarrow\theta-\eta_Q\nabla_\theta\left(\mathcal{L}_{\mathrm{TD}}(\theta)+\beta\mathcal{L}_{\mathrm{CQL}}(\theta)\right)$</div>
+<div class="step"><span class="stepnum">·</span>   更新策略参数 $\phi\leftarrow\phi+\eta_\pi\nabla_\phi\mathbb{E}_{s\sim\mathcal{D},\,\hat{a}\sim\pi_\phi(\cdot\mid s)}\left[Q_\theta(s,\hat{a})-\alpha\log\pi_\phi(\hat{a}\mid s)\right]$</div>
+<div class="step"><span class="stepnum">·</span>   软更新目标网络 $\bar{\theta}\leftarrow\tau\theta+(1-\tau)\bar{\theta}$</div>
+</div>
+<div class="pseudo">
+<h4>子算法二：离线评估与部署门控</h4>
+<div class="step"><span class="stepnum">·</span> 固定学得的策略 $\pi_\phi$，在留出集上用拟合 $Q$ 评估估计其回报 $\hat{J}(\pi_\phi)$</div>
+<div class="step"><span class="stepnum">·</span> 用集成价值网络的分歧估计不确定性 $u(s,a)=\mathrm{Std}_{k}\left[Q_{\theta_k}(s,a)\right]$</div>
+<div class="step"><span class="stepnum">·</span> 若估计回报优于行为策略且高不确定性动作占比低于预设阈值，则进入影子部署或小流量验证</div>
+<div class="step"><span class="stepnum">·</span> 否则回退到行为策略或保守策略，并优先补充覆盖不足区域的数据</div>
+<div class="step"><span class="stepnum">·</span> 输出：策略 $\pi_\phi$、价值函数 $Q_\theta$ 与离线评估报告</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+rng = np.random.<span class="tok-fn">default_rng</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定种子，便于复现</span>
+N, nS, nA, goal, gamma = <span class="tok-num">5</span>, <span class="tok-num">25</span>, <span class="tok-num">4</span>, <span class="tok-num">24</span>, <span class="tok-num">0.95</span>  <span class="tok-com"># 5x5 网格，右下角为目标</span>
+moves = [(-<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">0</span>, -<span class="tok-num">1</span>), (<span class="tok-num">0</span>, <span class="tok-num">1</span>)]  <span class="tok-com"># 上、下、左、右</span>
+
+<span class="tok-kw">def</span> <span class="tok-fn">step</span>(s, a):
+    x, y = <span class="tok-fn">divmod</span>(s, N); dx, dy = moves[a]
+    x2 = <span class="tok-bi">min</span>(N - <span class="tok-num">1</span>, <span class="tok-bi">max</span>(<span class="tok-num">0</span>, x + dx)); y2 = <span class="tok-bi">min</span>(N - <span class="tok-num">1</span>, <span class="tok-bi">max</span>(<span class="tok-num">0</span>, y + dy))  <span class="tok-com"># 撞墙停留</span>
+    s2 = x2 * N + y2
+    <span class="tok-kw">return</span> s2, (<span class="tok-num">1.0</span> <span class="tok-kw">if</span> s2 == goal <span class="tok-kw">else</span> -<span class="tok-num">0.02</span>), s2 == goal
+
+<span class="tok-kw">def</span> <span class="tok-fn">softmax</span>(z, axis=-<span class="tok-num">1</span>):
+    e = np.<span class="tok-fn">exp</span>(z - z.<span class="tok-bi">max</span>(axis=axis, keepdims=<span class="tok-kw">True</span>))  <span class="tok-com"># 减最大值防溢出</span>
+    <span class="tok-kw">return</span> e / e.<span class="tok-bi">sum</span>(axis=axis, keepdims=<span class="tok-kw">True</span>)
+
+<span class="tok-com"># 1) 静态数据：60% 偏向右/下的启发式行为 + 40% 随机行为，训练时不再交互</span>
+beh_p = <span class="tok-fn">softmax</span>(np.<span class="tok-fn">array</span>([-<span class="tok-num">1</span>., <span class="tok-num">1</span>., -<span class="tok-num">1</span>., <span class="tok-num">1</span>.]) * <span class="tok-num">1.2</span>)
+data, beh_returns = [], []
+<span class="tok-kw">for</span> ep <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">400</span>):
+    s, ret, disc = <span class="tok-num">0</span>, <span class="tok-num">0.0</span>, <span class="tok-num">1.0</span>
+    p = beh_p <span class="tok-kw">if</span> rng.<span class="tok-fn">random</span>() &lt; <span class="tok-num">0.6</span> <span class="tok-kw">else</span> np.<span class="tok-fn">full</span>(nA, <span class="tok-num">0.25</span>)
+    <span class="tok-kw">for</span> t <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">50</span>):
+        a = <span class="tok-bi">int</span>(rng.<span class="tok-fn">choice</span>(nA, p=p)); s2, r, d = <span class="tok-fn">step</span>(s, a)
+        data.<span class="tok-fn">append</span>((s, a, r, s2, <span class="tok-bi">float</span>(d)))
+        ret += disc * r; disc *= gamma; s = s2
+        <span class="tok-kw">if</span> d: <span class="tok-kw">break</span>
+    beh_returns.<span class="tok-fn">append</span>(ret)
+S, A, R, S2, D = <span class="tok-fn">map</span>(np.array, <span class="tok-bi">zip</span>(*data))
+S, A, S2 = S.<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>), A.<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>), S2.<span class="tok-fn">astype</span>(<span class="tok-bi">int</span>)
+counts = np.<span class="tok-fn">bincount</span>(S * nA + A, minlength=nS * nA).<span class="tok-fn">reshape</span>(nS, nA)
+<span class="tok-bi">print</span>(f<span class="tok-str">"离线数据 {len(data)} 条，覆盖率 {(counts &gt; 0).mean():.1%}，"</span>
+      f<span class="tok-str">"行为策略折扣回报 {np.mean(beh_returns):.3f}"</span>)
+
+<span class="tok-com"># 2) CQL 风格联合训练：K 个价值表组成集成，bootstrap 差异估计不确定性</span>
+K, alpha, beta = <span class="tok-num">5</span>, <span class="tok-num">0.02</span>, <span class="tok-num">0.03</span>  <span class="tok-com"># 熵温度、保守系数（需与奖励尺度匹配）</span>
+eta_Q, eta_pi, tau = <span class="tok-num">0.05</span>, <span class="tok-num">0.02</span>, <span class="tok-num">0.005</span>
+Q = rng.<span class="tok-fn">normal</span>(<span class="tok-num">0</span>, <span class="tok-num">0.01</span>, (K, nS, nA)); Q_targ = Q.<span class="tok-fn">copy</span>()
+logits = np.<span class="tok-fn">zeros</span>((nS, nA)); EYE = np.<span class="tok-fn">eye</span>(nA)
+<span class="tok-kw">for</span> it <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">2500</span>):
+    <span class="tok-kw">for</span> j <span class="tok-kw">in</span> rng.<span class="tok-fn">integers</span>(<span class="tok-num">0</span>, <span class="tok-bi">len</span>(data), <span class="tok-num">32</span>):  <span class="tok-com"># 只从静态数据集采样</span>
+        s, a = <span class="tok-bi">int</span>(S[j]), <span class="tok-bi">int</span>(A[j]); r, s2, d = <span class="tok-bi">float</span>(R[j]), <span class="tok-bi">int</span>(S2[j]), <span class="tok-bi">float</span>(D[j])
+        pi_next = <span class="tok-fn">softmax</span>(logits[s2])
+        v_next = np.<span class="tok-bi">sum</span>(pi_next * (Q_targ[:, s2] - alpha * np.<span class="tok-fn">log</span>(pi_next + <span class="tok-num">1</span>e-<span class="tok-num">8</span>)), axis=<span class="tok-num">1</span>)
+        y = r + gamma * (<span class="tok-num">1</span> - d) * v_next  <span class="tok-com"># 软价值目标，终止后不再自举</span>
+        mask = (rng.<span class="tok-fn">random</span>(K) &lt; <span class="tok-num">0.8</span>).<span class="tok-fn">astype</span>(<span class="tok-bi">float</span>)  <span class="tok-com"># 每成员约看 80% 样本</span>
+        Q[:, s, a] += eta_Q * mask * (y - Q[:, s, a])  <span class="tok-com"># TD 只更新真实数据动作</span>
+        p_cql = <span class="tok-fn">softmax</span>(Q[:, s], axis=<span class="tok-num">1</span>); p_cql[:, a] -= <span class="tok-num">1.0</span>
+        Q[:, s] -= eta_Q * beta * mask[:, <span class="tok-kw">None</span>] * p_cql  <span class="tok-com"># 压候选动作、抬数据动作</span>
+        pi = <span class="tok-fn">softmax</span>(logits[s])
+        adv = Q[:, s].<span class="tok-fn">mean</span>(<span class="tok-num">0</span>) - alpha * np.<span class="tok-fn">log</span>(pi + <span class="tok-num">1</span>e-<span class="tok-num">8</span>); adv -= np.<span class="tok-bi">sum</span>(pi * adv)
+        logits[s] += eta_pi * (pi * adv + <span class="tok-num">0.02</span> * (EYE[a] - pi))  <span class="tok-com"># 策略梯度+BC锚定</span>
+    Q_targ += tau * (Q - Q_targ)  <span class="tok-com"># 软更新，减缓自举目标漂移</span>
+    <span class="tok-kw">if</span> (it + <span class="tok-num">1</span>) % <span class="tok-num">500</span> == <span class="tok-num">0</span>:
+        <span class="tok-bi">print</span>(f<span class="tok-str">"iter {it+1}: Q均值 {Q.mean():.3f}，不确定性 {Q.std(0).mean():.3f}"</span>)
+
+<span class="tok-com"># 3) 离线评估：固定策略做 FQE，只在有数据支持的 (s,a) 上拟合</span>
+pi_all = <span class="tok-fn">softmax</span>(logits, axis=<span class="tok-num">1</span>); Q_fqe = np.<span class="tok-fn">zeros</span>((nS, nA)); flat = counts.<span class="tok-fn">ravel</span>()
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">300</span>):
+    y_all = R + gamma * (<span class="tok-num">1</span> - D) * np.<span class="tok-bi">sum</span>(pi_all * Q_fqe, axis=<span class="tok-num">1</span>)[S2]
+    sums = np.<span class="tok-fn">bincount</span>(S * nA + A, weights=y_all, minlength=nS * nA)
+    target = np.<span class="tok-fn">divide</span>(sums, flat, out=np.<span class="tok-fn">zeros</span>(nS * nA), where=flat &gt; <span class="tok-num">0</span>).<span class="tok-fn">reshape</span>(nS, nA)
+    Q_fqe[counts &gt; <span class="tok-num">0</span>] = <span class="tok-num">0.7</span> * Q_fqe[counts &gt; <span class="tok-num">0</span>] + <span class="tok-num">0.3</span> * target[counts &gt; <span class="tok-num">0</span>]
+J_hat = <span class="tok-bi">float</span>(np.<span class="tok-bi">sum</span>(pi_all[<span class="tok-num">0</span>] * Q_fqe[<span class="tok-num">0</span>])); greedy = np.<span class="tok-fn">argmax</span>(pi_all, axis=<span class="tok-num">1</span>)
+u = Q.<span class="tok-fn">std</span>(axis=<span class="tok-num">0</span>); visited = np.<span class="tok-fn">where</span>(counts.<span class="tok-bi">sum</span>(<span class="tok-num">1</span>) &gt; <span class="tok-num">20</span>)[<span class="tok-num">0</span>]
+high_ratio = <span class="tok-bi">float</span>(np.<span class="tok-fn">mean</span>(u[visited, greedy[visited]] &gt; <span class="tok-num">0.10</span>))
+support = <span class="tok-bi">float</span>(np.<span class="tok-fn">mean</span>(counts[visited, greedy[visited]] &gt; <span class="tok-num">0</span>))
+deploy = J_hat &gt; np.<span class="tok-fn">mean</span>(beh_returns) <span class="tok-kw">and</span> high_ratio &lt; <span class="tok-num">0.2</span> <span class="tok-kw">and</span> support &gt; <span class="tok-num">0.9</span>
+<span class="tok-bi">print</span>(f<span class="tok-str">"FQE估计 {J_hat:.3f}，高不确定性占比 {high_ratio:.1%}，支持率 {support:.1%}"</span>)
+<span class="tok-bi">print</span>(<span class="tok-str">"门控通过：进入影子/小流量验证"</span> <span class="tok-kw">if</span> deploy <span class="tok-kw">else</span> <span class="tok-str">"门控未过：回退行为策略并补数据"</span>)
+
+<span class="tok-com"># 4) 仅在模拟器中影子验证，不能替代真实部署前的离线评估</span>
+s, ret, disc, path = <span class="tok-num">0</span>, <span class="tok-num">0.0</span>, <span class="tok-num">1.0</span>, [<span class="tok-num">0</span>]
+<span class="tok-kw">for</span> t <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">20</span>):
+    s, r, d = <span class="tok-fn">step</span>(s, <span class="tok-bi">int</span>(greedy[s])); ret += disc * r; disc *= gamma; path.<span class="tok-fn">append</span>(s)
+    <span class="tok-kw">if</span> d: <span class="tok-kw">break</span>
+<span class="tok-bi">print</span>(f<span class="tok-str">"影子路径 {path}，步数 {len(path)-1}，折扣回报 {ret:.3f}"</span>)</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>环境与数值稳定：<code>step</code> 将一维状态拆成行列坐标，在 $5\times5$ 网格中执行上、下、左、右动作，撞墙时停留在原地；到达右下角目标时奖励为 $1$，其余转移奖励为 $-0.02$，并以终止标志结束回合。<code>softmax</code> 先减去最大值再取指数，避免 logits 较大时溢出，后续行为策略、当前策略和 CQL 权重都复用这一实现。</li>
+<li>构造静态离线数据：每个回合开始时，以六成概率选用偏向向下和向右的启发式行为分布，以四成概率选用均匀随机分布，之后整回合固定该行为方式，最多走 $50$ 步。所有转移 $(s,a,r,s',d)$ 被存入数据集，训练阶段只从中采样、不再与环境交互；<code>counts</code> 统计每个 $(s,a)$ 的出现次数，用于报告覆盖率，也为后面的支持率检查和 FQE 提供依据。行为策略的平均折扣回报被保留下来，作为部署门控的基线。</li>
+<li>集成价值与软价值自举：代码维护 $K=5$ 张价值表及对应的目标价值表，相当于小型集成。对采样转移，先用目标网络计算下一状态的软价值 $v_{\mathrm{next}}=\sum_a\pi(a\mid s')[Q_{\mathrm{targ}}(s',a)-\alpha\log\pi(a\mid s')]$，再构造目标 $y=r+\gamma(1-d)v_{\mathrm{next}}$，终止后不再自举。每个集成成员以 $0.8$ 的概率参与当前样本更新，这种 bootstrap 差异使成员之间保留分歧，后续可用成员间标准差粗略表示不确定性；TD 更新只作用于数据中真实执行过的动作。</li>
+<li>CQL 保守修正与带锚定的策略更新：<code>p_cql</code> 先对当前状态的全部 $Q$ 值做 softmax，再在数据动作处减去 $1$，随后按 $Q\leftarrow Q-\eta_Q\beta\,p_{\mathrm{cql}}$ 更新。因此，被 softmax 高度青睐的候选动作会被压低，而数据动作因对应分量为负反而被抬高，这正是保守价值估计的梯度形式。策略部分先把集成平均 $Q$ 减去熵项并按当前策略中心化得到优势，再更新 logits；其中 $0.02(\mathrm{onehot}(a)-\pi)$ 是行为克隆锚定项，阻止策略只追逐价值网络可能误判的高分动作。</li>
+<li>目标网络与训练监控：每轮处理一批静态样本后，目标价值表按 $Q_{\mathrm{targ}}\leftarrow Q_{\mathrm{targ}}+\tau(Q-Q_{\mathrm{targ}})$ 缓慢跟随在线价值表，减小自举目标快速漂移造成的震荡。日志同时打印 $Q$ 均值和集成标准差均值：前者可帮助发现保守惩罚过强导致的整体低估或自举失控导致的膨胀，后者则提示不同成员对价值判断的分歧程度，但它只是不确定性的代理量，不能直接等同于真实误差。</li>
+<li>离线评估与部署门控：训练后固定策略做 FQE，即反复用 $R+\gamma(1-D)\sum_a\pi(a\mid s')Q_{\mathrm{FQE}}(s',a)$ 生成目标，并按 $(s,a)$ 分组平均；只有 $\mathrm{counts}&gt;0$ 的条目会被更新，无数据支持的条目保持初始值。随后计算初始状态的 $\hat J=\sum_a\pi(a\mid s_0)Q_{\mathrm{FQE}}(s_0,a)$，并在访问次数足够多的状态上检查贪心动作的高不确定性占比与数据支持率。只有估计回报超过行为策略、且不确定性和支持率同时过关，才允许进入影子或小流量验证。</li>
+<li>影子验证的定位：最后一段在模拟器中执行贪心策略并打印路径、步数和折扣回报，它只能检查实现是否能到达目标、路径是否明显绕远，不能替代离线评估，更不能证明真实环境中的安全性。若反复根据影子结果调参，实际上已经把模拟器反馈泄漏进离线训练流程，结论应改述为模拟器辅助调试，而非纯离线学习效果。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>$\beta$（代码 <code>beta</code>，CQL 保守系数）</td><td>本例为 $0.03$；在当前奖励尺度下可从 $0.01$ 到 $0.1$ 做对数尺度扫描</td><td>控制压低候选动作、抬高数据动作的强度。太小则外推高估难以抑制，太大则价值整体失真、策略退化为近似行为克隆；奖励整体放大时必须重新匹配该系数，不能直接照搬。</td></tr>
+<tr><td>$\alpha$（代码 <code>alpha</code>，熵温度）</td><td>本例为 $0.02$；表格或小规模任务常在 $0.01$ 到 $0.1$ 间调整</td><td>决定软价值和策略更新中熵奖励的权重。过大时策略过于随机、难以利用好片段，过小时策略容易塌缩到少数动作，其中可能包含数据支持不足的动作。</td></tr>
+<tr><td>行为克隆锚定系数（策略更新中写死的 $0.02$）</td><td>本例为 $0.02$，且还要再乘策略学习率 $\eta_\pi=0.02$</td><td>把策略拉向数据动作。注意它的实际步长被 $\eta_\pi$ 二次缩小，调参时应看有效更新量；数据质量差时锚定太强会限制超越行为策略，覆盖稀疏时锚定太弱又容易越界。</td></tr>
+<tr><td>$K$ 与 bootstrap 保留概率（集成规模与成员采样率）</td><td>本例 $K=5$、保留概率为 $0.8$；常用 $K$ 为 $5$ 到 $10$</td><td>集成成员越多，不确定性估计越稳定但计算越贵；保留概率越低成员差异越大，却也可能让单个成员见过的数据太少。成员高度相关时，标准差会低估真实不确定性。</td></tr>
+<tr><td>$\tau$（目标网络软更新率）</td><td>本例为 $0.005$；常见范围为 $0.001$ 到 $0.01$</td><td>本例每个含 $32$ 条样本的迭代更新一次，目标网络的有效跟随时间尺度约为 $1/\tau$ 个迭代。过大时自举目标漂移快、易震荡，过小时价值传播慢、训练看似稳定却长期不收敛。</td></tr>
+<tr><td>$\eta_Q$ 与 $\eta_\pi$（价值与策略学习率）</td><td>本例分别为 $0.05$ 与 $0.02$；神经网络版本通常需降到 $10^{-4}$ 到 $10^{-3}$ 量级</td><td>表格更新可以直接使用较大的步长，但迁移到函数逼近时必须重调。价值学习率相对过大容易放大自举误差，策略学习率相对过大则会在价值尚不可靠时迅速偏离数据支持。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>保守系数与奖励尺度不匹配：只看训练损失下降并不能判断 $\beta$ 是否合适。应同时监控 $Q$ 均值、数据动作与候选动作的 $Q$ 值差距、FQE 估计和支持率；若 $Q$ 持续膨胀就增大 $\beta$ 或加强策略约束，若策略几乎复制行为分布且 $\hat J$ 不升反降，则应减小 $\beta$ 并检查锚定是否过强。</li>
+<li>把 FQE 当作真实回报：本例 FQE 只更新有数据支持的 $(s,a)$，无支持条目的 $Q_{\mathrm{FQE}}$ 保持为 $0$，但策略仍可能在这些动作上分配概率，从而使 $\hat J$ 产生系统偏差。调试时要单独报告策略落在无支持动作上的总概率，并按回合划分训练集与评估集，避免同一批数据既训练又评估造成乐观估计。</li>
+<li>误读集成不确定性：成员间标准差的阈值 $0.10$ 与奖励和 $Q$ 的尺度绑定，换任务后不能照搬；而且成员共享大部分数据和同一自举目标，分歧小不代表判断正确。应先在留出数据上检查高不确定性是否真的对应更大的 TD 误差，再决定门控阈值，必要时用更保守的集成最小值或分位数价值做对照。</li>
+<li>忽视覆盖盲区：总体覆盖率好看，不代表关键状态上的好动作有支持。应画出或打印 <code>counts</code> 的低计数状态，特别检查策略贪心动作在这些状态上的支持情况；本例门控只统计访问次数超过 $20$ 的状态，部署若会进入罕见状态，还需为它们单独设置回退规则或补采数据。</li>
+<li>用影子模拟结果反向调参后仍宣称纯离线：只要根据模拟器路径和回报反复修改 $\beta$、锚定强度或门控阈值，评估就已被污染。正确做法是先用离线指标冻结超参数和门控规则，再做一次性影子验证；若验证失败，应记录失败并补充数据或收紧约束，而不是悄悄调到通过为止。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 为什么不能把在线演员—评论家方法原封不动地用于离线强化学习？请结合自举目标说明分布偏移如何造成外推误差的自我放大，并解释保守 $Q$ 学习（CQL）的惩罚项及其梯度如何缓解这一问题；同时说明：为什么这种保守性并不意味着策略只能复制行为策略，它的能力上限又受什么限制？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>核心困难不是静态数据本身不能训练，而是训练时被查询的状态—动作分布与数据分布不一致，且离线阶段没有新反馈来纠正错误。</p>
+<p>一、分布偏移使自举查询到无证据的动作。离线样本的状态与动作来自历史数据分布，即 $s\sim\mathcal{D}$，数据动作 $a$ 有真实的奖励和下一状态作为监督；但演员—评论家方法的自举目标为 $y=r+\gamma(1-d)\left[Q_{\bar{\theta}}(s',a')-\alpha\log\pi_\phi(a'\mid s')\right]$，其中下一动作 $a'\sim\pi_\phi(\cdot\mid s')$ 来自正在学习的新策略。若 $a'$ 在状态 $s'$ 下从未或很少被行为策略执行，$Q_{\bar{\theta}}(s',a')$ 只是函数逼近的外推结果，并没有真实转移证据支持。在线学习中，策略随后真的执行该动作并获得奖励，错误有机会被修正；离线学习中则不会。</p>
+<p>二、最大化会放大高估，形成自我强化闭环。假设某个分布外动作的价值被高估了 $\epsilon&gt;0$，自举目标便会额外带入约 $\gamma\epsilon$ 的虚假价值，使前序数据动作的价值也被抬高。同时，策略倾向于最大化 $\mathbb{E}_{a\sim\pi_\phi(\cdot\mid s)}\left[Q_\theta(s,a)-\alpha\log\pi_\phi(a\mid s)\right]$，因此会更频繁地选择那些被误判为高分的动作；下一轮自举又继续查询这类动作。于是出现“高估导致被选中、被选中又把高估传播回去”的循环。普通时序差分损失主要修正数据中真实执行过的动作，无法直接纠正从未出现过的分布外动作，这正是外推误差危险的原因。</p>
+<p>三、CQL 用相对惩罚主动压低无证据的乐观价值。其保守惩罚可写为 $\mathcal{L}_{\mathrm{CQL}}(\theta)=\mathbb{E}_{s\sim\mathcal{D}}\left[\log\sum_{\tilde{a}\in\mathcal{A}_{\mathrm{cand}}(s)}\exp Q_\theta(s,\tilde{a})-Q_\theta(s,a)\right]$。其中 $\log\sum_{\tilde{a}}\exp Q_\theta(s,\tilde{a})$ 是候选动作最大价值的平滑近似，惩罚它近似于惩罚候选动作中的最高价值；再减去数据动作价值 $Q_\theta(s,a)$，关注的便是候选动作相对真实数据动作高出多少，而不是把所有价值无差别地整体下移。</p>
+<p>从梯度看，$\frac{\partial\mathcal{L}_{\mathrm{CQL}}}{\partial Q_\theta(s,\tilde{a})}=\frac{\exp Q_\theta(s,\tilde{a})}{\sum_{\tilde{b}\in\mathcal{A}_{\mathrm{cand}}(s)}\exp Q_\theta(s,\tilde{b})}-\mathbf{1}[\tilde{a}=a]$。候选动作当前价值越高，其 softmax 权重越大，受到的下压梯度也越强；数据动作则因指示项通常获得负梯度，在梯度下降中被相对抬高。总损失 $\mathcal{L}_Q(\theta)=\mathbb{E}_{\mathcal{D}}\left[(Q_\theta(s,a)-y)^2\right]+\beta\mathcal{L}_{\mathrm{CQL}}(\theta)$ 中，第一项负责沿真实转移传播价值，第二项负责抑制无证据的乐观外推，$\beta$ 决定悲观程度：太小则压不住高估，太大又可能低估真正有价值的动作。配合行为克隆、分布约束或熵正则把策略留在数据支持附近，可以进一步避免策略专门利用价值网络的误判。</p>
+<p>四、保守不等于只能模仿。时序差分备份仍能在不同轨迹之间传播价值：一条轨迹到达某个中间状态，另一条轨迹展示了从该状态出发的好后续，离线学习便可能把这些好片段拼接起来，从而超过任一行为策略。但它不能可靠地发明数据从未支持过的新技能；关键状态或动作缺失、覆盖稀疏时，保守估计会压低其价值，性能上限由数据覆盖质量决定。最后，训练损失低只说明模型拟合了数据动作，并不保证新策略的真实回报高，部署前仍需离线策略评估和不确定性检查，必要时回退到更安全的策略或补充数据。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 考虑离线数据中的单个样本。状态 $s$ 的候选动作集合为 $\mathcal{A}_{\mathrm{cand}}(s)=\{a_1,a_2,a_3\}$，数据中实际执行的动作是 $a=a_2$，当前价值估计为 $Q_\theta(s,a_1)=0$、$Q_\theta(s,a_2)=\ln 2$、$Q_\theta(s,a_3)=\ln 3$。该样本满足 $r=0$、$\gamma=0.9$、$d=0$，且下一状态处有 $Q_{\bar{\theta}}(s',a')=1$、$\alpha=0.2$、$\log\pi_\phi(a'\mid s')=-0.5$。采用单样本形式的自举目标 $y=r+\gamma(1-d)\left[Q_{\bar{\theta}}(s',a')-\alpha\log\pi_\phi(a'\mid s')\right]$、保守惩罚 $\mathcal{L}_{\mathrm{CQL}}=\log\sum_{\tilde{a}\in\mathcal{A}_{\mathrm{cand}}(s)}\exp Q_\theta(s,\tilde{a})-Q_\theta(s,a)$ 和总损失 $\mathcal{L}_Q=\left(Q_\theta(s,a)-y\right)^2+\beta\mathcal{L}_{\mathrm{CQL}}$。请依次手算：自举目标 $y$ 与时序差分误差 $Q_\theta(s,a)-y$；保守惩罚 $\mathcal{L}_{\mathrm{CQL}}$ 及其对三个候选动作价值的梯度；当 $\beta=0.5$ 时的总损失、总梯度，以及学习率 $\eta=0.1$ 下一步梯度下降后的三个价值；最后与 $\beta=0$ 的一步更新比较，计算最高估值候选动作 $a_3$ 与数据动作 $a_2$ 的价值差距如何变化，并解释结果。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p><b>第一步：计算自举目标与时序差分误差</b></p>
+<p>将给定数值代入自举目标，得到 $y=0+0.9\times(1-0)\times\left[1-0.2\times(-0.5)\right]=0.9\times1.1=0.99$。数据动作的当前价值为 $Q_\theta(s,a)=Q_\theta(s,a_2)=\ln 2\approx0.69315$，所以时序差分误差为 $Q_\theta(s,a)-y=\ln 2-0.99\approx-0.29685$。误差为负说明时序差分项希望抬高数据动作的价值。</p>
+<p><b>第二步：计算保守惩罚及其梯度</b></p>
+<p>三个候选动作价值的指数分别为 $\exp Q_\theta(s,a_1)=\exp 0=1$、$\exp Q_\theta(s,a_2)=\exp(\ln 2)=2$、$\exp Q_\theta(s,a_3)=\exp(\ln 3)=3$。因此 $\mathcal{L}_{\mathrm{CQL}}=\log(1+2+3)-\ln 2=\ln 6-\ln 2=\ln 3\approx1.09861$。</p>
+<p>对任意候选动作 $\tilde{a}$，保守惩罚的梯度为 $\frac{\partial\mathcal{L}_{\mathrm{CQL}}}{\partial Q_\theta(s,\tilde{a})}=\frac{\exp Q_\theta(s,\tilde{a})}{\sum_{\tilde{b}\in\mathcal{A}_{\mathrm{cand}}(s)}\exp Q_\theta(s,\tilde{b})}-\mathbf{1}[\tilde{a}=a]$。代入三个动作可得 $\frac{\partial\mathcal{L}_{\mathrm{CQL}}}{\partial Q_\theta(s,a_1)}=\frac{1}{6}\approx0.16667$、$\frac{\partial\mathcal{L}_{\mathrm{CQL}}}{\partial Q_\theta(s,a_2)}=\frac{2}{6}-1=-\frac{2}{3}\approx-0.66667$、$\frac{\partial\mathcal{L}_{\mathrm{CQL}}}{\partial Q_\theta(s,a_3)}=\frac{3}{6}=0.5$。可见，未在该样本中执行且估值最高的 $a_3$ 受到最大的正梯度，因而会在梯度下降中被压低得最明显；数据动作 $a_2$ 的梯度为负，因而会被相对抬高。</p>
+<p><b>第三步：计算总损失、总梯度与一步更新</b></p>
+<p>当 $\beta=0.5$ 时，$\mathcal{L}_Q=(\ln 2-0.99)^2+0.5\ln 3\approx0.08812+0.54931=0.63743$。时序差分平方项只对数据动作 $a_2$ 产生梯度，其大小为 $2\left(Q_\theta(s,a_2)-y\right)=2(\ln 2-0.99)\approx-0.59371$。再加上 $\beta$ 倍的保守惩罚梯度，三个动作的总梯度依次为 $\frac{\partial\mathcal{L}_Q}{\partial Q_\theta(s,a_1)}=0+0.5\times\frac{1}{6}=\frac{1}{12}\approx0.08333$、$\frac{\partial\mathcal{L}_Q}{\partial Q_\theta(s,a_2)}\approx-0.59371+0.5\times\left(-\frac{2}{3}\right)\approx-0.92704$、$\frac{\partial\mathcal{L}_Q}{\partial Q_\theta(s,a_3)}=0+0.5\times0.5=0.25$。</p>
+<p>使用学习率 $\eta=0.1$ 做一步梯度下降，即 $Q_\theta^{\mathrm{new}}(s,\tilde{a})=Q_\theta(s,\tilde{a})-\eta\frac{\partial\mathcal{L}_Q}{\partial Q_\theta(s,\tilde{a})}$，得到 $Q_\theta^{\mathrm{new}}(s,a_1)=0-0.1\times0.08333\approx-0.00833$、$Q_\theta^{\mathrm{new}}(s,a_2)\approx0.69315-0.1\times(-0.92704)\approx0.78585$、$Q_\theta^{\mathrm{new}}(s,a_3)\approx1.09861-0.1\times0.25=1.07361$。</p>
+<p><b>第四步：与没有保守惩罚时比较</b></p>
+<p>更新前，最高估值候选动作与数据动作的差距为 $Q_\theta(s,a_3)-Q_\theta(s,a_2)=\ln 3-\ln 2=\ln\frac{3}{2}\approx0.40547$。采用保守惩罚更新后，差距变为 $1.07361-0.78585\approx0.28776$。</p>
+<p>若 $\beta=0$，则只有时序差分项更新数据动作，三个总梯度依次为 $0$、$-0.59371$ 和 $0$，一步更新后的价值依次约为 $0$、$0.75252$ 和 $1.09861$，此时差距为 $1.09861-0.75252\approx0.34609$。因此，保守惩罚额外压低了无该样本证据支持的高估值候选动作，并进一步抬高数据动作，使差距由无保守惩罚时的约 $0.34609$ 缩小到约 $0.28776$。不过，一步更新后 $a_3$ 的估值仍最高，说明保守性是逐步抑制乐观外推，而不是保证单步后立刻消除全部高估。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题：给离线策略加行为克隆约束，并与未修正的 $Q$ 贪心策略对照</p>
+<p class="qa-q">本课代码中，行为策略只执行下、右两个动作（编号 $1,3$），上、左（编号 $0,2$）是从未出现在数据中的分布外动作；<code>train</code> 中的 <code>phi</code> 是策略 logits，<code>evaluate(scores)</code> 按 <code>scores</code> 的逐状态最大值贪心执行。请完成以下改造与对照实验：</p>
+<p class="qa-q">1. 给 <code>train</code> 新增参数 <code>bc_step=0.0</code>，在原策略更新行之后加入对数据动作的行为克隆梯度；不要修改时序差分目标、保守惩罚项，也不要新增环境交互。写出所加代码，并说明它对应最大化什么目标、梯度为什么是该形式。
+2. 固定同一份离线数据和同一种子，令 $\beta=0$ 以隔离行为克隆的作用，分别取 <code>bc_step</code> 为 $0,0.001,0.005,0.01$ 训练，打印非终止状态的平均分布外概率、起点的分布外概率、<code>evaluate(phi)</code> 与 <code>evaluate(Q)</code>。注意说明计算平均值时为什么应排除终止状态。
+3. 预测并解释：分布外概率和两种贪心回报如何随 <code>bc_step</code> 变化，端点回报大约是多少；为什么行为克隆能改变 <code>evaluate(phi)</code>，却不能修复 <code>evaluate(Q)</code>；<code>bc_step</code> 过大有什么副作用，为什么仅看贪心回报可能掩盖这种副作用。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p><b>改动一：给 <code>train</code> 增加行为克隆步长参数</b></p>
+<p>把函数签名改成：</p>
+<pre class="code"><code>def train(data, beta, seed, iters=900, bc_step=0.0):</code></pre>
+<p>这里的 <code>bc_step</code> 是每个样本对 logits 的实际步长，而不是无量纲的损失权重；原有参数和时序差分、保守惩罚部分都不改。</p>
+<p><b>改动二：在策略更新后加入行为克隆梯度</b></p>
+<p>紧跟在原来的 <code>phi[s] += LR_PI * pi * (adv - pi @ adv)</code> 一行之后插入：</p>
+<pre class="code"><code>            phi[s] += LR_PI * pi * (adv - pi @ adv)
+            if bc_step &gt; 0:
+                pi_bc = softmax(phi[s])
+                grad_bc = -pi_bc
+                grad_bc[a] += 1.0
+                phi[s] += bc_step * grad_bc</code></pre>
+<p>这几行在最大化数据动作的对数似然 $\log\pi_\phi(a\mid s)$。因为 $\nabla_{\phi_s}\log\pi_\phi(a\mid s)=e_a-\pi_\phi(\cdot\mid s)$，其中 $e_a$ 是数据动作的独热向量，所以代码中的 <code>grad_bc</code> 正是该梯度：数据动作的分量为 $1-\pi_\phi(a\mid s)$，会被抬高；每个分布外动作 $\tilde a$ 的分量为 $-\pi_\phi(\tilde a\mid s)$，其 logit 会被压低。若只有行为克隆且同一状态的数据足够多，平均梯度满足 $\mathbb{E}_{a\sim\mu(\cdot\mid s)}[e_a-\pi_\phi(\cdot\mid s)]=\mu(\cdot\mid s)-\pi_\phi(\cdot\mid s)$，其中 $\mu$ 是行为策略，因此它会把 $\pi_\phi$ 拉向行为分布；与原来的价值梯度共同作用时，策略仍可在数据支持内部偏向价值较高的数据动作。</p>
+<p><b>对照实验代码</b></p>
+<pre class="code"><code>data, _ = collect(np.random.default_rng(0))
+
+for bc_step in [0.0, 0.001, 0.005, 0.01]:
+    Q, phi = train(data, beta=0.0, seed=1, bc_step=bc_step)
+    probs = np.stack([softmax(row) for row in phi])
+    ood_mean = probs[:15, [0, 2]].sum(axis=1).mean()
+    ood_start = probs[0, [0, 2]].sum()
+    print(f"bc_step={bc_step:.3f}  ood_mean={ood_mean:.3f}  "
+          f"ood_start={ood_start:.3f}  "
+          f"eval_phi={evaluate(phi):.2f}  eval_Q={evaluate(Q):.2f}")</code></pre>
+<p>同一份数据、同一 <code>seed</code> 保证四次运行的 $Q$ 初值和批采样顺序相同；固定 $\beta=0$ 则排除了保守惩罚对分布外 $Q$ 值的直接压低，便于把变化归因于策略约束。平均分布外概率只取状态 $0$ 至 $14$，因为终止状态 $15$ 从不作为数据中的当前状态出现，其 <code>phi[15]</code> 始终未被训练，纳入平均只会加入无意义的均匀分布。</p>
+<p><b>预期现象</b></p>
+<table class="data"><tr><th><code>bc_step</code></th><th>起点分布外概率</th><th><code>evaluate(phi)</code></th><th><code>evaluate(Q)</code></th></tr>
+<tr><td>$0$</td><td>很高，分布外动作占优</td><td>$-3.0$</td><td>$-3.0$</td></tr>
+<tr><td>$0.001$</td><td>明显下降，但仍可能占优</td><td>多半仍为 $-3.0$ 或较低</td><td>$-3.0$</td></tr>
+<tr><td>$0.005$</td><td>进一步下降，接近或越过转变点</td><td>多半跳到 $0.5$ 附近</td><td>$-3.0$</td></tr>
+<tr><td>$0.01$</td><td>很低</td><td>$0.5$</td><td>$-3.0$</td></tr>
+</table>
+<p>非终止状态的平均分布外概率也应随 <code>bc_step</code> 增大而下降，只是幅度通常小于起点：靠近终点的状态中，数据动作的真实价值本来就高于分布外动作的乐观初值，即使没有行为克隆也较少选择分布外动作；起点等远离终点的状态才是高估最容易误导策略的地方。转变发生的确切 <code>bc_step</code> 会随种子略有变化，但分布外概率的下降趋势和贪心回报的跳变应很清楚。</p>
+<p>回报端点可直接算出。注意 <code>evaluate</code> 累加的是未折扣奖励：若在起点贪心选择上或左，撞墙后仍停留在起点，重复 $30$ 步的回报为 $30\times(-0.10)=-3.0$；若每步都贪心选择下或右，只需 $6$ 步到达终点，回报为 $5\times(-0.10)+1.0=0.5$。贪心回报之所以呈跳变而非平滑上升，是因为 <code>argmax</code> 是离散的：分布外动作只要仍是最大值，策略就会原地打转；一旦数据动作在关键状态成为最大值，通往终点的路径便打开。</p>
+<p><b>为什么 $\phi$ 被修好而 $Q$ 没有</b></p>
+<p>行为克隆直接修改策略 logits，所以 <code>evaluate(phi)</code> 会改善。但在 $\beta=0$ 时，时序差分更新只修正数据中真实执行过的下、右动作，分布外动作的 $Q$ 值从未被更新，仍停留在乐观初值 $0.40\sim0.45$；起点的数椐动作价值学得低于这一水平，于是 <code>evaluate(Q)</code> 仍在起点选择上或左并原地打转。行为克隆会通过下一状态的策略分布间接改变时序差分目标，因此各次运行的数据动作 $Q$ 值并不完全相同，但它没有提供任何压低分布外 $Q$ 值的机制。这说明部署时必须使用受约束的 $\pi_\phi$，不能在训练后又改用未修正 $Q$ 的贪心动作；行为克隆约束的是策略偏离，保守 $Q$ 学习惩罚的是价值高估，两者作用对象不同、可以互补。</p>
+<p><b><code>bc_step</code> 过大的副作用</b></p>
+<p>第一，<code>bc_step</code> 在这份代码里是实际步长。原策略学习率 <code>LR_PI</code> 为 $0.03$，而行为克隆梯度分量的量级可达 $1$，且同一状态会被反复采样，所以 $0.01$ 已经是较强的约束；若误把它当作损失权重而设为 $0.2$ 或 $1.0$，每个样本都会过度推动 logits，策略容易追逐最近采到的单个动作并出现振荡或饱和。</p>
+<p>第二，即使步长稳定，过强的行为克隆也会把策略拉向行为分布本身，包括次优频率。例如最底行行为策略以 $85\%$ 的概率向右、$15\%$ 的概率向下撞墙，强约束下的采样策略会保留这类撞墙概率，难以充分利用价值信号在数据支持内部拼接更好的动作组合。不过贪心回报可能掩盖这一点：最底行行为分布的最大概率动作仍是向右，所以 <code>evaluate(phi)</code> 仍可能达到 $0.5$。因此除了贪心回报，还应检查分布外概率、边缘状态的动作概率或采样策略的回报。最后，行为克隆只能约束数据覆盖到的状态；覆盖很差的状态得到的约束信号很少，它也不能凭空创造数据从未支持过的新技能。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Levine, Kumar, Tucker &amp; Fu, 2020, Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems, arXiv:2005.01643</li>
+<li>Kumar, Zhou, Tucker &amp; Levine, 2020, Conservative Q-Learning for Offline Reinforcement Learning, arXiv:2006.04779</li>
+<li>Fujimoto, Meger &amp; Precup, 2019, Off-Policy Deep Reinforcement Learning without Exploration, arXiv:1812.02925</li>
+<li>Kostrikov, Nair &amp; Levine, 2022, Offline Reinforcement Learning with Implicit Q-Learning, arXiv:2110.06169</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-33.html">← 上一课：进阶专题：前沿 RL 话题</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 34 课 · 最新一课</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=88658c2"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
