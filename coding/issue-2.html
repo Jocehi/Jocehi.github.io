@@ -162,7 +162,82 @@ class TransformerBlock(nn.Module):
 </ul>
 </div></details>
 <details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 往期与参考答案</span><span class="sec-toggle"></span></summary><div class="sec-body">
-<p>往期题目见 <a href="issue-1.html">第 1 期 · Codeforces 4A Watermelon + 手写注意力</a>。参考答案折叠在下面，先做完本期再回头对答案。</p>
+<p>往期题目见 <a href="issue-1.html">第 1 期 · Codeforces 4A Watermelon + 手写注意力</a>。第 2 期与第 1 期参考答案折叠在下面（第 2 期答案于第 3 期发布时公布）。</p>
+<details class="qa"><summary>第 2 期参考答案 · 算法题 CF 71A Way Too Long Words</summary><div class="ans">
+<p>思路：逐词判断长度。长度严格大于 10 才缩写成“首字母 + (长度 − 2) + 尾字母”，长度恰好为 10 的词原样输出。中间数字是被省略的字母个数，所以是长度减 2 而不是长度。</p>
+<pre class="code"><code>import sys
+
+def solve() -&gt; None:
+    data = sys.stdin.read().strip().split()
+    if not data:
+        return
+    n = int(data[0])
+    out = []
+    for w in data[1:1 + n]:
+        if len(w) &gt; 10:
+            out.append(f&quot;{w[0]}{len(w) - 2}{w[-1]}&quot;)
+        else:
+            out.append(w)
+    sys.stdout.write(&quot;\n&quot;.join(out))
+
+if __name__ == &quot;__main__&quot;:
+    solve()
+</code></pre>
+<p>自测：word → word，localization → l10n，internationalization → i18n，pneumonoultramicroscopicsilicovolcanoconiosis → p43s，abcdefghij（长度 10）→ abcdefghij，abcdefghijk（长度 11）→ a9k，a → a，全部通过。</p>
+</div></details>
+<details class="qa"><summary>第 2 期参考答案 · 实现题 位置编码 + Transformer Block</summary><div class="ans">
+<p>参考实现（已实际跑通六条验收：形状 (2, 5, 32) 正确；PE(3, 4) = 0.812649、PE(3, 5) = 0.582754，与公式一致；编码表是 buffer 不是参数；因果掩码下过去位置最大变化 0；梯度流通；60 步过拟合 loss 2.288 → 0.001）：</p>
+<pre class="code"><code>import math
+import torch
+import torch.nn as nn
+
+# MultiHeadAttention 复用第 1 期参考实现（见第 2 期折叠区 / 第 1 期页）。
+
+
+class PositionalEncoding(nn.Module):
+    def __init__(self, d_model, max_len=512):
+        super().__init__()
+        pe = torch.zeros(max_len, d_model)
+        position = torch.arange(max_len).unsqueeze(1).float()
+        div_term = torch.exp(
+            torch.arange(0, d_model, 2).float() * (-math.log(10000.0) / d_model)
+        )
+        pe[:, 0::2] = torch.sin(position * div_term)
+        pe[:, 1::2] = torch.cos(position * div_term[: pe[:, 1::2].shape[1]])
+        self.register_buffer(&quot;pe&quot;, pe.unsqueeze(0))
+
+    def forward(self, x):
+        return x + self.pe[:, : x.size(1)]
+
+
+class FeedForward(nn.Module):
+    def __init__(self, d_model, d_ff, dropout=0.0):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(d_model, d_ff), nn.ReLU(), nn.Dropout(dropout),
+            nn.Linear(d_ff, d_model), nn.Dropout(dropout),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class TransformerBlock(nn.Module):
+    def __init__(self, d_model, num_heads, d_ff, dropout=0.0):
+        super().__init__()
+        self.ln1 = nn.LayerNorm(d_model)
+        self.attn = MultiHeadAttention(d_model, num_heads)
+        self.ln2 = nn.LayerNorm(d_model)
+        self.ffn = FeedForward(d_model, d_ff, dropout)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x, mask=None):
+        x = x + self.dropout(self.attn(self.ln1(x), mask))
+        x = x + self.dropout(self.ffn(self.ln2(x)))
+        return x
+</code></pre>
+<p>对照要点：频率项用 exp(−(2i/d)·ln 10000) 的形式算 div_term，避免直接算大幂；偶数列填 sin、奇数列填 cos，d_model 为奇数时 div_term 截断到奇数列的列数；Pre-LN 是 x = x + Attn(LN1(x)) 再 x = x + FFN(LN2(x))，残差流本身不进 LayerNorm；mask 原样透传给注意力。</p>
+</div></details>
 <details class="qa"><summary>第 1 期参考答案 · 算法题 CF 4A Watermelon</summary><div class="ans">
 <p>思路：两个正偶数之和必为偶数，所以 w 为奇数直接 NO；w = 2 只能切成 1 + 1，也不行；其余偶数 w ≥ 4 都能切成 2 + (w − 2)，两部分都是正偶数。所以条件就是 w &gt; 2 且 w 为偶数。</p>
 <pre class="code"><code>w = int(input())
@@ -284,7 +359,7 @@ class MultiHeadAttention(nn.Module):
 })();
 </script>
 <script src="../assets/detail-rail.js?v=b3736fd"></script>
-<script src="../assets/search-index.js?v=1a67bc4"></script>
+<script src="../assets/search-index.js?v=cd3f195"></script>
 <script src="../assets/sub-effects.js?v=b69fd50"></script>
 </body>
 </html>
