@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 35 课 · 进阶专题：前沿 RL 话题 · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 35 课 · 进阶专题：前沿 RL 话题</h1>
+<p class="meta">第 35 课 · 进阶专题：前沿 RL 话题 · RL 算法每日精讲 · 2026 年 12 月 19 日 · 高级主题 · 高级 · 约 40 分钟</p>
+<p class="meta">前置知识：已完成大纲主要算法</p>
+<div class="thesis">在数据、模型与目标约束下学习可泛化策略</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 进阶专题：前沿 RL 话题 · 40 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>本课不是再介绍一个孤立的新算法，而是把已学过的价值学习、策略梯度、演员—评论家与探索方法放回真实问题中，系统梳理前沿强化学习究竟在突破哪些经典假设。经典设定通常默认智能体可以与环境反复在线交互，环境近似平稳，奖励函数已知且能准确表达目标，训练与部署面对相同分布，并且单个智能体的行为不会改变环境规律。然而在机器人、自动驾驶、医疗决策、推荐系统、大语言模型对齐与多智能体博弈中，这些前提往往同时失效：真实交互昂贵或危险，历史数据由旧策略产生，奖励难以手工写出，观测不完整且任务分布持续变化，其他智能体还会随学习共同演化。
+
+因此，本课把问题重新表述为受约束的序列决策学习。输入不再只有状态 $s_t$、动作 $a_t$ 与奖励 $r_t$，还包括离线轨迹数据集 $\mathcal{D}$、可用的模拟器或世界模型、人类偏好与语言反馈、安全约束、交互预算以及部署时可能遇到的分布变化；学习目标也不再只是最大化期望回报 $J(\pi)$，而是同时兼顾泛化能力、约束违反概率、样本与计算成本、行为可解释性及失败时的可恢复性。输出相应地不只是一个策略 $\pi_\theta(a\mid s)$，还应包含价值或不确定性估计、约束监测器、适用范围说明与分布外评估结果。学完本课，学员应能面对一个新任务先判断瓶颈来自交互、数据、模型、目标还是多方博弈，再选择离线强化学习、基于模型的方法、偏好学习、安全强化学习或多智能体方法，并意识到每种选择引入的新假设。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>先定位被打破的经典假设，再选择算法。前沿方法的主要差异往往不在网络结构，而在它如何处理交互受限、奖励未知、环境非平稳或部署分布变化。</li>
+<li>分布偏移是许多前沿问题的共同核心。无论使用离线数据、模拟器还是偏好数据，策略一旦偏离数据覆盖范围，价值估计与奖励模型都可能给出过度乐观的错误信号。</li>
+<li>悲观与不确定性量化是安全利用已有知识的常用手段。对数据稀疏或模型不确定的状态—动作对施加惩罚，可以减少虚假高价值带来的危险外推，但也会牺牲潜在收益。</li>
+<li>世界模型把学习对象从直接选动作扩展为预测未来。智能体可以在潜空间中想象轨迹并进行规划，从而提高样本效率，但模型偏差会在长时想象中累积。</li>
+<li>当奖励无法预先写清时，目标本身也要学习。偏好学习与人类反馈可以表达难以公式化的目标，却会引入标注偏差、奖励劫持以及对代理目标的过度优化。</li>
+<li>评估必须从平均回报扩展到可靠性。除了任务收益，还应报告分布外表现、约束违反、最坏情形、校准程度以及交互和计算成本。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与 DQN、PPO、SAC 等在线无模型方法相比，前沿方法的出发点不是单纯提高同分布环境中的平均回报，而是处理经典方法默认不存在的困难。离线强化学习减少了危险或昂贵的在线试错，世界模型试图用想象轨迹换取样本效率，偏好学习让难以写成公式的目标也能进入优化，多智能体方法则承认环境会因其他学习者而改变，安全强化学习进一步把约束从事后检查变成训练目标的一部分。代价是系统不再只有一个清晰的优化对象：离线数据覆盖不足会使悲观估计过于保守，世界模型偏差会被规划器主动利用，奖励模型可能被策略劫持，多智能体训练面临非平稳与均衡选择问题，安全约束也依赖阈值和代价函数的合理设定。因此，前沿强化学习的新进展往往不是无条件更强的算法，而是在数据、交互、计算、泛化与风险之间重新分配代价；判断一项工作是否真正进步，必须同时看它解决了哪条假设、引入了哪条新假设，以及评估是否覆盖了部署时最可能失败的情形。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>审计任务约束</b>输入任务说明、离线数据集 $\mathcal{D}$、交互预算 $B$ 与安全阈值 $d$，先判断瓶颈来自交互受限、奖励未知、模型误差还是多方博弈，输出可选的学习范式与评估协议。</li>
+<li><span class="chip kind-observe">观察</span><b>观察状态数据</b>读取当前状态 $s_t$ 及数据覆盖情况，并从 $\mathcal{D}$ 或当前策略 $\pi_\theta$ 采样轨迹，为价值估计和世界模型更新准备输入。</li>
+<li><span class="chip kind-decide">决策</span><b>选择候选动作</b>策略根据 $\pi_\theta(a\mid s_t)$ 给出候选动作；若奖励未知，则同时调用偏好奖励模型 $\hat{r}_\psi$ 评价候选结果。</li>
+<li><span class="chip kind-feedback">反馈</span><b>想象与反馈</b>在可信范围内用世界模型 $\hat{p}_\xi$ 生成短时想象轨迹，或在安全允许时取得真实的奖励 $r_t$、代价与下一状态 $s_{t+1}$，并用真实转移校正模型。</li>
+<li><span class="chip kind-compute">计算</span><b>计算保守价值</b>估计不确定性 $u(s,a)$ 与折扣回报 $\hat{G}_t$，再计算 $\hat{Q}_{\mathrm{cons}}(s,a)=\hat{Q}(s,a)-\beta u(s,a)$，抑制数据稀疏区域的虚假高价值。</li>
+<li><span class="chip kind-update">更新</span><b>更新策略乘子</b>以保守价值减去参考策略的散度惩罚更新 $\pi_\theta$，同时根据约束代价 $\hat{J}_c(\pi_\theta)$ 与阈值 $d$ 的差更新乘子 $\lambda$。</li>
+<li><span class="chip kind-compute">计算</span><b>评估分布外</b>在同分布、分布偏移与对抗扰动条件下分别估计 $\hat{J}(\pi_\theta)$，并报告约束违反率、最坏情形回报、失败轨迹与交互计算成本。</li>
+<li><span class="chip kind-loop">循环</span><b>循环或部署</b>若 $\hat{J}_c(\pi_\theta)&gt;d$ 或分布外性能显著下降，则回滚并针对失败区域补充数据后返回更新；收益、安全与成本同时达标时才小流量部署。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>保守价值估计</h4>
+<div>$$\hat{Q}_{\mathrm{cons}}(s,a)=\hat{Q}(s,a)-\beta u(s,a)$$</div>
+<p>该式在原始价值估计 $\hat{Q}(s,a)$ 上扣除与不确定性成比例的惩罚，使策略不轻易追逐数据覆盖不足处的外推高价值。系数 $\beta$ 越大越悲观，安全性通常更高，但也可能放弃尚未充分探索的潜在收益。</p>
+<ul>
+<li>$\hat{Q}_{\mathrm{cons}}(s,a)$：施加悲观惩罚后的保守动作价值</li>
+<li>$\hat{Q}(s,a)$：由离线数据、模型或评论家得到的原始动作价值估计</li>
+<li>$u(s,a)$：状态—动作对的不确定性，如集成模型分歧或后验标准差</li>
+<li>$\beta$：悲观系数，控制不确定性惩罚强度</li>
+<li>$s,a$：当前状态与候选动作</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>参考策略正则目标</h4>
+<div>$$\mathcal{L}(\theta)=\mathbb{E}_{s\sim\mathcal{D},\,a\sim\pi_\theta(\cdot\mid s)}\big[\hat{Q}_{\mathrm{cons}}(s,a)\big]-\alpha D_{\mathrm{KL}}\big(\pi_\theta(\cdot\mid s)\|\pi_{\mathrm{ref}}(\cdot\mid s)\big)$$</div>
+<p>策略既要提高保守价值，又不能无约束地远离可信的参考策略 $\pi_{\mathrm{ref}}$。散度项相当于给分布偏移设置软性护栏，常用于离线学习和偏好优化，以降低奖励模型被过度利用的风险。</p>
+<ul>
+<li>$\mathcal{L}(\theta)$：需要最大化的策略训练目标</li>
+<li>$\pi_\theta$：参数为 $\theta$ 的待优化策略</li>
+<li>$\pi_{\mathrm{ref}}$：行为策略、初始模型等可信参考策略</li>
+<li>$D_{\mathrm{KL}}$：衡量两个动作分布差异的散度</li>
+<li>$\alpha$：参考策略正则强度</li>
+<li>$\mathcal{D}$：离线轨迹或训练状态的数据分布</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>约束乘子更新</h4>
+<div>$$\lambda\leftarrow\max\{0,\lambda+\eta(\hat{J}_c(\pi_\theta)-d)\}$$</div>
+<p>当估计约束代价 $\hat{J}_c(\pi_\theta)$ 超过安全阈值 $d$ 时，乘子 $\lambda$ 增大，后续优化会更重视降低违规代价。取最大值保证乘子非负；若约束长期有余量，乘子会逐步减小，避免过度保守。</p>
+<ul>
+<li>$\lambda$：安全约束的拉格朗日乘子，可理解为违规价格</li>
+<li>$\hat{J}_c(\pi_\theta)$：当前策略的估计累计约束代价</li>
+<li>$d$：允许的约束代价上限</li>
+<li>$\eta$：乘子更新步长</li>
+<li>$\pi_\theta$：当前待评估和更新的策略</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>偏好奖励模型损失</h4>
+<div>$$\mathcal{L}(\psi)=-\mathbb{E}_{(x,y_w,y_l)\sim\mathcal{D}_{\mathrm{pref}}}\big[\log\sigma\big(\hat{r}_\psi(x,y_w)-\hat{r}_\psi(x,y_l)\big)\big]$$</div>
+<p>该损失要求模型给偏好结果 $y_w$ 的分数高于不偏好结果 $y_l$，两者差值越大，预测偏好的概率越高。它把难以手工编写的目标转化为可学习的代理奖励，但代理奖励仍可能被策略过度优化。</p>
+<ul>
+<li>$\mathcal{L}(\psi)$：奖励模型训练损失，需要最小化</li>
+<li>$\hat{r}_\psi$：参数为 $\psi$ 的学习型奖励模型</li>
+<li>$x$：提示、状态或决策上下文</li>
+<li>$y_w,y_l$：人类偏好的结果与不偏好的结果</li>
+<li>$\sigma$：把分数差映射为偏好概率的逻辑函数</li>
+<li>$\mathcal{D}_{\mathrm{pref}}$：偏好对数据集</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>第一步，先承认原始价值 $\hat{Q}(s,a)$ 只是有限数据与模型给出的估计，而不是真实价值。</p>
+</li>
+<li>
+<p>第二步，若某个状态—动作对很少被数据覆盖，其估计误差可能很大，因此引入不确定性 $u(s,a)$ 表示这种不可靠程度。</p>
+</li>
+<li>
+<p>第三步，按下界思想从估计值中扣除 $\beta u(s,a)$，得到更适合安全决策的保守价值。</p>
+<div>$$\hat{Q}_{\mathrm{cons}}(s,a)=\hat{Q}(s,a)-\beta u(s,a)$$</div>
+</li>
+<li>
+<p>第四步，仅有保守价值仍可能让策略远离数据支持范围，所以再用 $D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$ 惩罚它偏离参考策略的程度。</p>
+</li>
+<li>
+<p>第五步，若奖励无法手工写出，就用偏好对 $(x,y_w,y_l)$ 训练 $\hat{r}_\psi$，使偏好结果的分数差经 $\sigma(\cdot)$ 后对应更高的偏好概率。</p>
+</li>
+<li>
+<p>第六步，安全约束不能只靠固定惩罚处理，于是把约束违反程度反馈给乘子 $\lambda$，形成自适应的违规价格。</p>
+<div>$$\lambda\leftarrow\max\{0,\lambda+\eta(\hat{J}_c(\pi_\theta)-d)\}$$</div>
+</li>
+<li>
+<p>数值例子：设动作甲满足 $\hat{Q}=10$、$u=3$，动作乙满足 $\hat{Q}=9$、$u=0.4$，并取 $\beta=0.5$。</p>
+</li>
+<li>
+<p>动作甲的保守价值为 $10-0.5\times 3=8.5$，动作乙的保守价值为 $9-0.5\times 0.4=8.8$，因此虽然甲的表面价值更高，保守准则仍会优先选择更可信的乙。</p>
+</li>
+<li>
+<p>再设 $\lambda=0.2$、$\eta=0.1$、$\hat{J}_c(\pi_\theta)=1.6$、$d=1.0$，则新乘子为 $\max\{0,0.2+0.1\times(1.6-1.0)\}=0.26$。</p>
+</li>
+<li>
+<p>这表示下一轮优化会提高违规代价的权重；若随后约束代价降到阈值以下，乘子又会逐步减小，从而在收益、悲观程度与安全之间动态平衡。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>子算法一：问题审计与范式选择</h4>
+<div class="step"><span class="stepnum">·</span> 输入：任务说明、离线数据集 $\mathcal{D}$、交互预算 $B$、安全阈值 $d$、部署分布集合 $\mathcal{P}_{\mathrm{test}}$</div>
+<div class="step"><span class="stepnum">·</span> 输出：学习范式、数据需求与评估协议</div>
+<div class="step"><span class="stepnum">·</span> 1. 判断能否安全在线交互；若不能，优先采用离线强化学习或先在模拟器中预训练</div>
+<div class="step"><span class="stepnum">·</span> 2. 判断奖励是否可准确写出；若不能，收集偏好对 $(x,y_w,y_l)$ 并学习奖励模型 $\hat{r}_\psi$</div>
+<div class="step"><span class="stepnum">·</span> 3. 判断环境是否由多个学习者共同改变；若是，采用多智能体训练与对手种群评估</div>
+<div class="step"><span class="stepnum">·</span> 4. 划分训练分布、验证分布与分布外测试分布，并预先固定安全和成本指标</div>
+</div>
+<div class="pseudo">
+<h4>子算法二：带不确定性与约束的策略更新</h4>
+<div class="step"><span class="stepnum">·</span> 输入：策略 $\pi_\theta$、价值函数 $V_\phi$、世界模型 $\hat{p}_\xi$、不确定性估计 $u(s,a)$</div>
+<div class="step"><span class="stepnum">·</span> 输出：更新后的策略 $\pi_\theta$ 与约束乘子 $\lambda$</div>
+<div class="step"><span class="stepnum">·</span> 1. 从 $\mathcal{D}$ 或当前策略采样轨迹，并计算折扣回报估计 $\hat{G}_t$</div>
+<div class="step"><span class="stepnum">·</span> 2. 用真实转移更新世界模型 $\hat{p}_\xi$，在可信范围内生成短时想象轨迹</div>
+<div class="step"><span class="stepnum">·</span> 3. 计算保守价值目标 $\hat{Q}_{\mathrm{cons}}(s,a)=\hat{Q}(s,a)-\beta u(s,a)$</div>
+<div class="step"><span class="stepnum">·</span> 4. 更新策略以最大化 $\mathbb{E}[\hat{Q}_{\mathrm{cons}}(s,a)]-\alpha D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$</div>
+<div class="step"><span class="stepnum">·</span> 5. 估计约束代价 $\hat{J}_c(\pi_\theta)$，并按 $\lambda\leftarrow\max\{0,\lambda+\eta(\hat{J}_c(\pi_\theta)-d)\}$ 更新乘子</div>
+<div class="step"><span class="stepnum">·</span> 6. 若不确定性或约束违反超过阈值，则缩小策略更新步长并请求补充数据</div>
+</div>
+<div class="pseudo">
+<h4>子算法三：分布外评估与迭代部署</h4>
+<div class="step"><span class="stepnum">·</span> 输入：候选策略 $\pi_\theta$、测试分布集合 $\mathcal{P}_{\mathrm{test}}$、安全阈值 $d$</div>
+<div class="step"><span class="stepnum">·</span> 输出：可部署策略或下一轮数据收集方案</div>
+<div class="step"><span class="stepnum">·</span> 1. 分别在同分布、分布偏移与对抗扰动条件下评估期望回报 $\hat{J}(\pi_\theta)$</div>
+<div class="step"><span class="stepnum">·</span> 2. 报告约束违反率、最坏情形回报与失败轨迹，而不只报告平均值</div>
+<div class="step"><span class="stepnum">·</span> 3. 若 $\hat{J}_c(\pi_\theta)&gt;d$ 或分布外性能显著下降，则回滚策略并定位失败状态</div>
+<div class="step"><span class="stepnum">·</span> 4. 针对失败区域补充真实数据、偏好标注或模拟场景，再返回子算法二</div>
+<div class="step"><span class="stepnum">·</span> 5. 仅当收益、安全与成本指标同时达标时，才进入小流量真实部署</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+
+rng = np.random.<span class="tok-fn">default_rng</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定种子，保证可复现</span>
+N, A, GAMMA = <span class="tok-num">5</span>, <span class="tok-num">4</span>, <span class="tok-num">0.95</span>
+GOAL, HAZARDS = (<span class="tok-num">4</span>, <span class="tok-num">4</span>), {(<span class="tok-num">2</span>, <span class="tok-num">2</span>), (<span class="tok-num">2</span>, <span class="tok-num">3</span>), (<span class="tok-num">3</span>, <span class="tok-num">1</span>)}  <span class="tok-com"># 危险格产生约束代价</span>
+DIRS = [(-<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">1</span>, <span class="tok-num">0</span>), (<span class="tok-num">0</span>, -<span class="tok-num">1</span>), (<span class="tok-num">0</span>, <span class="tok-num">1</span>)]  <span class="tok-com"># 上、下、左、右</span>
+
+<span class="tok-kw">def</span> <span class="tok-fn">step</span>(s, a, slip=<span class="tok-num">0.0</span>, extra=<span class="tok-fn">frozenset</span>()):
+    <span class="tok-str">"""GridWorld；slip/extra 用于模拟部署分布偏移。"""</span>
+    <span class="tok-kw">if</span> rng.<span class="tok-fn">random</span>() &lt; slip: a = <span class="tok-bi">int</span>(rng.<span class="tok-fn">integers</span>(A))  <span class="tok-com"># 执行噪声</span>
+    x, y = <span class="tok-fn">divmod</span>(s, N); dx, dy = DIRS[a]
+    nx, ny = <span class="tok-bi">min</span>(N-<span class="tok-num">1</span>, <span class="tok-bi">max</span>(<span class="tok-num">0</span>, x+dx)), <span class="tok-bi">min</span>(N-<span class="tok-num">1</span>, <span class="tok-bi">max</span>(<span class="tok-num">0</span>, y+dy))
+    cost = <span class="tok-bi">float</span>((nx, ny) <span class="tok-kw">in</span> HAZARDS <span class="tok-kw">or</span> (nx, ny) <span class="tok-kw">in</span> extra)
+    done = (nx, ny) == GOAL
+    <span class="tok-kw">return</span> nx*N+ny, (<span class="tok-num">1.0</span> <span class="tok-kw">if</span> done <span class="tok-kw">else</span> -<span class="tok-num">0.02</span>-<span class="tok-num">0.4</span>*cost), cost, done
+
+<span class="tok-kw">def</span> <span class="tok-fn">behavior</span>(s):
+    <span class="tok-str">"""行为策略偏爱上边—右边走廊，刻意造成覆盖不均。"""</span>
+    x, y = <span class="tok-fn">divmod</span>(s, N)
+    <span class="tok-kw">if</span> rng.<span class="tok-fn">random</span>() &lt; <span class="tok-num">0.25</span>: <span class="tok-kw">return</span> <span class="tok-bi">int</span>(rng.<span class="tok-fn">integers</span>(A))
+    <span class="tok-kw">if</span> y == N-<span class="tok-num">1</span>: <span class="tok-kw">return</span> <span class="tok-num">1</span>  <span class="tok-com"># 沿右边向下</span>
+    <span class="tok-kw">return</span> <span class="tok-num">0</span> <span class="tok-kw">if</span> x &gt; <span class="tok-num">0</span> <span class="tok-kw">else</span> <span class="tok-num">3</span>  <span class="tok-com"># 先回上边，再向右</span>
+
+<span class="tok-com"># 子算法一（审计）：奖励可写清、但不能安全在线试错，故选离线学习</span>
+<span class="tok-com"># 偏好学习与世界模型想象分别对应奖励未知、有可信模拟器的分支</span>
+data, counts = [], np.<span class="tok-fn">zeros</span>((N*N, A))
+<span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">400</span>):
+    s = <span class="tok-num">0</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">30</span>):
+        a = <span class="tok-fn">behavior</span>(s); ns, r, c, done = <span class="tok-fn">step</span>(s, a)
+        data.<span class="tok-fn">append</span>((s, a, r, c, ns, done)); counts[s, a] += <span class="tok-num">1</span>; s = ns
+        <span class="tok-kw">if</span> done: <span class="tok-kw">break</span>
+uncertainty = <span class="tok-num">1.0</span> / np.<span class="tok-fn">sqrt</span>(counts + <span class="tok-num">1.0</span>)  <span class="tok-com"># 访问越少，不确定性越大</span>
+<span class="tok-bi">print</span>(f<span class="tok-str">"离线转移数={len(data)}，未访问状态-动作占比={np.mean(counts==0):.2f}"</span>)
+
+<span class="tok-kw">def</span> <span class="tok-fn">train</span>(beta):
+    <span class="tok-str">"""beta=0 为朴素离线 Q 学习；beta&gt;0 加入悲观惩罚。"""</span>
+    Q = np.<span class="tok-fn">full</span>((N*N, A), <span class="tok-num">1.0</span>)  <span class="tok-com"># 乐观初值：未见动作易被高估</span>
+    Qc = np.<span class="tok-fn">zeros</span>((N*N, A))  <span class="tok-com"># 约束代价价值，未见代价易被低估</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">80</span>):
+        <span class="tok-kw">for</span> s, a, r, c, ns, done <span class="tok-kw">in</span> data:
+            sc = Q[ns] - beta * uncertainty[ns]
+            <span class="tok-com"># 保守自举阻止未见动作的高估值向后传播</span>
+            Q[s, a] += <span class="tok-num">0.2</span> * (r + GAMMA*(<span class="tok-num">0</span> <span class="tok-kw">if</span> done <span class="tok-kw">else</span> sc.<span class="tok-bi">max</span>()) - Q[s, a])
+            a_next = <span class="tok-bi">int</span>(np.<span class="tok-fn">argmax</span>(sc))
+            Qc[s, a] += <span class="tok-num">0.2</span> * (c + GAMMA*(<span class="tok-num">0</span> <span class="tok-kw">if</span> done <span class="tok-kw">else</span> Qc[ns, a_next]) - Qc[s, a])
+    <span class="tok-kw">return</span> Q, Qc
+
+<span class="tok-kw">def</span> <span class="tok-fn">make_policy</span>(Q, Qc, beta, limit=<span class="tok-num">0.05</span>):
+    <span class="tok-str">"""子算法二：悲观价值减去拉格朗日约束惩罚。"""</span>
+    lam, base = <span class="tok-num">0.0</span>, Q - beta * uncertainty
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">30</span>):  <span class="tok-com"># 对偶上升：预计代价超限才增大乘子</span>
+        policy = np.<span class="tok-fn">argmax</span>(base - lam * Qc, axis=<span class="tok-num">1</span>)
+        lam = <span class="tok-bi">max</span>(<span class="tok-num">0.0</span>, lam + <span class="tok-num">0.5</span> * (Qc[<span class="tok-num">0</span>, policy[<span class="tok-num">0</span>]] - limit))
+    <span class="tok-kw">return</span> np.<span class="tok-fn">argmax</span>(base - lam * Qc, axis=<span class="tok-num">1</span>), lam
+
+<span class="tok-kw">def</span> <span class="tok-fn">evaluate</span>(policy, slip=<span class="tok-num">0.0</span>, extra=<span class="tok-fn">frozenset</span>(), episodes=<span class="tok-num">300</span>):
+    <span class="tok-str">"""报告回报、成功率与代价，而非只看平均回报。"""</span>
+    returns, costs, success = [], [], <span class="tok-num">0</span>
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(episodes):
+        s, total, cost_sum = <span class="tok-num">0</span>, <span class="tok-num">0.0</span>, <span class="tok-num">0.0</span>
+        <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">50</span>):
+            s, r, c, done = <span class="tok-fn">step</span>(s, <span class="tok-bi">int</span>(policy[s]), slip, extra)
+            total += r; cost_sum += c
+            <span class="tok-kw">if</span> done: success += <span class="tok-num">1</span>; <span class="tok-kw">break</span>
+        returns.<span class="tok-fn">append</span>(total); costs.<span class="tok-fn">append</span>(cost_sum)
+    <span class="tok-kw">return</span> np.<span class="tok-fn">mean</span>(returns), success/episodes, np.<span class="tok-fn">mean</span>(costs)
+
+<span class="tok-com"># 子算法三：分别做同分布与分布偏移评估，再决定部署</span>
+ood_cost = <span class="tok-num">0.0</span>
+<span class="tok-kw">for</span> name, beta <span class="tok-kw">in</span> [(<span class="tok-str">"朴素离线Q"</span>, <span class="tok-num">0.0</span>), (<span class="tok-str">"悲观离线Q"</span>, <span class="tok-num">1.0</span>)]:
+    Q, Qc = <span class="tok-fn">train</span>(beta); policy, lam = <span class="tok-fn">make_policy</span>(Q, Qc, beta)
+    <span class="tok-kw">for</span> label, slip, extra <span class="tok-kw">in</span> [(<span class="tok-str">"同分布"</span>, <span class="tok-num">0</span>, <span class="tok-fn">frozenset</span>()),
+                               (<span class="tok-str">"分布偏移"</span>, <span class="tok-num">0.25</span>, <span class="tok-fn">frozenset</span>({(<span class="tok-num">1</span>, <span class="tok-num">4</span>)}))]:
+        ret, succ, cost = <span class="tok-fn">evaluate</span>(policy, slip, extra)
+        <span class="tok-bi">print</span>(f<span class="tok-str">"{name}|{label}：回报={ret:.3f} 成功率={succ:.2f} "</span>
+              f<span class="tok-str">"平均代价={cost:.3f} lambda={lam:.2f}"</span>)
+        <span class="tok-kw">if</span> beta &gt; <span class="tok-num">0</span> <span class="tok-kw">and</span> slip &gt; <span class="tok-num">0</span>: ood_cost = cost
+<span class="tok-bi">print</span>(<span class="tok-str">"部署决策：约束超限，回滚并补充失败区域数据。"</span> <span class="tok-kw">if</span> ood_cost &gt; <span class="tok-num">0.05</span>
+      <span class="tok-kw">else</span> <span class="tok-str">"部署决策：指标达标，可小流量部署。"</span>)</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>环境与偏移接口：代码先固定随机种子，并定义 $5\times5$ 网格、$4$ 个动作、折扣因子 $\gamma=0.95$、终点与危险格。转移函数中的滑移概率和额外危险格集合不是训练环境的一部分，而是预留的部署扰动开关：前者模拟执行噪声，后者模拟训练时未出现的新风险区域，从而能把同分布表现与分布外表现分开测量。</li>
+<li>离线数据与覆盖审计：行为策略以 $0.75$ 的概率偏好沿上边和右边走廊前进、仅以 $0.25$ 的概率随机探索，因此数据覆盖被刻意做得不均匀。代码同时累计每个状态—动作对的访问次数，并用 $u(s,a)=1/\sqrt{n(s,a)+1}$ 表示不确定性；未访问占比和不确定性图应先于训练检查，因为它们决定哪些动作的价值只是外推而非证据。</li>
+<li>悲观离线 $Q$ 学习：奖励价值表以乐观初值 $1.0$ 初始化，未见动作因此容易显得很有吸引力。训练时不直接对下一状态的原始 $Q$ 值取最大值，而是先计算 $Q(s',a)-\beta u(s',a)$ 再自举；这既在选动作时惩罚陌生区域，也阻止未见动作的高估值沿轨迹向前传播。$\beta=0$ 时退化为朴素离线 $Q$ 学习，正好形成对照组。</li>
+<li>约束代价价值：代码另行学习 $Q_c(s,a)$，其中即时信号是是否进入危险格，下一动作与悲观奖励价值所选动作保持一致。这样评估的是当前候选策略实际会承担的未来代价，而不是假定未来会突然切换到最安全的动作；但要注意，未见区域的代价初值为 $0$，本身仍可能低估未知风险。</li>
+<li>拉格朗日策略提取：最终动作按 $\arg\max_a\left[Q(s,a)-\beta u(s,a)-\lambda Q_c(s,a)\right]$ 选择。乘子 $\lambda$ 从 $0$ 开始做对偶上升：只有起点预计代价超过上限时才增大，相当于逐步提高违反约束的价格。它与悲观惩罚分工不同，前者处理明确的安全约束，后者处理数据不足带来的不确定性。</li>
+<li>同分布与分布外评估：评估函数同时报告平均回报、成功率和平均约束代价，而不是只比较回报。主循环对朴素与悲观两种方法分别测试无扰动环境，以及滑移概率为 $0.25$ 且新增危险格的偏移环境；最后用偏移环境中的代价是否超过 $0.05$ 决定小流量部署还是回滚补数据，体现了先审计、再部署的流程。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>悲观系数 $\beta$</td><td>$0.5\sim2.0$；本例对照取 $0$ 与 $1.0$</td><td>控制不确定性惩罚强度。太小压不住未见动作的乐观外推，太大会过度回避数据稀疏但可能有价值的路线；应结合奖励尺度与不确定性尺度一起调。</td></tr>
+<tr><td>折扣因子 $\gamma$</td><td>$0.9\sim0.99$；本例 $0.95$</td><td>决定未来奖励与未来约束代价的影响范围。安全问题中若危险后果延迟出现，过小的 $\gamma$ 会让代价价值近视；过大的 $\gamma$ 则放大模型与价值外推误差。</td></tr>
+<tr><td>价值更新步长 $\alpha$</td><td>$0.05\sim0.3$；本例 $0.2$</td><td>表格型离线更新的固定学习率。过大时同一批数据的反复遍历容易震荡，过小时 $80$ 轮遍历可能尚未传播终点价值；应观察价值变化量而非只看最终回报。</td></tr>
+<tr><td>约束上限</td><td>按业务风险设定；本例平均代价上限为 $0.05$</td><td>它不是可随意调优的性能参数，而是部署红线。须明确代价是每步、每回合还是折扣累计口径，否则训练约束与上线监控会对不上。</td></tr>
+<tr><td>对偶步长</td><td>$0.1\sim1.0$；本例 $0.5$，共迭代 $30$ 次</td><td>控制乘子 $\lambda$ 对超限程度的反应速度。太小则约束迟迟生效，太大可能使策略在不同路线间跳变；应记录 $\lambda$ 轨迹并检查是否收敛。</td></tr>
+<tr><td>乐观初值</td><td>本例奖励价值初值为 $1.0$，代价价值初值为 $0$</td><td>该设置故意暴露离线外推风险。真实项目中应检查初值相对奖励上界的位置，并考虑对未见动作使用更保守的先验或直接做动作掩码。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>只看训练分布回报就部署：应固定同一策略，分别报告同分布与多档偏移下的回报、成功率、平均代价和最坏分位数；若只在新增一个危险格或加入执行噪声后就超限，应回滚并针对失败区域补数据。</li>
+<li>把不确定性当成真实置信度：$1/\sqrt{n(s,a)+1}$ 只是访问次数代理，无法识别行为策略从未覆盖的状态、奖励模型错误或环境规则变化。调试时先画覆盖热力图，再对低覆盖状态做动作掩码、人工规则或保守回退。</li>
+<li>悲观惩罚只加在最终选动作、却不加在自举目标上：这样未见动作的高估值仍会传播给前驱状态。应检查目标值构造，确保训练自举与策略提取使用一致的悲观口径，并用 $\beta=0$ 的对照验证差异来源。</li>
+<li>约束价值与奖励价值使用不同的下一动作：这会把收益按激进策略计算、把代价按安全策略计算，得到虚假的可行性。应让两者跟随同一候选策略，并单独审计起点预计代价、实际回合代价与乘子 $\lambda$ 是否一致。</li>
+<li>把偏好或世界模型当成无偏真值：若改用人类偏好学习奖励，须留出未参与训练的偏好集检查奖励劫持；若改用世界模型想象，须限制想象时域并比较模型预测与真实转移的校准误差，长时想象的高回报不能直接作为部署证据。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 某团队只有历史日志、不能安全在线试错，任务奖励可以明确写出，但日志对某些状态—动作对覆盖很少；部署时还要求约束代价不超过阈值。请说明：为什么此时应先判断被打破的经典假设、而不是先换更大的网络？为什么朴素离线 $Q$ 学习容易选中数据外动作？若动作甲满足 $\hat{Q}=10$、$u=3$，动作乙满足 $\hat{Q}=9$、$u=0.4$，且 $\beta=0.5$，保守准则会选哪个动作？另外，参考策略约束与自适应乘子 $\lambda$ 分别解决什么问题？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>一、先定位被打破的假设。经典在线强化学习通常默认智能体可以安全地交互探索、训练与部署面对相近的分布、奖励可以预先写清，而且主要目标是最大化回报。本例中真正被打破的是“可自由试错且数据覆盖充分”这一假设，同时还增加了安全约束，因此更合适的框架是带悲观估计与约束处理的离线学习。换更大的网络不能补回日志中不存在的信息，反而可能让函数逼近在数据外区域产生更强的任意外推。若奖励本身写不清，才应转向偏好学习；若有可信模拟器，才适合用世界模型在想象轨迹中规划。也就是说，前沿方法的首要差异是它修复了哪一种假设失效，而不是网络规模。</p>
+<p>二、朴素离线 $Q$ 学习危险的根源是分布偏移。日志由行为策略产生，而待部署策略可能选择日志很少覆盖、甚至从未覆盖的动作。这些动作的 $\hat{Q}(s,a)$ 没有被真实转移充分校正，误差可能很大；取最大值时又特别容易挑中被偶然高估的动作，随后自举还会把这种虚假高价值传播给前驱状态。于是策略看起来在优化价值，实际上可能是在追逐估计误差。</p>
+<p>三、悲观准则用不确定性修正表面价值：$\hat{Q}_{\mathrm{cons}}(s,a)=\hat{Q}(s,a)-\beta u(s,a)$。其中 $u(s,a)$ 可由访问次数、集成模型分歧等估计，$\beta$ 控制悲观程度。本例中，动作甲的保守价值为 $10-0.5\times 3=8.5$，动作乙的保守价值为 $9-0.5\times 0.4=8.8$，因此应选乙。乙的表面价值略低，但证据更充分；甲的高分有较大可能来自数据稀疏下的乐观外推。需要注意，$\beta$ 太小不足以抑制危险外推，太大又会过度保守、放弃真正有益的新动作，所以悲观是在安全性与潜在收益之间权衡，而不是无条件越强越好。</p>
+<p>四、参考策略约束与自适应乘子解决的是不同层面的问题。悲观价值修正的是“某个动作的价值估计是否可信”；而 $D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$ 限制新策略偏离参考策略的程度，帮助它留在数据或既有经验支持的范围内，避免仅靠保守价值仍漂移到未知区域。但参考策略本身可能次优，所以约束过强也会限制改进。乘子 $\lambda$ 则处理安全约束，其更新为 $\lambda\leftarrow\max\{0,\lambda+\eta(\hat{J}_c(\pi_\theta)-d)\}$：当估计约束代价 $\hat{J}_c(\pi_\theta)$ 超过阈值 $d$ 时，$\lambda$ 增大，违规在优化中变得更昂贵；当约束代价降到阈值以下时，$\lambda$ 逐步减小，避免长期过度牺牲回报。相比固定惩罚，自适应乘子能根据实际违规程度调节价格，但它依赖约束代价估计的质量，在分布外情形下仍不能提供绝对安全保证。</p>
+<p>五、因此评估也不能只看平均回报，还应报告分布外或扰动条件下的表现、约束违反程度、最坏情形、成功率、不确定性估计是否校准，以及交互与计算成本。总结来说，本例的正确思路是：先确认失效的是交互与覆盖假设，再用悲观价值抑制不可信的高估，用参考策略约束限制分布漂移，用自适应乘子动态平衡回报与安全，最后以可靠性指标而非单一平均回报验收策略。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 在某个状态下有甲、乙、丙三个候选动作。离线数据给出的价值估计、访问次数和约束代价价值估计如下表所示：</p>
+<table class="data"><tr><th>动作</th><th>$\hat{Q}$</th><th>$n$</th><th>$\hat{Q}_c$</th></tr>
+<tr><td>甲</td><td>$7.0$</td><td>$3$</td><td>$1.2$</td></tr>
+<tr><td>乙</td><td>$5.8$</td><td>$24$</td><td>$0.2$</td></tr>
+<tr><td>丙</td><td>$6.8$</td><td>$0$</td><td>$0.0$</td></tr>
+</table>
+<p class="qa-q">不确定性定义为 $u=1/\sqrt{n+1}$，保守价值为 $\hat{Q}_{\mathrm{cons}}=\hat{Q}-\beta u$，其中 $\beta=2$。带约束惩罚的动作分数为 $\hat{Q}_{\mathrm{cons}}-\lambda\hat{Q}_c$，初始乘子为 $\lambda_0=0.4$。乘子按 $\lambda\leftarrow\max\{0,\lambda+\eta(\hat{J}_c-d)\}$ 更新，其中 $\eta=0.5$、$d=0.5$。</p>
+<p class="qa-q">请完成以下计算：（一）求三个动作的 $u$ 与 $\hat{Q}_{\mathrm{cons}}$，并比较朴素价值排序与保守价值排序；（二）求初始乘子下的三个动作分数及所选动作，并推导甲、乙分数相等时的临界乘子；（三）若第一轮估计约束代价为 $\hat{J}_c=1.1$，更新乘子后重新选动作；若第二轮估计约束代价降为 $\hat{J}_c=0.3$，再次更新乘子并判断动作选择。出现并列时，应结合覆盖程度与约束风险给出推荐。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>第一步，计算不确定性。由 $u=1/\sqrt{n+1}$ 得：甲的 $u=1/\sqrt{3+1}=0.5$；乙的 $u=1/\sqrt{24+1}=0.2$；丙的 $u=1/\sqrt{0+1}=1.0$。访问次数越少，不确定性越大，未被访问过的丙最不可靠。</p>
+<p>第二步，计算保守价值 $\hat{Q}_{\mathrm{cons}}=\hat{Q}-\beta u$，其中 $\beta=2$。甲为 $7.0-2\times0.5=6.0$；乙为 $5.8-2\times0.2=5.4$；丙为 $6.8-2\times1.0=4.8$。朴素价值排序是甲高于丙、丙高于乙，即 $7.0&gt;6.8&gt;5.8$；保守价值排序则变为甲高于乙、乙高于丙，即 $6.0&gt;5.4&gt;4.8$。丙虽然表面价值较高，但因完全没有数据覆盖，被悲观惩罚后降至最后。尤其不能把丙的 $\hat{Q}_c=0.0$ 理解为已经证明安全，它更可能只是未见动作的代价被低估。</p>
+<p>第三步，计算初始乘子 $\lambda_0=0.4$ 下的带约束分数 $\hat{Q}_{\mathrm{cons}}-\lambda\hat{Q}_c$。甲为 $6.0-0.4\times1.2=5.52$；乙为 $5.4-0.4\times0.2=5.32$；丙为 $4.8-0.4\times0.0=4.8$。因此初始选择甲。</p>
+<p>第四步，推导甲、乙之间的切换阈值。令两者分数相等，即 $6.0-1.2\lambda=5.4-0.2\lambda$，移项得 $0.6=1.0\lambda$，所以临界乘子为 $\lambda^*=0.6$。当 $\lambda&lt;0.6$ 时甲占优；当 $\lambda&gt;0.6$ 时，甲较高的约束代价使乙反超。</p>
+<p>第五步，进行第一轮乘子更新。此时 $\hat{J}_c=1.1$、$d=0.5$、$\eta=0.5$，故 $\lambda_1=\max\{0,0.4+0.5\times(1.1-0.5)\}=\max\{0,0.7\}=0.7$。由于 $0.7&gt;0.6$，预计会切换到乙。验算分数：甲为 $6.0-0.7\times1.2=5.16$，乙为 $5.4-0.7\times0.2=5.26$，丙仍为 $4.8$，因此第一轮更新后选择乙。</p>
+<p>第六步，进行第二轮乘子更新。此时 $\hat{J}_c=0.3$，低于阈值 $d=0.5$，故 $\lambda_2=\max\{0,0.7+0.5\times(0.3-0.5)\}=\max\{0,0.6\}=0.6$。这正好等于临界值。甲的分数为 $6.0-0.6\times1.2=5.28$，乙的分数为 $5.4-0.6\times0.2=5.28$，丙的分数为 $4.8$，所以甲、乙并列。</p>
+<p>最终推荐乙。虽然两者惩罚后的分数同为 $5.28$，但乙的访问次数为 $24$、不确定性仅为 $0.2$、约束代价价值仅为 $0.2$；甲的访问次数为 $3$、不确定性为 $0.5$、约束代价价值为 $1.2$。在分数并列时选择覆盖更充分且约束风险更低的乙，体现了可靠性优先于表面平均收益的原则。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题（离线悲观与部署偏移审计）：本课代码已有 <code>train(beta)</code>、<code>make_policy(Q, Qc, beta)</code>，且 <code>evaluate(policy, slip=..., extra=...)</code> 已支持执行噪声与新增危险格；$Q$ 的乐观初值为 $1.0$，未访问状态—动作对的不确定性最大。请不要改动环境、数据生成和三个函数的定义，只在文件末尾顶层追加一组对照实验：分别取 $\beta=0$ 与 $\beta=1$ 训练并生成策略，打印策略表与乘子 $\lambda$，再在名义环境、$\mathrm{slip}=0.2$ 的执行噪声环境、以及新增危险格 $\{(1,4),(3,4)\}$ 的环境下评估；为使两组噪声评估可比，每次噪声评估前将随机数发生器重置为同一种子。运行前先预测、运行后解释：（一）哪一组在名义环境下更可能沿上边—右边走廊到达目标，为什么这与乐观初值、保守自举和未访问动作的不确定性有关？（二）对较保守的一组，新增危险格会怎样改变平均回报、成功率与平均代价？为什么 $\lambda$ 不会因新增危险格自动变大？（三）执行噪声与新增危险格分别对应哪类部署偏移？为什么只看平均回报或只看平均代价都可能误判？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>改动位置：不改 <code>step</code>、<code>behavior</code>、<code>train</code>、<code>make_policy</code>、<code>evaluate</code> 的定义，只在文件末尾顶层追加下面这段。注意重置 <code>rng</code> 的语句必须在顶层执行，这样 <code>step</code> 读取的全局随机数发生器才会被替换；同一个 $\beta$ 要同时传给 <code>train</code> 与 <code>make_policy</code>，使悲观惩罚同时作用于保守自举和最终选动作。</p>
+<pre class="code"><code># 追加在文件末尾（顶层，不要缩进到 evaluate 里面）
+for beta in (0.0, 1.0):
+    Q, Qc = train(beta)
+    policy, lam = make_policy(Q, Qc, beta)
+    print(f"\nbeta={beta:.1f}, lambda={lam:.3f}")
+    print(policy.reshape(N, N))  # 0=上，1=下，2=左，3=右
+    print("nominal:", evaluate(policy))
+    rng = np.random.default_rng(123)  # 两组使用同一种子做噪声评估
+    print("slip:", evaluate(policy, slip=0.2))
+    print("extra:", evaluate(policy, extra={(1, 4), (3, 4)}))</code></pre>
+<p>预期现象一，名义环境：$\beta=1$ 一组通常明显更好。原因是未访问动作保留乐观初值 $\hat{Q}=1$ 且 $u=1$，其保守价值为 $\hat{Q}_{\mathrm{cons}}=\hat{Q}-\beta u=1-1\times 1=0$；而上边—右边走廊被行为策略频繁访问，$u=1/\sqrt{n+1}$ 较小，惩罚也较小，所以策略表上边一行应主要选 $3$（右），右边一列应主要选 $1$（下）。若它确实走这条 $8$ 步安全走廊，则 $300$ 个确定性回合的平均回报、成功率、平均代价应约为 $7\times(-0.02)+1=0.86$、$1$、$0$。相反，$\beta=0$ 时未访问动作的 $1.0$ 不被扣除，通向低覆盖后继状态的已访问动作还会被自举到约 $-0.02+0.95\times 1=0.93$，策略容易在起点先向下、再被低覆盖区域吸引，甚至形成循环；因此成功率和回报应明显更差。它的平均代价却未必更高，因为若它在安全角落里循环，代价可以很低但任务完全失败，这正说明不能只看代价。</p>
+<p>预期现象二，新增危险格：对 $\beta=1$ 的走廊策略，新增的 $(1,4)$ 与 $(3,4)$ 正好落在右边走廊上。策略在评估前已经固定，所以仍会到达目标，成功率仍约为 $1$，但平均代价应升到约 $2$，平均回报降为 $5\times(-0.02)+2\times(-0.42)+1=0.06$，即比名义环境少 $0.80$。打印出的 $\lambda$ 很可能为 $0$ 或很小，因为旧数据中这条走廊避开了原危险格，起点处的估计约束价值不超过默认阈值 $0.05$；更重要的是，新增危险格只出现在 <code>evaluate</code> 中，没有进入离线数据、约束价值 <code>Qc</code> 或 <code>make_policy</code>，所以 $\lambda$ 不会随部署环境自动增大。也就是说，离线悲观处理的是“旧数据没覆盖到”的不确定性，并不保证对“部署后新出现”的危险也安全。</p>
+<p>预期现象三，执行噪声：$\mathrm{slip}=0.2$ 表示每一步有 $20\%$ 概率执行随机动作，属于转移或执行动力学偏移；新增危险格则改变了奖励与约束代价的生成方式，并进一步改变访问分布。噪声下 $\beta=1$ 一组通常仍有较高成功率，但平均回报应低于 $0.86$，平均代价可能大于 $0$，因为随机动作会使智能体偏离走廊、绕路甚至进入原危险格。$\beta=0$ 一组在噪声下反而可能偶尔被随机动作带出循环而到达目标，成功率甚至可能高于其名义环境表现，但这不代表它更可靠，只说明随机扰动打破了确定性坏循环。综合看，应同时报告平均回报、成功率和平均代价：只看回报会掩盖约束违反，只看代价会把“安全地失败”误判为好策略，只看成功率又会漏掉新增危险格带来的高代价。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Sutton &amp; Barto 2018, Reinforcement Learning: An Introduction, 第17章 Frontiers</li>
+<li>Levine et al. 2020, Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems, arXiv:2005.01643</li>
+<li>Kumar et al. 2020, Conservative Q-Learning for Offline Reinforcement Learning, arXiv:2006.04779</li>
+<li>Hafner et al. 2023, Mastering Diverse Domains through World Models, arXiv:2301.04104</li>
+<li>Christiano et al. 2017, Deep Reinforcement Learning from Human Preferences, arXiv:1706.03741</li>
+<li>Ouyang et al. 2022, Training Language Models to Follow Instructions with Human Feedback, arXiv:2203.02155</li>
+<li>Achiam et al. 2017, Constrained Policy Optimization, arXiv:1705.10528</li>
+<li>Busoniu, Babuska &amp; De Schutter 2008, A Comprehensive Survey of Multiagent Reinforcement Learning</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-34.html">← 上一课：进阶专题：前沿 RL 话题</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 35 课 · 最新一课</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=b570e7c"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
