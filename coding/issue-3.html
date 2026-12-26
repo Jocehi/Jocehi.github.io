@@ -149,7 +149,81 @@ class TwoLayerMLP:
 </ul>
 </div></details>
 <details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 往期与参考答案</span><span class="sec-toggle"></span></summary><div class="sec-body">
-<p>往期题目见 <a href="issue-2.html">第 2 期 · Codeforces 71A Way Too Long Words + 位置编码与 Transformer Block</a>、<a href="issue-1.html">第 1 期 · Codeforces 4A Watermelon + 手写注意力</a>。第 2 期参考答案折叠在下面，先做完本期再回头对答案。</p>
+<p>往期题目见 <a href="issue-2.html">第 2 期 · Codeforces 71A Way Too Long Words + 位置编码与 Transformer Block</a>、<a href="issue-1.html">第 1 期 · Codeforces 4A Watermelon + 手写注意力</a>。第 3 期与第 2 期参考答案折叠在下面（第 3 期答案于第 4 期发布时公布）。</p>
+<details class="qa"><summary>第 3 期参考答案 · 算法题 CF 1374B Multiply by 2, divide by 6</summary><div class="ans">
+<p>思路：把 n 分解成 2^a · 3^b · m。m ≠ 1（含 2、3 以外的质因子）无解；a &gt; b 也无解，因为乘 2 只能让 a 变大、除 6 让 a 和 b 一起变小，a 永远追不上 b。其余情况：配对的 a 组 (2, 3) 各花 1 步除 6，多出来的每个 3 花 2 步（乘 2、除 6），总步数 a + 2(b − a)。</p>
+<pre class="code"><code>import sys
+
+def solve() -&gt; None:
+    data = list(map(int, sys.stdin.read().split()))
+    if not data:
+        return
+    out = []
+    for n in data[1:1 + data[0]]:
+        a = b = 0
+        while n % 2 == 0:
+            n //= 2
+            a += 1
+        while n % 3 == 0:
+            n //= 3
+            b += 1
+        if n != 1 or a &gt; b:
+            out.append(&quot;-1&quot;)
+        else:
+            out.append(str(a + 2 * (b - a)))
+    sys.stdout.write(&quot;\n&quot;.join(out))
+
+if __name__ == &quot;__main__&quot;:
+    solve()
+</code></pre>
+<p>自测：官方样例 1 / 2 / 3 / 12 / 12345 / 15116544 / 387420489 → 0 / -1 / 2 / -1 / -1 / 12 / 36，另加 6 → 1、9 → 4、18 → 3、36 → 2、7 → -1，全部通过。</p>
+</div></details>
+<details class="qa"><summary>第 3 期参考答案 · 实现题 手写反向传播的两层 MLP</summary><div class="ans">
+<p>参考实现（已实际跑通六条验收：形状正确；XOR 初始 loss 0.7211、W2 放大 1000 倍 loss 仍有限；梯度检查最大相对误差 2.97e-08；XOR 1000 步 loss 0.7211 → 0.0012 且预测全对；随机小数据 300 步 loss 0.789 → 0.0026、准确率 100%）：</p>
+<pre class="code"><code>import numpy as np
+
+
+class TwoLayerMLP:
+    def __init__(self, d_in, d_hidden, d_out, seed=0):
+        rng = np.random.default_rng(seed)
+        self.W1 = rng.normal(0, np.sqrt(2.0 / d_in), size=(d_in, d_hidden))
+        self.b1 = np.zeros(d_hidden)
+        self.W2 = rng.normal(0, np.sqrt(2.0 / d_hidden), size=(d_hidden, d_out))
+        self.b2 = np.zeros(d_out)
+        self.grads = None
+
+    def forward(self, X):
+        self.Z1 = X @ self.W1 + self.b1
+        self.H = np.maximum(0, self.Z1)
+        return self.H @ self.W2 + self.b2
+
+    def loss_and_backward(self, X, y):
+        logits = self.forward(X)
+        N = X.shape[0]
+        shifted = logits - logits.max(axis=1, keepdims=True)
+        exp = np.exp(shifted)
+        probs = exp / exp.sum(axis=1, keepdims=True)
+        loss = -np.log(probs[np.arange(N), y]).mean()
+        dlogits = probs.copy()
+        dlogits[np.arange(N), y] -= 1
+        dlogits /= N
+        dW2 = self.H.T @ dlogits
+        db2 = dlogits.sum(axis=0)
+        dZ1 = (dlogits @ self.W2.T) * (self.Z1 &gt; 0)
+        dW1 = X.T @ dZ1
+        db1 = dZ1.sum(axis=0)
+        self.grads = {&quot;W1&quot;: dW1, &quot;b1&quot;: db1, &quot;W2&quot;: dW2, &quot;b2&quot;: db2}
+        return float(loss), self.grads
+
+    def step(self, lr):
+        for k in (&quot;W1&quot;, &quot;b1&quot;, &quot;W2&quot;, &quot;b2&quot;):
+            setattr(self, k, getattr(self, k) - lr * self.grads[k])
+
+    def predict(self, X):
+        return np.argmax(self.forward(X), axis=1)
+</code></pre>
+<p>对照要点：softmax 前每行减最大值防溢出；dlogits = (probs − one-hot) / N，1/N 只在这里除一次；dW2 = H^T·dlogits、dW1 = X^T·dZ1，转置由目标形状决定；dZ1 = dH ⊙ (Z1 &gt; 0)，ReLU 只放行正通路。</p>
+</div></details>
 <details class="qa"><summary>第 2 期参考答案 · 算法题 CF 71A Way Too Long Words</summary><div class="ans">
 <p>思路：逐词判断长度。长度严格大于 10 才缩写成“首字母 + (长度 − 2) + 尾字母”，长度恰好为 10 的词原样输出。中间数字是被省略的字母个数，所以是长度减 2 而不是长度。</p>
 <pre class="code"><code>import sys
@@ -293,7 +367,7 @@ class TransformerBlock(nn.Module):
 })();
 </script>
 <script src="../assets/detail-rail.js?v=b3736fd"></script>
-<script src="../assets/search-index.js?v=cd3f195"></script>
+<script src="../assets/search-index.js?v=18edca1"></script>
 <script src="../assets/sub-effects.js?v=b69fd50"></script>
 </body>
 </html>
