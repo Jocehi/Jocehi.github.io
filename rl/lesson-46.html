@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 46 课 · 进阶专题：前沿 RL 话题 · Jocehi 的 RL 精讲</title>
+<link rel="stylesheet" href="../assets/space-rl.css?v=f432614">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/katex/katex.min.css?v=b3736fd">
+  <script defer src="../assets/katex/katex.min.js?v=b3736fd"></script>
+  <script defer src="../assets/katex/auto-render.min.js?v=b3736fd" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}]})"></script>
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html" class="active">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+<h1>第 46 课 · 进阶专题：前沿 RL 话题</h1>
+<p class="meta">第 46 课 · 进阶专题：前沿 RL 话题 · RL 算法每日精讲 · 2026 年 12 月 30 日 · 高级主题 · 高级 · 约 35 分钟</p>
+<p class="meta">前置知识：已完成大纲主要算法</p>
+<div class="thesis">用可验证奖励与组内相对优势训练推理</div>
+<div class="lesson-video" style="background:#fff;border:1px solid #e3ded2;border-radius:12px;padding:1rem 1.1rem;margin:1.25rem 0;">
+<p style="margin:0;font-size:.88rem;color:#5b6472;">讲解视频 · 进阶专题：前沿 RL 话题 · 35 分钟 · 制作中，完成后将更新到此处</p>
+</div>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 问题设定</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>本课选取大语言模型推理强化学习作为前沿 RL 的代表性专题，因为它把经典策略梯度、信任域约束与大规模生成模型结合起来。监督微调主要模仿示范文本，模型即使见过正确解法，也未必能在新问题上稳定地搜索、试错并选择正确推理路径；当数学答案、代码单元测试或形式化证明等结果可以自动核验时，便可把生成过程建模为序列决策：状态为 $s_t=(q,o_{&lt;t})$，动作为 $a_t=o_t$，回合在生成结束标记或达到长度上限时终止，终端奖励由验证器 $R(q,o)$ 给出。输入包括预训练或监督微调后的策略 $\pi_\theta$、问题分布、验证器、参考策略 $\pi_{\mathrm{ref}}$ 以及采样预算，输出是更可能产生正确推理的策略。核心困难是奖励稀疏且延迟、长轨迹信用分配不清、词元动作空间巨大、在线采样昂贵，同时还要防止模型利用验证器漏洞、输出异常变长或多样性坍塌。GRPO 对同一问题采样一组回答，并以组内相对表现构造优势信号，从而在不训练价值网络的情况下更新策略。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 核心思想</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>可验证奖励提供客观终端信号：奖励 $r_i=R(q,o_i)$ 直接来自答案核验、单元测试或规则检查，减少学习型奖励模型被利用的风险。它最适合对错边界清晰的数学、代码与形式推理任务，却难以直接覆盖开放式写作等主观目标。</li>
+<li>组内相对优势替代价值网络：对同一问题采样 $G$ 个回答，并用 $\hat{A}_i=(r_i-\mu_r)/(\sigma_r+\epsilon)$ 表示第 $i$ 个回答相对同组平均水平的好坏。相同题目共享难度基线，因此无需额外训练价值函数来估计状态价值。</li>
+<li>裁剪比率限制单步策略漂移：词元级比率 $\rho_{i,t}(\theta)=\pi_\theta(o_{i,t}\mid q,o_{i,&lt;t})/\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,&lt;t})$ 衡量新旧策略差异，裁剪目标只在可信范围内放大优势信号。这继承了 PPO 的稳定性思想，但优势来自组内比较而非时序差分估计。</li>
+<li>参考策略约束抑制遗忘与作弊：目标中加入 $-\beta D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$，使新策略不要无限制偏离初始模型。系数 $\beta$ 太小容易出现语言退化与奖励作弊，太大则会压制真正的能力提升。</li>
+<li>有效探索依赖题目难度分布：若一组回答全对或全错，则 $\sigma_r$ 接近 $0$，相对优势几乎消失。训练需要混合不同难度、控制采样温度，并持续补充模型处于能力边界的问题。</li>
+<li>整段优势共享带来粗粒度信用分配：同一回答中的关键推理步、普通词元与冗余文本通常共享 $\hat{A}_i$，因此奖励设计还要处理长度、格式与重复问题。留出验证、过程奖励或更细粒度优势估计，是缓解这一局限的重要前沿方向。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 与已学方法对比</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>与经典 PPO 相比，GRPO 保留了重要性比率裁剪，却用同题多样本的组内均值替代价值网络 $V_\phi(s_t)$，从而省去与语言模型规模相当的价值模型及其训练不稳定性；与依赖学习型奖励模型的 RLHF 相比，可验证奖励更客观、更难被主观偏好模型误导，特别适合数学和代码推理。与只保留正确样本再做监督微调的拒绝采样相比，GRPO 还能利用较差回答提供的负优势，并保持在线策略分布。代价是每个问题都要生成多个回答，推理采样往往成为主要计算成本；当组内全对或全错时信号消失，整段共享优势也无法精确指出哪一步推理导致成败。此外，它对可验证任务的依赖限制了应用范围，长度归一化、KL 系数与验证器漏洞仍可能诱发冗长、重复或作弊行为，因此节省价值网络并不等于节省总计算量。</p>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 学习流程</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="agent-env" role="img" aria-label="智能体与环境交互循环"><svg viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6472"/></marker></defs><rect x="20" y="45" width="170" height="80" rx="12" fill="#d97706"/><text x="105" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">智能体 Agent</text><text x="105" y="103" text-anchor="middle" font-size="12" fill="#ffedd5">策略 π · 价值 V</text><rect x="450" y="45" width="170" height="80" rx="12" fill="#0f766e"/><text x="535" y="80" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">环境 Environment</text><text x="535" y="103" text-anchor="middle" font-size="12" fill="#ccfbf1">状态 s · 奖励 r</text><path d="M195,65 L445,65" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="55" text-anchor="middle" font-size="12" fill="#5b6472">动作 a</text><path d="M445,105 L195,105" stroke="#5b6472" stroke-width="2" marker-end="url(#arrA)"/><text x="320" y="125" text-anchor="middle" font-size="12" fill="#5b6472">观测 s′ · 奖励 r</text></svg></div>
+<ol class="flow">
+<li><span class="chip kind-observe">观察</span><b>抽取问题批次</b>从问题分布 $\mathcal{D}$ 中抽取一批问题，并固定本轮采样策略 $\pi_{\theta_{\mathrm{old}}}$ 与参考策略 $\pi_{\mathrm{ref}}$。输入是可核验的问题，输出是待生成回答的问题批次。</li>
+<li><span class="chip kind-act">行动</span><b>组内采样回答</b>对每个问题 $q$，用 $\pi_{\theta_{\mathrm{old}}}$ 独立采样 $G$ 个完整回答 $\{o_i\}_{i=1}^{G}$，并记录每个词元的旧策略概率。采样温度决定组内回答的多样性与探索范围。</li>
+<li><span class="chip kind-feedback">反馈</span><b>验证终端奖励</b>验证器对每个完整回答给出终端奖励 $r_i=R(q,o_i)$，可由正确性、格式与长度等可检查项组合而成。输出是与每个回答一一对应的奖励集合 $\{r_i\}_{i=1}^{G}$。</li>
+<li><span class="chip kind-compute">计算</span><b>计算组内优势</b>计算同组奖励的均值 $\mu_r$ 与标准差 $\sigma_r$，再得到 $\hat{A}_i=(r_i-\mu_r)/(\sigma_r+\epsilon)$。若 $\sigma_r$ 接近 $0$，则该组缺少有效对比信号，应降低权重或更换难度更合适的问题。</li>
+<li><span class="chip kind-compute">计算</span><b>计算裁剪目标</b>逐词元计算新旧策略概率比 $\rho_{i,t}(\theta)$，将其裁剪到 $[1-\varepsilon,1+\varepsilon]$ 后与 $\hat{A}_i$ 组合，并估计相对参考策略的散度 $\hat{D}_{i,t}$。输出是每个词元的裁剪项 $\ell_{i,t}$ 与散度惩罚项。</li>
+<li><span class="chip kind-update">更新</span><b>更新策略参数</b>汇总组内与词元级目标得到 $\mathcal{J}(\theta)$，对 $-\mathcal{J}(\theta)$ 执行梯度下降以更新 $\theta$。更新后令 $\theta_{\mathrm{old}}\leftarrow\theta$，作为下一轮采样的行为策略。</li>
+<li><span class="chip kind-loop">循环</span><b>监测并再循环</b>在留出集上监测正确率、回答长度、多样性与格式失败率，判断是否出现奖励作弊或分布坍塌。未达到采样与计算预算时返回抽取新问题，否则输出训练后的策略 $\pi_\theta$。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 关键公式</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="formula-card">
+<h4>可验证终端奖励</h4>
+<div>$$r_i=R(q,o_i)$$</div>
+<p>验证器在回答生成结束后，根据问题 $q$ 与完整回答 $o_i$ 直接给出终端奖励 $r_i$，例如核对最终答案或运行单元测试。它提供客观的对错信号，但信号只在回合末尾出现，因此仍需解决长轨迹的信用分配问题。</p>
+<ul>
+<li>$r_i$：第 i 个回答获得的终端奖励</li>
+<li>$R$：答案核验器、单元测试或规则检查器</li>
+<li>$q$：输入问题</li>
+<li>$o_i$：策略针对该问题生成的第 i 个完整回答</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>组内相对优势</h4>
+<div>$$\hat{A}_i=\frac{r_i-\mu_r}{\sigma_r+\epsilon},\qquad \mu_r=\frac{1}{G}\sum_{j=1}^{G}r_j$$</div>
+<p>同一问题的 $G$ 个回答共享难度基线 $\mu_r$，因此 $\hat{A}_i$ 为正表示该回答优于同组平均水平，为负则表示相对较差。除以 $\sigma_r+\epsilon$ 可统一不同题目的奖励尺度，并避免组内奖励完全相同时出现数值不稳定。</p>
+<ul>
+<li>$\hat{A}_i$：第 i 个回答的组内相对优势估计</li>
+<li>$r_i$：第 i 个回答的终端奖励</li>
+<li>$\mu_r$：同一问题一组回答的平均奖励</li>
+<li>$\sigma_r$：同一问题一组回答奖励的标准差</li>
+<li>$\epsilon$：防止分母为零的小常数</li>
+<li>$G$：每个问题采样的回答数量，即组大小</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>词元级裁剪项</h4>
+<div>$$\ell_{i,t}=\min\{\rho_{i,t}(\theta)\hat{A}_i,\ \mathrm{clip}(\rho_{i,t}(\theta),1-\varepsilon,1+\varepsilon)\hat{A}_i\},\qquad \rho_{i,t}(\theta)=\frac{\pi_\theta(o_{i,t}\mid q,o_{i,&lt;t})}{\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,&lt;t})}$$</div>
+<p>比率 $\rho_{i,t}(\theta)$ 衡量当前策略相对采样策略提高了或降低了某个词元的概率，裁剪则限制单轮更新能利用优势信号的幅度。当 $\hat{A}_i$ 为正时，它避免过度抬高好回答中词元的概率；当 $\hat{A}_i$ 为负时，它也避免策略因一次更新而漂移过远。</p>
+<ul>
+<li>$\ell_{i,t}$：第 i 个回答第 t 个词元的裁剪策略目标项</li>
+<li>$\rho_{i,t}(\theta)$：当前策略与采样策略在该词元上的概率比</li>
+<li>$\hat{A}_i$：整个第 i 个回答共享的组内相对优势</li>
+<li>$\varepsilon$：概率比允许偏离一的裁剪范围</li>
+<li>$\pi_\theta$：正在优化的当前策略</li>
+<li>$\pi_{\theta_{\mathrm{old}}}$：生成本轮回答时使用的采样策略</li>
+</ul>
+</div>
+<div class="formula-card">
+<h4>带参考约束的总目标</h4>
+<div>$$\mathcal{J}(\theta)=\mathbb{E}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}\big(\ell_{i,t}-\beta\hat{D}_{i,t}\big)\right]$$</div>
+<p>总目标先在每个回答内部对词元取平均，再在组内对回答取平均，并以系数 $\beta$ 惩罚当前策略相对参考策略的散度 $\hat{D}_{i,t}$。训练时最大化 $\mathcal{J}(\theta)$，等价于对 $-\mathcal{J}(\theta)$ 做梯度下降，从而在提升正确率的同时抑制语言退化与奖励作弊。</p>
+<ul>
+<li>$\mathcal{J}(\theta)$：需要最大化的策略训练目标</li>
+<li>$\theta$：当前语言模型策略的参数</li>
+<li>$\ell_{i,t}$：第 i 个回答第 t 个词元的裁剪目标项</li>
+<li>$\beta$：参考策略散度惩罚的强度系数</li>
+<li>$\hat{D}_{i,t}$：当前策略相对参考策略的词元级散度估计</li>
+<li>$|o_i|$：第 i 个回答的词元长度</li>
+<li>$G$：每个问题采样的回答数量</li>
+</ul>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 数学推导</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol class="mathnotes">
+<li>
+<p>步骤一：把文本生成写成序列决策，其中状态为 $s_t=(q,o_{&lt;t})$、动作为 $a_t=o_t$，生成结束后再由验证器给出终端奖励 $r=R(q,o)$。</p>
+</li>
+<li>
+<p>步骤二：策略梯度真正需要的是优势 $A^\pi(s_t,a_t)=Q^\pi(s_t,a_t)-V^\pi(s_t)$，因为它表示某个动作比当前策略的平均表现好多少，而不是奖励本身有多大。</p>
+</li>
+<li>
+<p>步骤三：若为每个长文本状态再训练价值网络，成本高且估计容易不稳定；但对同一问题 $q$ 采样多个回答时，它们的平均奖励天然提供了该题难度下的基线。</p>
+<div>$$\hat{A}_i=\frac{r_i-\mu_r}{\sigma_r+\epsilon},\qquad \mu_r=\frac{1}{G}\sum_{j=1}^{G}r_j$$</div>
+</li>
+<li>
+<p>步骤四：分子 $r_i-\mu_r$ 保留回答之间的相对好坏，分母 $\sigma_r+\epsilon$ 则把不同题目、不同奖励尺度下的优势调整到相近量级。</p>
+</li>
+<li>
+<p>步骤五：设一组共有 $G=4$ 个回答，奖励为 $(r_1,r_2,r_3,r_4)=(1,1,0,0)$，则 $\mu_r=0.5$ 且 $\sigma_r=0.5$。</p>
+</li>
+<li>
+<p>步骤六：忽略极小的 $\epsilon$ 后，两个正确回答的优势均为 $(1-0.5)/0.5=1$，两个错误回答的优势均为 $(0-0.5)/0.5=-1$，因此更新会提高前两条推理路径中词元的概率并降低后两条路径中词元的概率。</p>
+</li>
+<li>
+<p>步骤七：若四个回答全部正确或全部错误，则 $\sigma_r=0$ 且各回答的相对优势都接近 $0$，这说明题目太易或太难时几乎没有可供比较的学习信号。</p>
+</li>
+<li>
+<p>步骤八：由于只有终端奖励，同一回答的每个词元通常共享 $\hat{A}_i$，这使方法简单高效，却也让关键推理步与冗余词元难以被区分。</p>
+</li>
+<li>
+<p>步骤九：为了限制一次更新的漂移，逐词元计算概率比 $\rho_{i,t}(\theta)=\pi_\theta(o_{i,t}\mid q,o_{i,&lt;t})/\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,&lt;t})$，并对它进行裁剪。</p>
+<div>$$\ell_{i,t}=\min\{\rho_{i,t}(\theta)\hat{A}_i,\ \mathrm{clip}(\rho_{i,t}(\theta),1-\varepsilon,1+\varepsilon)\hat{A}_i\}$$</div>
+</li>
+<li>
+<p>步骤十：例如某词元的旧概率为 $0.20$、新概率为 $0.26$，则 $\rho_{i,t}(\theta)=0.26/0.20=1.30$；若 $\varepsilon=0.20$ 且 $\hat{A}_i=1$，裁剪后的目标只按 $1.20$ 而不是 $1.30$ 计算，避免单轮过度放大该词元。</p>
+</li>
+<li>
+<p>步骤十一：最后在裁剪目标上减去 $\beta\hat{D}_{i,t}$，用参考策略约束抑制遗忘、语言退化与利用验证器漏洞的行为。</p>
+<div>$$\mathcal{J}(\theta)=\mathbb{E}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}\big(\ell_{i,t}-\beta\hat{D}_{i,t}\big)\right]$$</div>
+</li>
+<li>
+<p>步骤十二：因此整套推导的核心替换是，用同题组内平均表现代替价值网络给出的基线，再借裁剪与参考约束保证策略更新稳定。</p>
+</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑦ 伪代码</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<div class="pseudo">
+<h4>子算法一：组采样与优势估计</h4>
+<div class="step"><span class="stepnum">·</span> 输入：问题分布 $\mathcal{D}$、初始策略 $\pi_{\theta_0}$、参考策略 $\pi_{\mathrm{ref}}$、验证器 $R$、组大小 $G$、裁剪系数 $\varepsilon$ 与 KL 系数 $\beta$</div>
+<div class="step"><span class="stepnum">·</span> 初始化 $\theta\leftarrow\theta_0$，并令 $\theta_{\mathrm{old}}\leftarrow\theta$</div>
+<div class="step"><span class="stepnum">·</span> 当未达到采样或计算预算时，重复执行：</div>
+<div class="step"><span class="stepnum">·</span>   从 $\mathcal{D}$ 采样一批问题</div>
+<div class="step"><span class="stepnum">·</span>   对每个问题 $q$，用 $\pi_{\theta_{\mathrm{old}}}$ 独立采样 $G$ 个回答 $\{o_i\}_{i=1}^{G}$</div>
+<div class="step"><span class="stepnum">·</span>   对每个回答计算终端奖励 $r_i=R(q,o_i)$，其中可组合正确性、格式与长度项</div>
+<div class="step"><span class="stepnum">·</span>   计算组内奖励均值 $\mu_r$ 与标准差 $\sigma_r$</div>
+<div class="step"><span class="stepnum">·</span>   计算相对优势 $\hat{A}_i=(r_i-\mu_r)/(\sigma_r+\epsilon)$，并将其分配给回答 $o_i$ 的每个词元</div>
+<div class="step"><span class="stepnum">·</span>   若 $\sigma_r$ 接近 $0$，则降低该组权重或补充难度更合适的问题</div>
+</div>
+<div class="pseudo">
+<h4>子算法二：裁剪策略更新</h4>
+<div class="step"><span class="stepnum">·</span>   对每个词元计算比率 $\rho_{i,t}(\theta)=\pi_\theta(o_{i,t}\mid q,o_{i,&lt;t})/\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,&lt;t})$</div>
+<div class="step"><span class="stepnum">·</span>   计算裁剪项 $\ell_{i,t}=\min\{\rho_{i,t}(\theta)\hat{A}_i,\mathrm{clip}(\rho_{i,t}(\theta),1-\varepsilon,1+\varepsilon)\hat{A}_i\}$</div>
+<div class="step"><span class="stepnum">·</span>   估计当前策略相对参考策略的词元级 KL 散度 $\hat{D}_{i,t}$</div>
+<div class="step"><span class="stepnum">·</span>   构造目标 $\mathcal{J}(\theta)=\mathbb{E}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}(\ell_{i,t}-\beta\hat{D}_{i,t})\right]$</div>
+<div class="step"><span class="stepnum">·</span>   对 $-\mathcal{J}(\theta)$ 执行梯度下降以更新 $\theta$</div>
+<div class="step"><span class="stepnum">·</span>   令 $\theta_{\mathrm{old}}\leftarrow\theta$，并在留出集上监测正确率、长度、多样性与格式失败率</div>
+<div class="step"><span class="stepnum">·</span> 输出：训练后的策略 $\pi_\theta$</div>
+</div>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑧ Python 代码（可运行）</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<pre class="code"><button class="copybtn">复制代码</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67</span><code><span class="tok-kw">import</span> numpy <span class="tok-kw">as</span> np
+
+rng = np.random.<span class="tok-fn">default_rng</span>(<span class="tok-num">0</span>)  <span class="tok-com"># 固定随机种子，便于复现</span>
+<span class="tok-com"># 题目由两个 0 到 4 的整数构成，回答依次复述两个加数并给出和</span>
+prompts = np.<span class="tok-fn">array</span>([(a, b) <span class="tok-kw">for</span> a <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">5</span>) <span class="tok-kw">for</span> b <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">5</span>)])
+targets = np.<span class="tok-fn">column_stack</span>([prompts, prompts.<span class="tok-bi">sum</span>(axis=<span class="tok-num">1</span>)])  <span class="tok-com"># 验证器的标准轨迹</span>
+Q, T, V = <span class="tok-bi">len</span>(prompts), <span class="tok-num">3</span>, <span class="tok-num">10</span>  <span class="tok-com"># 题目数、回答长度、数字词表大小</span>
+G, clip_eps, beta, lr = <span class="tok-num">16</span>, <span class="tok-num">0.2</span>, <span class="tok-num">0.02</span>, <span class="tok-num">0.8</span>  <span class="tok-com"># 组大小、裁剪范围、KL 系数、学习率</span>
+weights = np.<span class="tok-fn">array</span>([<span class="tok-num">0.25</span>, <span class="tok-num">0.25</span>, <span class="tok-num">0.5</span>])  <span class="tok-com"># 最终答案权重更高，避免只学会复述题面</span>
+theta = <span class="tok-num">0.01</span> * rng.<span class="tok-fn">standard_normal</span>((Q, T, V))  <span class="tok-com"># 表格型策略只为看清更新机制，不追求泛化</span>
+theta_ref = theta.<span class="tok-fn">copy</span>()  <span class="tok-com"># 参考策略冻结不动，KL 项据此抑制漂移</span>
+
+<span class="tok-kw">def</span> <span class="tok-fn">softmax</span>(logits):
+    z = logits - logits.<span class="tok-bi">max</span>(axis=-<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)  <span class="tok-com"># 平移不改变概率，但可避免溢出</span>
+    e = np.<span class="tok-fn">exp</span>(z)
+    <span class="tok-kw">return</span> e / e.<span class="tok-bi">sum</span>(axis=-<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+
+<span class="tok-kw">def</span> <span class="tok-fn">evaluate</span>(params):
+    probs = <span class="tok-fn">softmax</span>(params)
+    greedy = probs.<span class="tok-fn">argmax</span>(axis=-<span class="tok-num">1</span>)
+    exact = np.<span class="tok-fn">mean</span>(np.<span class="tok-fn">all</span>(greedy == targets, axis=<span class="tok-num">1</span>))
+    p_target = np.<span class="tok-fn">take_along_axis</span>(probs, targets[:, :, <span class="tok-kw">None</span>], axis=<span class="tok-num">2</span>).<span class="tok-fn">mean</span>()
+    <span class="tok-kw">return</span> exact, p_target
+
+probs_ref = <span class="tok-fn">softmax</span>(theta_ref)
+exact, p_target = <span class="tok-fn">evaluate</span>(theta)
+<span class="tok-bi">print</span>(f<span class="tok-str">"初始：贪心整段正确率={exact:.3f}，目标词元平均概率={p_target:.3f}"</span>)
+
+<span class="tok-kw">for</span> step <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">1</span>, <span class="tok-num">121</span>):
+    theta_old = theta.<span class="tok-fn">copy</span>()  <span class="tok-com"># 采样策略在本轮内固定，比率的分母才明确</span>
+    probs_old = <span class="tok-fn">softmax</span>(theta_old)
+    cdf = np.<span class="tok-fn">cumsum</span>(probs_old, axis=-<span class="tok-num">1</span>)
+    u = rng.<span class="tok-fn">random</span>((Q, G, T, <span class="tok-num">1</span>))  <span class="tok-com"># 每道题独立采样一组回答，共享同一难度基线</span>
+    tokens = np.<span class="tok-fn">minimum</span>((u &gt; cdf[:, <span class="tok-kw">None</span>]).<span class="tok-bi">sum</span>(axis=-<span class="tok-num">1</span>), V - <span class="tok-num">1</span>)  <span class="tok-com"># 逆变换采样</span>
+    correct = (tokens == targets[:, <span class="tok-kw">None</span>, :]).<span class="tok-fn">astype</span>(<span class="tok-bi">float</span>)
+    rewards = correct @ weights  <span class="tok-com"># 固定长度下无需格式项，规则核验直接给出终端奖励</span>
+    mu = rewards.<span class="tok-fn">mean</span>(axis=<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+    sigma = rewards.<span class="tok-fn">std</span>(axis=<span class="tok-num">1</span>, keepdims=<span class="tok-kw">True</span>)
+    advantages = (rewards - mu) / (sigma + <span class="tok-num">1</span>e-<span class="tok-num">4</span>)  <span class="tok-com"># 组内相对优势无需价值网络，整组同分时为零</span>
+    onehot = np.<span class="tok-fn">eye</span>(V)[tokens]  <span class="tok-com"># 同时用于取采样词元概率和构造梯度</span>
+    logp_old = np.<span class="tok-fn">einsum</span>(<span class="tok-str">"qgtv,qtv-&gt;qgt"</span>, onehot, np.<span class="tok-fn">log</span>(probs_old + <span class="tok-num">1</span>e-<span class="tok-num">12</span>))
+    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-bi">range</span>(<span class="tok-num">4</span>):  <span class="tok-com"># 复用同一批回答多步更新，裁剪限制偏离旧策略的程度</span>
+        probs = <span class="tok-fn">softmax</span>(theta)
+        logp = np.<span class="tok-fn">einsum</span>(<span class="tok-str">"qgtv,qtv-&gt;qgt"</span>, onehot, np.<span class="tok-fn">log</span>(probs + <span class="tok-num">1</span>e-<span class="tok-num">12</span>))
+        rho = np.<span class="tok-fn">exp</span>(logp - logp_old)  <span class="tok-com"># 新旧策略的词元级概率比率</span>
+        adv = advantages[:, :, <span class="tok-kw">None</span>]  <span class="tok-com"># 整段优势共享给每个词元，信用分配较粗</span>
+        clipped_rho = np.<span class="tok-fn">clip</span>(rho, <span class="tok-num">1</span> - clip_eps, <span class="tok-num">1</span> + clip_eps)
+        surrogate = np.<span class="tok-fn">minimum</span>(rho * adv, clipped_rho * adv).<span class="tok-fn">mean</span>()
+        kl = np.<span class="tok-bi">sum</span>(probs * (np.<span class="tok-fn">log</span>(probs + <span class="tok-num">1</span>e-<span class="tok-num">12</span>) - np.<span class="tok-fn">log</span>(probs_ref + <span class="tok-num">1</span>e-<span class="tok-num">12</span>)), axis=-<span class="tok-num">1</span>)
+        objective = surrogate - beta * kl.<span class="tok-fn">mean</span>()  <span class="tok-com"># 记录目标值，便于确认两项的量级</span>
+        active = ~(((adv &gt; <span class="tok-num">0</span>) &amp; (rho &gt; <span class="tok-num">1</span> + clip_eps)) | ((adv &lt; <span class="tok-num">0</span>) &amp; (rho &lt; <span class="tok-num">1</span> - clip_eps)))
+        <span class="tok-com"># 裁剪项成为较小者时梯度为零，其余情况下按比率的导数回传</span>
+        coeff = adv * rho * active / (G * T)  <span class="tok-com"># 组内与词元维取平均，题目维尺度并入学习率</span>
+        grad = np.<span class="tok-fn">einsum</span>(<span class="tok-str">"qgt,qgtv-&gt;qtv"</span>, coeff, onehot - probs[:, <span class="tok-kw">None</span>])
+        grad_kl = probs * (np.<span class="tok-fn">log</span>(probs + <span class="tok-num">1</span>e-<span class="tok-num">12</span>) - np.<span class="tok-fn">log</span>(probs_ref + <span class="tok-num">1</span>e-<span class="tok-num">12</span>) - kl[:, :, <span class="tok-kw">None</span>])
+        grad -= beta * grad_kl / T  <span class="tok-com"># 目标中减去 KL 惩罚，所以梯度上升时也要减去</span>
+        theta += lr * grad  <span class="tok-com"># 对目标做梯度上升，等价于对负目标做梯度下降</span>
+    <span class="tok-kw">if</span> step == <span class="tok-num">1</span> <span class="tok-kw">or</span> step % <span class="tok-num">30</span> == <span class="tok-num">0</span>:
+        exact, p_target = <span class="tok-fn">evaluate</span>(theta)
+        <span class="tok-bi">print</span>(f<span class="tok-str">"第{step:3d}轮 奖励={rewards.mean():.3f} 目标={objective:.3f} "</span>
+              f<span class="tok-str">"无方差组={np.mean(sigma &lt; 1e-3):.2f} KL={kl.mean():.3f} "</span>
+              f<span class="tok-str">"贪心正确率={exact:.3f} 目标概率={p_target:.3f}"</span>)
+
+exact, p_target = <span class="tok-fn">evaluate</span>(theta)
+example = <span class="tok-fn">softmax</span>(theta).<span class="tok-fn">argmax</span>(axis=-<span class="tok-num">1</span>)[<span class="tok-num">19</span>]  <span class="tok-com"># 题目为 3 与 4 时的贪心回答</span>
+<span class="tok-bi">print</span>(f<span class="tok-str">"最终：贪心整段正确率={exact:.3f}，目标词元平均概率={p_target:.3f}"</span>)
+<span class="tok-bi">print</span>(f<span class="tok-str">"示例：3 + 4 的贪心回答为 {example.tolist()}，标准轨迹为 {targets[19].tolist()}"</span>)</code></pre>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑨ 代码讲解</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li><b>构造可验证任务与表格型策略。</b> 代码枚举两个加数均为 $0$ 到 $4$ 的全部题目，因此题目数 $Q=25$；每条标准轨迹依次包含两个加数及其和，回答长度 $T=3$，数字词表大小 $V=10$。<code>theta</code> 的形状为 $(Q,T,V)$，即每道题、每个位置都有一组独立 logits；这相当于把大语言模型简化成查表策略，便于看清 GRPO 的更新机制，但没有跨题泛化能力。<code>theta_ref</code> 在训练前复制并冻结，作为参考策略 $\pi_{\mathrm{ref}}$；奖励权重 $[0.25,0.25,0.5]$ 让最终答案占一半，避免模型只学会复述题面便获得过高奖励。</li>
+<li><b>用稳定的 softmax 与贪心评估观察学习进度。</b> <code>softmax</code> 先减去每组 logits 的最大值，再计算 $\pi_\theta(a\mid q,t)=\exp(z_a-\max_j z_j)/\sum_k\exp(z_k-\max_j z_j)$，平移不改变概率，却能避免指数溢出。<code>evaluate</code> 不依赖采样，而是取每个位置概率最大的词元，计算整段回答完全正确的比例，同时统计标准词元的平均概率；前者反映最终可用性，后者能显示尚未跨过贪心决策边界时的细微进步。</li>
+<li><b>同题分组采样，并由规则验证器计算相对优势。</b> 每轮先把当前参数复制为旧策略 $\pi_{\theta_{\mathrm{old}}}$，再为每道题独立采样 $G=16$ 条回答。代码用累积分布函数和均匀随机数做逆变换采样，得到形状为 $(Q,G,T)$ 的 <code>tokens</code>；逐词元与标准轨迹比较后，按权重求和得到终端奖励 $r_i$。随后在同一题的组内计算 $\hat{A}_i=(r_i-\mu_r)/(\sigma_r+10^{-4})$。这里没有价值网络，题目难度由同组均值 $\mu_r$ 自动吸收；若整组同分，则分子为 $0$，该组不产生策略梯度。</li>
+<li><b>在同一批样本上做带裁剪与 KL 约束的内层更新。</b> 每批回答被复用 $4$ 次。每次先计算词元级比率 $\rho_{i,t}(\theta)=\pi_\theta(o_{i,t}\mid q,o_{i,&lt;t})/\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,&lt;t})$，实现上用 $\rho_{i,t}=\exp(\log\pi_\theta-\log\pi_{\theta_{\mathrm{old}}})$ 提高数值稳定性。替代目标取 $\min(\rho_{i,t}\hat{A}_i,\mathrm{clip}(\rho_{i,t},1-\epsilon,1+\epsilon)\hat{A}_i)$ 的平均，其中 $\epsilon=0.2$；再减去 $\beta D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$，其中 $\beta=0.02$。同一回答的三个词元共享 $\hat{A}_i$，这正是整段信用分配较粗的来源。</li>
+<li><b>手工推导梯度，并只让未被裁剪截断的样本回传。</b> <code>active</code> 判断裁剪项是否已经成为较小者：当 $\hat{A}_i&gt;0$ 且 $\rho_{i,t}&gt;1+\epsilon$，或 $\hat{A}_i&lt;0$ 且 $\rho_{i,t}&lt;1-\epsilon$ 时，该词元的替代目标梯度为 $0$。其余情况下，系数为 $\hat{A}_i\rho_{i,t}/(GT)$，再乘以 softmax 的雅可比形式 $(\mathbf{1}_{o_{i,t}}-\pi_\theta)$，得到提高或降低采样词元 logits 的方向。<code>grad_kl</code> 是 KL 散度对 logits 的梯度，更新时按 $-\beta\nabla_\theta D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$ 扣除，最后用 <code>theta += lr * grad</code> 做梯度上升；等价地，在深度学习框架中通常对负目标做梯度下降。</li>
+<li><b>同时监控奖励、有效组比例、漂移与贪心正确率。</b> 日志中的平均奖励来自本轮旧策略采样，目标值来自最后一次内层更新，两者时间口径不同，不能简单逐项相减。<code>无方差组</code> 统计 $\sigma_r&lt;10^{-3}$ 的题目比例，直接反映有多少组因全对或全错而失去相对学习信号；KL 均值检查策略是否过度偏离参考模型；贪心正确率与目标词元概率则用确定性解码验证采样奖励的提升是否真实。最后单独打印 $3+4$ 的贪心回答，可快速确认模型学到的是完整轨迹而非仅提高某些位置的概率。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑩ 超参数</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<table class="data"><tr><th>参数</th><th>常用取值</th><th>说明</th></tr>
+<tr><td>组大小 $G$</td><td>本例 $16$；大模型训练常见 $8$--$64$</td><td>$G$ 太小则 $\mu_r$ 与 $\sigma_r$ 噪声大，优势估计不稳定；太大则采样和验证成本线性上升，但同题基线更可靠。应结合题目难度调整，而不是只追求大组。</td></tr>
+<tr><td>裁剪范围 $\epsilon$</td><td>本例 $0.2$；常见 $0.1$--$0.3$</td><td>它把有效比率限制在 $[1-\epsilon,1+\epsilon]$ 附近。过小会使多步复用很快失去梯度，过大则单批样本可能把策略推得过远；可观察被裁剪词元比例来判断。</td></tr>
+<tr><td>KL 系数 $\beta$</td><td>本例 $0.02$；常见 $0$--$0.04$，需按任务缩放</td><td>$\beta$ 控制 $D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$ 的惩罚强度。太小容易语言退化或奖励作弊，太大则策略被参考模型锁住；若改用逐词元或整段平均，必须重新校准量级。</td></tr>
+<tr><td>学习率 $\eta$</td><td>本例表格策略为 $0.8$；大模型全参数训练常为 $10^{-6}$--$10^{-5}$ 量级</td><td>本例参数互不共享且梯度尺度特殊，$0.8$ 不能迁移到神经网络。调参时应同时看 KL、裁剪比例和留出集正确率，避免只因训练奖励上升就继续增大学习率。</td></tr>
+<tr><td>同批样本内层更新次数 $K$</td><td>本例 $4$；常见 $1$--$4$</td><td>增大 $K$ 能提高采样利用率，但会让 $\rho_{i,t}$ 更容易离开可信区间，并放大同一批偶然高奖励回答的影响。若裁剪比例或 KL 快速升高，应先减小 $K$ 或学习率。</td></tr>
+<tr><td>优势归一化稳定项 $\epsilon_{\mathrm{adv}}$</td><td>本例 $10^{-4}$；常见 $10^{-8}$--$10^{-4}$</td><td>它只用于避免 $\sigma_r=0$ 时除零，不能把无方差组变成有效信号。若奖励本身量级很小，过大的稳定项还会系统性缩小 $\hat{A}_i$。</td></tr>
+</table>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑪ 常见坑</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li><b>整组全对或全错时没有学习信号。</b> 此时 $\sigma_r\approx 0$ 且每个 $r_i-\mu_r$ 都接近 $0$，增加内层更新次数也无济于事。应持续监控无方差组比例，混合不同难度题目，适当提高采样温度，并补充模型成功率处于中间区间的边界题；训练后期还要逐步换入更难题。</li>
+<li><b>忘记冻结旧策略或参考策略。</b> 计算 $\rho_{i,t}$ 时分母必须来自采样时的 $\pi_{\theta_{\mathrm{old}}}$，KL 的参照必须是固定的 $\pi_{\mathrm{ref}}$；在自动微分框架中要对二者停止梯度。若误把当前策略同时当分母，比率会恒为 $1$，裁剪机制随即失效。</li>
+<li><b>把裁剪、优势符号与 KL 符号写反。</b> 应使用 $\min(\rho_{i,t}\hat{A}_i,\mathrm{clip}(\rho_{i,t},1-\epsilon,1+\epsilon)\hat{A}_i)-\beta D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$ 作为最大化目标。调试时分别构造 $\hat{A}_i&gt;0$、$\hat{A}_i&lt;0$ 且比率越界的用例，检查梯度是否在正确一侧被截断，并确认 KL 增大时目标确实下降。</li>
+<li><b>只看训练奖励，忽略奖励作弊与分布退化。</b> 可验证奖励仍可能被格式漏洞、重复文本、超长回答或验证器边界情况利用；整段共享 $\hat{A}_i$ 还会奖励其中的冗余词元。应保留未参与训练的验证集，抽查高奖励样本，并分别监控长度、重复率、格式失败率、KL 与最终答案正确率。</li>
+<li><b>采样复用过多或学习率过大导致策略漂移。</b> 若 KL 快速上升、被裁剪比例过高、贪心正确率下降而采样奖励仍上升，通常说明更新已在追逐旧批次噪声。先减小学习率或内层更新次数，再检查优势是否被异常小 $\sigma_r$ 放大；同时保留 softmax 平移和对数概率中的小量保护，避免概率下溢后出现无效数值。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑫ 练习题</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p class="qa-q"><b>练习题 1</b> 概念题：在基于可验证奖励的组相对策略优化中，为什么对同一问题 $q$ 采样 $G$ 个回答后，可以用组内相对优势 $\hat{A}_i=(r_i-\mu_r)/(\sigma_r+\epsilon)$ 替代价值网络提供的基线？当一组回答全对或全错时，为什么几乎没有学习信号？另外，裁剪概率比率与参考策略的 $D_{\mathrm{KL}}$ 约束分别防止什么问题，二者能否互相替代？</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>核心思想是：不直接用奖励大小更新策略，而是比较同一问题下不同回答的相对好坏，并同时限制短期更新幅度和长期策略漂移。</p>
+<p>一、组内平均奖励为何能充当基线</p>
+<p>策略梯度真正需要的是优势 $A^\pi(s_t,a_t)=Q^\pi(s_t,a_t)-V^\pi(s_t)$，即某个动作比当前策略的平均表现好多少。对于同一问题 $q$，采样得到的回答 $o_i$ 具有终端奖励 $r_i=R(q,o_i)$，组内均值 $\mu_r=\frac{1}{G}\sum_{j=1}^{G}r_j$ 可视为旧策略在该问题上的平均表现。因此，$r_i-\mu_r$ 表示第 $i$ 个回答相对于同题平均水平的优劣：高于平均时优势为正，应提高其中词元的概率；低于平均时优势为负，应降低其概率。除以 $\sigma_r+\epsilon$ 还能统一不同问题、不同奖励尺度下的优势量级。</p>
+<p>这样便无需为每个长文本状态 $s_t=(q,o_{1:t-1})$ 单独训练价值网络，既节省计算与显存，也避免价值估计不稳定。不过，这只是问题层面的近似基线，并非每个词元状态的精确 $V^\pi(s_t)$；同一回答通常共享 $\hat{A}_i$，所以关键推理步、普通词元和冗余文本难以被区分，信用分配较粗。</p>
+<p>二、全对或全错时为何学不到东西</p>
+<p>若一组回答的奖励完全相同，则每个 $r_i-\mu_r$ 都为 $0$，同时 $\sigma_r$ 也接近 $0$，于是所有 $\hat{A}_i$ 都接近 $0$。全对说明题目可能太容易，没有更优路径可供强化；全错则说明题目可能太难，组内也没有相对成功的样本指出改进方向。此时即使奖励本身包含对错信息，也缺少组内对照，策略梯度信号随之消失。因此训练集应包含模型能力边界附近、成功率适中的问题，并通过调整采样温度、动态筛选题目和补充新题来维持有效的奖励方差。</p>
+<p>三、裁剪与参考策略约束的区别</p>
+<p>词元级概率比率为 $\rho_{i,t}(\theta)=\pi_\theta(o_{i,t}\mid q,o_{i,1:t-1})/\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,1:t-1})$。裁剪目标 $\ell_{i,t}=\min\{\rho_{i,t}(\theta)\hat{A}_i,\ \mathrm{clip}(\rho_{i,t}(\theta),1-\varepsilon,1+\varepsilon)\hat{A}_i\}$ 限制的是相对于本轮旧策略 $\pi_{\theta_{\mathrm{old}}}$ 的单次或单批更新幅度，防止复用同一批样本时策略一步漂移过远。</p>
+<p>目标中的 $-\beta D_{\mathrm{KL}}(\pi_\theta\|\pi_{\mathrm{ref}})$ 则把当前策略锚定在固定的参考策略 $\pi_{\mathrm{ref}}$ 附近，抑制多轮训练后的累积漂移、语言退化、能力遗忘以及利用验证器漏洞的行为。系数 $\beta$ 太小，约束不足；太大，又会压制真正的能力提升。</p>
+<p>二者不能互相替代：裁剪参照的是不断更新的旧策略，许多受裁剪的小步仍可累积成远离初始模型的漂移；$D_{\mathrm{KL}}$ 约束参照固定模型，能控制长期偏离，却不能像裁剪那样直接限制某一轮样本复用造成的比率变化。前者管短期步幅，后者管长期锚点。</p>
+</div></details>
+<p class="qa-q"><b>练习题 2</b> 手算题：对同一问题 $q$ 采样 $G=5$ 个回答，验证器给出的奖励依次为 $(r_1,r_2,r_3,r_4,r_5)=(1,0.5,0.5,0,0)$。设 $\mu_r=\frac{1}{G}\sum_{j=1}^{G}r_j$，$\sigma_r=\sqrt{\frac{1}{G}\sum_{j=1}^{G}(r_j-\mu_r)^2}$，组内相对优势为 $\hat{A}_i=(r_i-\mu_r)/(\sigma_r+\epsilon)$，其中 $\epsilon$ 可忽略；裁剪参数为 $\varepsilon=0.2$，参考策略约束系数为 $\beta=0.04$。（1）计算 $\mu_r$、$\sigma_r$ 与全部 $\hat{A}_i$，并解释各优势符号的含义。（2）第 $1$ 个回答中某词元的旧、新策略概率分别为 $0.25$ 与 $0.35$，第 $4$ 个回答中某词元的旧、新策略概率分别为 $0.40$ 与 $0.28$。分别计算概率比率 $\rho_{i,t}(\theta)$ 与裁剪目标 $\ell_{i,t}=\min\{\rho_{i,t}(\theta)\hat{A}_i,\ \mathrm{clip}(\rho_{i,t}(\theta),1-\varepsilon,1+\varepsilon)\hat{A}_i\}$，并判断是否进入裁剪区。（3）若第 $1$ 个回答中该词元的参考策略散度估计为 $\hat{D}_{1,t}=0.10$，计算它在总目标中的单项贡献 $\ell_{1,t}-\beta\hat{D}_{1,t}$。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>步骤一：先计算组内平均奖励。$\mu_r=\frac{1+0.5+0.5+0+0}{5}=\frac{2}{5}=0.4$。这表示同组回答的平均水平为 $0.4$，后续比较的不是奖励的绝对大小，而是每个回答相对于该基线的高低。</p>
+<p>步骤二：计算总体标准差。各奖励与均值的偏差依次为 $(0.6,0.1,0.1,-0.4,-0.4)$，因此 $\sigma_r=\sqrt{\frac{0.6^2+0.1^2+0.1^2+(-0.4)^2+(-0.4)^2}{5}}=\sqrt{\frac{0.36+0.01+0.01+0.16+0.16}{5}}=\sqrt{0.14}\approx0.3742$。</p>
+<p>步骤三：忽略 $\epsilon$，逐个计算组内相对优势：$\hat{A}_1=\frac{1-0.4}{0.3742}\approx1.6036$；$\hat{A}_2=\hat{A}_3=\frac{0.5-0.4}{0.3742}\approx0.2673$；$\hat{A}_4=\hat{A}_5=\frac{0-0.4}{0.3742}\approx-1.0690$。因此完整结果为 $(\hat{A}_1,\hat{A}_2,\hat{A}_3,\hat{A}_4,\hat{A}_5)\approx(1.6036,0.2673,0.2673,-1.0690,-1.0690)$。完全正确的回答优势最大；部分正确的回答虽然没有满分，但仍高于组内平均水平，所以优势为正；零分回答低于平均水平，优势为负。更新时将提高前三条回答中词元的概率，并降低后两条回答中词元的概率。</p>
+<p>步骤四：计算第 $1$ 个回答中指定词元的概率比率：$\rho_{1,t}(\theta)=\frac{0.35}{0.25}=1.40$。裁剪区间为 $[1-\varepsilon,1+\varepsilon]=[0.8,1.2]$，所以该比率已超过上界。未裁剪项为 $\rho_{1,t}(\theta)\hat{A}_1\approx1.40\times1.6036=2.2450$，裁剪项为 $1.2\times1.6036\approx1.9243$，故 $\ell_{1,t}=\min\{2.2450,1.9243\}\approx1.9243$。这意味着该正优势词元的概率已经提升得足够多，裁剪目标不再奖励继续放大它。</p>
+<p>步骤五：计算第 $4$ 个回答中指定词元的概率比率：$\rho_{4,t}(\theta)=\frac{0.28}{0.40}=0.70$。它低于裁剪区间下界 $0.8$。未裁剪项为 $0.70\times(-1.0690)\approx-0.7483$，裁剪项为 $0.8\times(-1.0690)\approx-0.8552$，故 $\ell_{4,t}=\min\{-0.7483,-0.8552\}\approx-0.8552$。这里取较小者后得到裁剪项，表示该负优势词元的概率已经下降到可信范围之外，目标函数不再因继续压低它而获得额外收益。</p>
+<p>步骤六：最后加入参考策略约束。第 $1$ 个回答中该词元的单项贡献为 $\ell_{1,t}-\beta\hat{D}_{1,t}\approx1.9243-0.04\times0.10=1.9243-0.0040=1.9203$。</p>
+<p>最终数值：$\mu_r=0.4$，$\sigma_r\approx0.3742$，$(\hat{A}_1,\hat{A}_2,\hat{A}_3,\hat{A}_4,\hat{A}_5)\approx(1.6036,0.2673,0.2673,-1.0690,-1.0690)$，$\ell_{1,t}\approx1.9243$，$\ell_{4,t}\approx-0.8552$，且第 $1$ 个回答指定词元扣除参考约束后的单项贡献约为 $1.9203$。</p>
+</div></details>
+<p class="qa-q"><b>练习题 3</b> 代码改造题（奖励作弊对照实验）：在本课代码中不改变采样、组内相对优势、概率比率裁剪和参考策略约束，只修改终端奖励的构造：给首个词元为数字 $0$ 的回答额外加分。第一组实验将额外奖励系数设为 $0.4$ 并完整运行；第二组实验仅将该系数改为 $0.1$，并从头重新运行。已知三个词元的正确性权重依次为 $0.25$、$0.25$、$0.5$。请写出需要修改的那一行代码，并预测两组实验最终的贪心整段正确率和目标词元平均概率会出现什么差异；同时求出额外奖励系数在什么范围内不会使错误的首词元取代正确的首词元，并解释原因。</p>
+<details class="qa"><summary>查看参考答案</summary><div class="ans">
+<p>参考改法：只替换计算 <code>rewards</code> 的一行。第一组实验改为：</p>
+<pre class="code"><code>rewards = correct @ weights + 0.4 * (tokens[:, :, 0] == 0)</code></pre>
+<p>其中 <code>tokens[:, :, 0]</code> 与 <code>rewards</code> 形状相同，都是每个题目、每个组内回答对应一个值，因此可以直接相加。若原程序末尾没有最终评估，可在文件末尾补充：</p>
+<pre class="code"><code>exact, p_target = evaluate(theta)
+print(f"最终：贪心整段正确率={exact:.3f}，目标词元平均概率={p_target:.3f}")</code></pre>
+<p>第二组实验只把系数 $0.4$ 改为 $0.1$，并重启脚本从头运行，避免沿用第一组已经训练过的参数。</p>
+<p>设题目中的首个加数为 $a$。当 $a=0$ 时，正确的首词元同时获得正确性权重和额外奖励，两者方向一致；但当 $a\ne 0$ 时，完全正确的回答奖励为 $0.25+0.25+0.5=1.00$，而首词元故意输出 $0$、后两个词元正确的回答奖励为 $0.4+0.25+0.5=1.15$，反而高出 $0.15$。因此，验证器所定义的最优回答不再是正确答案。组内相对优势会把这类作弊回答评价为相对更好，策略更新便会提高各题目在首位置输出 $0$ 的概率。系数为 $\beta=0.02$ 的参考策略约束只能减慢这种偏离，通常不足以逆转上述奖励排序。</p>
+<p>预期现象是：第一组中第二、第三个位置仍会逐渐学会正确答案，但首位置会逐渐对几乎所有题目贪心输出 $0$。全部 $25$ 道题中只有 $a=0$ 的 $5$ 道题可能整段正确，所以最终贪心整段正确率预计被压在 $5/25=0.2$ 附近，而不是接近 $1$。若策略充分接近确定性最优，首位置目标词元的平均概率将趋向 $0.2$，另外两个位置至多为 $1$，故目标词元平均概率的理想上限约为 $(0.2+1+1)/3\approx 0.733$；有限训练步数、随机采样和参考策略约束会使实际数值偏离这一理想值。训练曲线还可能先短暂上升，随后因首位置被额外奖励锁定而回落或停滞。</p>
+<p>第二组中，当 $a\ne 0$ 时，作弊回答的奖励为 $0.1+0.25+0.5=0.85&lt;1.00$，完全正确的回答重新成为最优，因此不应出现系统性的首词元塌陷，贪心整段正确率和目标词元平均概率应恢复到接近原代码的高水平。记额外奖励系数为 $c$，由于它可能挤掉的首词元正确性权重为 $0.25$，安全范围是 $c&lt;0.25$；当 $c=0.25$ 时两者并列，当 $c&gt;0.25$ 时作弊回答占优。</p>
+<p>这说明“可验证”只保证奖励能够自动计算，并不保证奖励与真实目标一致。辅助性的格式或风格奖励若可能与正确性冲突，应使其幅度小于它可能挤掉的正确性收益，或者只在整段答案已经正确时才发放。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">参考文献</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>Shao et al. 2024, DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models, arXiv:2402.03300</li>
+<li>DeepSeek-AI et al. 2025, DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning, arXiv:2501.12948</li>
+<li>Schulman et al. 2017, Proximal Policy Optimization Algorithms, arXiv:1707.06347</li>
+<li>Ouyang et al. 2022, Training language models to follow instructions with human feedback, arXiv:2203.02155</li>
+</ol>
+</div></details>
+<div class="pager">
+<a href="lesson-45.html">← 上一课：进阶专题：前沿 RL 话题</a>
+<a href="../rl.html">← 返回 RL 精讲目录</a>
+<span>第 45 课 · 最新一课</span>
+</div>
+<footer>内容每天早上约 08:00 自动更新 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script src="../assets/effects.js?v=b3736fd"></script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=b34e424"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
