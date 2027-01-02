@@ -239,7 +239,145 @@ class DQNAgent:
 </ul>
 </div></details>
 <details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 往期与参考答案</span><span class="sec-toggle"></span></summary><div class="sec-body">
-<p>往期题目见 <a href="issue-3.html">第 3 期 · Codeforces 1374B Multiply by 2, divide by 6 + 手写反向传播两层 MLP</a>、<a href="issue-2.html">第 2 期 · Codeforces 71A Way Too Long Words + 位置编码与 Transformer Block</a>、<a href="issue-1.html">第 1 期 · Codeforces 4A Watermelon + 手写注意力</a>。第 3 期参考答案折叠在下面，先做完本期再回头对答案。</p>
+<p>往期题目见 <a href="issue-3.html">第 3 期 · Codeforces 1374B Multiply by 2, divide by 6 + 手写反向传播两层 MLP</a>、<a href="issue-2.html">第 2 期 · Codeforces 71A Way Too Long Words + 位置编码与 Transformer Block</a>、<a href="issue-1.html">第 1 期 · Codeforces 4A Watermelon + 手写注意力</a>。第 4 期与第 3 期参考答案折叠在下面（第 4 期答案于第 5 期发布时公布）。</p>
+<details class="qa"><summary>第 4 期参考答案 · 算法题 CF 1873E Building an Aquarium</summary><div class="ans">
+<p>思路：water(h) = Σ max(0, h − a_i) 随 h 单调不减，所以「water(h) ≤ x」对 h 单调——小 h 成立、大 h 不成立。二分维护 lo 可行、hi = max(a) + x + 1 不可行，最后 lo 就是答案；判定求和时一旦超过 x 就早停。</p>
+<pre class="code"><code>import sys
+
+def solve() -&gt; None:
+    data = list(map(int, sys.stdin.read().split()))
+    if not data:
+        return
+    t = data[0]
+    it = iter(data[1:])
+    out = []
+    for _ in range(t):
+        n = next(it); x = next(it)
+        a = [next(it) for _ in range(n)]
+
+        def water(h):
+            total = 0
+            for v in a:
+                if h &gt; v:
+                    total += h - v
+                    if total &gt; x:      # 早停：已经超预算
+                        return total
+            return total
+
+        lo, hi = 1, max(a) + x + 1     # lo 可行，hi 不可行
+        while lo + 1 &lt; hi:
+            mid = (lo + hi) // 2
+            if water(mid) &lt;= x:
+                lo = mid
+            else:
+                hi = mid
+        out.append(str(lo))
+    sys.stdout.write(&quot;\n&quot;.join(out))
+
+if __name__ == &quot;__main__&quot;:
+    solve()
+</code></pre>
+<p>自测：官方样例 5 组 → 4 / 4 / 2 / 335 / 1000000001，另加自测表 8 组（单根柱子、水量恰好用满、少 1 单位差一档等），全部通过。</p>
+</div></details>
+<details class="qa"><summary>第 4 期参考答案 · 实现题 DQN 经验回放与目标网络</summary><div class="ans">
+<p>参考实现（已实际跑通六条验收：回放池先进先出与形状/类型、seed=7 首抽 [10, 4, 12, 1]、目标网络初始相同且冻结、TD 目标 done 时 loss 1.0 / 未 done 时 118.81、target_update=3 第 3 次 learn 同步、固定转移 300 次 learn loss 0.79 → 1.4e-14 且 Q([1,0])[0] = 1.0、epsilon-greedy 正确）：</p>
+<pre class="code"><code>import random
+from collections import deque
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class ReplayBuffer:
+    def __init__(self, capacity, seed=0):
+        self.capacity = capacity
+        self.buffer = deque(maxlen=capacity)
+        self.rng = random.Random(seed)
+
+    def push(self, state, action, reward, next_state, done):
+        self.buffer.append((state, action, reward, next_state, done))
+
+    def sample(self, batch_size):
+        batch = self.rng.sample(list(self.buffer), batch_size)
+        states, actions, rewards, next_states, dones = zip(*batch)
+        return {
+            &quot;states&quot;: torch.tensor(states, dtype=torch.float32),
+            &quot;actions&quot;: torch.tensor(actions, dtype=torch.long),
+            &quot;rewards&quot;: torch.tensor(rewards, dtype=torch.float32),
+            &quot;next_states&quot;: torch.tensor(next_states, dtype=torch.float32),
+            &quot;dones&quot;: torch.tensor(dones, dtype=torch.float32),
+        }
+
+    def __len__(self):
+        return len(self.buffer)
+
+
+class QNetwork(nn.Module):
+    def __init__(self, state_dim, action_dim, hidden_dim=128):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(state_dim, hidden_dim), nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim), nn.ReLU(),
+            nn.Linear(hidden_dim, action_dim),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class DQNAgent:
+    def __init__(self, state_dim, action_dim, gamma=0.99, lr=1e-3,
+                 buffer_capacity=10000, batch_size=32, target_update=100,
+                 hidden_dim=128, seed=0):
+        torch.manual_seed(seed)
+        self.action_dim = action_dim
+        self.gamma = gamma
+        self.batch_size = batch_size
+        self.target_update = target_update
+        self.q_net = QNetwork(state_dim, action_dim, hidden_dim)
+        self.target_net = QNetwork(state_dim, action_dim, hidden_dim)
+        self.target_net.load_state_dict(self.q_net.state_dict())
+        for p in self.target_net.parameters():
+            p.requires_grad = False
+        self.optimizer = torch.optim.Adam(self.q_net.parameters(), lr=lr)
+        self.buffer = ReplayBuffer(buffer_capacity, seed=seed)
+        self.rng = random.Random(seed)
+        self.learn_steps = 0
+
+    def act(self, state, epsilon=0.0):
+        if self.rng.random() &lt; epsilon:
+            return self.rng.randrange(self.action_dim)
+        with torch.no_grad():
+            q = self.q_net(torch.tensor(state, dtype=torch.float32).unsqueeze(0))
+        return int(q.argmax(dim=1).item())
+
+    def store(self, state, action, reward, next_state, done):
+        self.buffer.push(state, action, reward, next_state, done)
+
+    def learn(self):
+        if len(self.buffer) &lt; self.batch_size:
+            return None
+        batch = self.buffer.sample(self.batch_size)
+        q_values = self.q_net(batch[&quot;states&quot;]).gather(
+            1, batch[&quot;actions&quot;].unsqueeze(1)).squeeze(1)
+        with torch.no_grad():
+            next_q = self.target_net(batch[&quot;next_states&quot;]).max(dim=1).values
+            targets = batch[&quot;rewards&quot;] + self.gamma * (1.0 - batch[&quot;dones&quot;]) * next_q
+        loss = F.mse_loss(q_values, targets)
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
+        self.learn_steps += 1
+        if self.learn_steps % self.target_update == 0:
+            self.update_target()
+        return float(loss.item())
+
+    def update_target(self):
+        self.target_net.load_state_dict(self.q_net.state_dict())
+</code></pre>
+<p>对照要点：gather 取实际执行动作的 Q 值；TD 目标在 no_grad 里算、(1 − dones) 截断终止转移的未来价值；optimizer 只装 q_net，target_net 只靠 load_state_dict 周期同步。</p>
+</div></details>
 <details class="qa"><summary>第 3 期参考答案 · 算法题 CF 1374B Multiply by 2, divide by 6</summary><div class="ans">
 <p>思路：把 n 分解成 2^a · 3^b · m。m ≠ 1（含 2、3 以外的质因子）无解；a &gt; b 也无解，因为乘 2 只能让 a 变大、除 6 让 a 和 b 一起变小，a 永远追不上 b。其余情况：配对的 a 组 (2, 3) 各花 1 步除 6，多出来的每个 3 花 2 步（乘 2、除 6），总步数 a + 2(b − a)。</p>
 <pre class="code"><code>import sys
@@ -382,7 +520,7 @@ class TwoLayerMLP:
 })();
 </script>
 <script src="../assets/detail-rail.js?v=b3736fd"></script>
-<script src="../assets/search-index.js?v=18edca1"></script>
+<script src="../assets/search-index.js?v=bc11bb5"></script>
 <script src="../assets/sub-effects.js?v=b69fd50"></script>
 </body>
 </html>

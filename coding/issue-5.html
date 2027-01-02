@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 5 期 · Codeforces 1343C Alternating Subsequence + LoRA 低秩适配 · Jocehi 的代码训练</title>
+<link rel="stylesheet" href="../assets/space-coding.css?v=7384119">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Water+Brush&display=swap" rel="stylesheet">
+</head>
+<body>
+<header class="site-nav"><div class="nav-inner"><a class="brand" href="../index.html"><img src="../avatar.webp" alt="Jocehi"><span>Jocehi</span></a><nav class="nav-links" aria-label="主导航"><a href="../papers.html">论文精读</a><a href="../rl.html">RL 精讲</a><a href="../briefing.html">每日简报</a><a href="../coding.html" class="active">代码训练</a><a href="../review.html">每日复盘</a><a href="../diary.html">随记</a><a href="../blog.html">余白</a></nav></div></header>
+<div class="wrap">
+
+<h1>第 5 期 · Codeforces 1343C Alternating Subsequence + LoRA 低秩适配</h1>
+<p class="meta">第 5 期 · 2027-01-02（周六）20:00 发布 · 建议总用时 120 分钟</p>
+<p class="meta">每周六 20:00 更新 · 算法题 · Codeforces / AtCoder 真题 · 实现题 · DL / RL / LLM 经典复现 · 难度逐周递进</p>
+<div class="thesis">每周两题，关掉 AI，自己想。</div>
+<p>一道算法题，练逻辑与边界；一道实现题，练把公式变成代码的手感。当期只给题目、分级提示和验收标准——不给题解，不给完整代码。参考答案随下一期一起放进折叠区。第 4 期参考答案已更新进本页第 ⑤ 节折叠区，先做完本期再回头对答案。</p>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">① 训练守则</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ol>
+<li>先独立想满 25 分钟再看任何提示——在纸上或注释里写下思路，再动手写代码。</li>
+<li>提示一次只开一级。开完一级至少再想 10 分钟，才允许开下一级。</li>
+<li>算法题以评测站 Accepted 为准，自己想的边界用例先在本地跑过再提交。</li>
+<li>实现题以验收标准为准，形状、数值、梯度三类测试全过才算完成。</li>
+<li>卡住超过 90 分钟可以看思路，但看完要合上页面，把代码从零默写一遍才算数。</li>
+</ol>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">② 算法题 · C. Alternating Subsequence (CF 1343C)</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>Codeforces Round 636 (Div. 3) · Rating 1200 · dp, greedy, two pointers · 建议用时 40 分钟</p>
+<h3>题面</h3>
+<p>给定一个由正数和负数组成的序列 <code>a</code>（没有 0）。从中删掉若干元素、保持其余元素相对顺序，得到一个子序列。如果子序列里相邻元素的符号严格交替（正负正负……或负正负正……），就叫它<b>交替子序列</b>。</p>
+<p>目标分两层，顺序不能换：<b>先让交替子序列的长度最长</b>；在所有达到这个最大长度的子序列里，<b>再让元素之和最大</b>。输出这个最大和。</p>
+<p>举例：<code>a = [1, 2, 3, -1, -2]</code>。最长交替子序列长度为 2（一个正数加一个负数），和最大的是 3 + (-1) = 2。</p>
+<p><b>输入：</b>第一行一个整数 <code>t</code>（1 ≤ t ≤ 10^4），表示测试组数；每组第一行一个整数 <code>n</code>（1 ≤ n ≤ 2·10^5）；第二行 <code>n</code> 个整数 <code>a_i</code>（-10^9 ≤ a_i ≤ 10^9，a_i ≠ 0）。所有测试组的 <code>n</code> 之和不超过 2·10^5。</p>
+<p><b>输出：</b>每组一行一个整数：最长交替子序列的最大元素和（注意可以是负数）。</p>
+<h3>样例</h3>
+<table class="data"><tr><th>样例输入</th><th>样例输出</th></tr>
+<tr><td>4<br>5<br>1 2 3 -1 -2<br>4<br>-1 -2 -1 -3<br>10<br>-2 8 3 8 -4 -15 5 -2 -3 1<br>6<br>1 -1000000000 1 -1000000000 1 -1000000000</td><td>2<br>-1<br>6<br>-2999999997</td></tr></table>
+<h3>自测数据（提交前先在本地跑一遍）</h3>
+<table class="data"><tr><th>输入（n / a）</th><th>期望输出</th><th>备注</th></tr>
+<tr><td>3 / 1 2 3</td><td>3</td><td>全正数，只能选一个</td></tr>
+<tr><td>3 / -1 -2 -3</td><td>-1</td><td>全负数，选最接近 0 的</td></tr>
+<tr><td>4 / 1 -1 1 -1</td><td>0</td><td>本身就交替，全选</td></tr>
+<tr><td>7 / -2 1 -3 4 -1 2 -4</td><td>-3</td><td>负数开头，逐个交替</td></tr>
+<tr><td>4 / 5 -1 -2 3</td><td>7</td><td>负数段里选 -1 不是 -2</td></tr>
+<tr><td>5 / 2 2 -3 -1 2</td><td>3</td><td>每段选最大值：2 + (-1) + 2</td></tr>
+<tr><td>3 / -1 2 -3</td><td>-2</td><td>长度优先，哪怕和是负的</td></tr>
+<tr><td>2 / 1000000000 -1000000000</td><td>0</td><td>大数，答案可能超出 32 位</td></tr></table>
+<p>想一想：把序列按符号切成一段一段（同号连续段），交替子序列在每一段里最多能选几个？最长长度和段数是什么关系？长度定死之后，每一段该选哪个数？</p>
+<p><a href="https://codeforces.com/problemset/problem/1343/C" target="_blank" rel="noopener">去 Codeforces 提交评测 →</a></p>
+<p>评测说明：评测地址：codeforces.com/problemset/problem/1343/C · 时间限制 1 秒，内存 256 MB</p>
+<h3>分级提示（先想满 25 分钟，一次只开一级）</h3>
+<details class="qa"><summary>提示 1 · 先数同号段</summary><div class="ans"><p>把 a 按符号切成极大同号段，例如 [1, 2, 3, -1, -2] 切成 [1,2,3] 和 [-1,-2] 两段。交替子序列在同一段里至多选一个（选两个就同号相邻了），而每段各选一个恰好交替。所以最长长度 = 段数，且最优解必须每段恰好选一个——问题从「选子序列」变成了「每段选哪个」。</p></div></details>
+<details class="qa"><summary>提示 2 · 每段选最大值</summary><div class="ans"><p>长度定死为段数后，各段的选择互不影响（符号由段决定，不会冲突），所以每段独立选段内最大值即可：正数段选最大的正数，负数段选最接近 0 的负数（也就是数值最大的负数）。答案就是各段最大值之和。用样例第三组手算一遍验证。</p></div></details>
+<details class="qa"><summary>提示 3 · 一次线性扫描</summary><div class="ans"><p>不用真的切段：维护当前段的最大值 cur，扫到异号元素时把 cur 加进答案、cur 重置为新元素；扫完再加最后一段的 cur。复杂度 O(n)，额外空间 O(1)。注意 a_i 到 10^9、段数到 2·10^5，答案绝对值可达 2·10^14 量级，C++ 要用 64 位；Python 整数不溢出。想想为什么这题标签里有 dp——也可以写成「以正/负结尾」两个状态的线性 DP，扫描法是它的等价简化。</p></div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">③ 实现题 · LoRA：低秩适配线性层</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>LLM 经典 · LoRA (Hu et al., 2021) · PyTorch · 建议用时 80 分钟</p>
+<p>前几期组装了 Transformer、写了 DQN；这一期轮到大模型微调的地基：<b>LoRA（Low-Rank Adaptation）</b>。想法很简单：预训练权重 <code>W</code> 冻结不动，只学一个低秩增量 <code>ΔW = (alpha / r) · B·A</code>，其中 <code>A</code> 是 <code>(r, in)</code>、<code>B</code> 是 <code>(out, r)</code>，秩 <code>r</code> 远小于 in/out。可训练参数从 <code>in × out</code> 降到 <code>r × (in + out)</code>，推理时还能把增量合并回 <code>W</code>，不增加延迟。</p>
+<p>核心公式：<code>y = W·x + b + (alpha / r) · B·(A·x)</code>。两个初始化细节决定成败：<code>B</code> 必须全零（训练开始时增量为零，不破坏预训练模型），<code>A</code> 随机初始化（若 A 也为零，梯度永远传不进来）。</p>
+<p>约定（为了让验收数值可复现，必须照此）：属性名固定为 <code>base / lora_A / lora_B / scaling</code>；<code>lora_A</code> 用 <code>nn.init.kaiming_uniform_(A, a=math.sqrt(5))</code> 初始化、<code>lora_B</code> 全零；<code>base</code> 的全部参数 <code>requires_grad=False</code>。</p>
+<p>代码骨架（接口与签名不许改）：</p>
+<pre class="code"><button class="copybtn">复制骨架</button><span class="ln-col">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40</span><code>import math
+
+import torch
+import torch.nn as nn
+
+
+class LoRALinear(nn.Module):
+    &quot;&quot;&quot;带 LoRA 低秩适配的线性层：冻结的 base + 可训练的低秩增量。
+
+    约定属性名：self.base（nn.Linear，参数冻结）、
+    self.lora_A（形状 (r, in_features)）、self.lora_B（形状 (out_features, r)）、
+    self.scaling = alpha / r。
+    初始化约定：lora_A 用 nn.init.kaiming_uniform_(A, a=math.sqrt(5))，
+    lora_B 全零——这样训练开始时增量为零，输出与 base 完全一致。
+    &quot;&quot;&quot;
+
+    def __init__(self, in_features, out_features, r=8, alpha=16.0, bias=True):
+        super().__init__()
+        # TODO: r &lt;= 0 时抛 ValueError；建 base 并冻结其全部参数；
+        #       建 lora_A / lora_B 两个 nn.Parameter 并按约定初始化。
+        raise NotImplementedError
+
+    def forward(self, x):
+        &quot;&quot;&quot;x: (..., in_features) -&gt; (..., out_features)。
+        输出 = base(x) + scaling * (x @ A^T @ B^T)，任意前导维度都要支持。&quot;&quot;&quot;
+        raise NotImplementedError
+
+    def merged_weight(self):
+        &quot;&quot;&quot;返回合并后的等效权重矩阵，形状 (out_features, in_features)：
+        W + scaling * (B @ A)。不要修改 base 本身。&quot;&quot;&quot;
+        raise NotImplementedError
+
+    def merge(self):
+        &quot;&quot;&quot;返回一个新的 nn.Linear，其权重为 merged_weight()、bias 与 base 相同，
+        使得 merge()(x) 与 self(x) 对任意 x 一致（推理时可丢掉 LoRA 分支）。&quot;&quot;&quot;
+        raise NotImplementedError
+
+    def trainable_parameter_count(self):
+        &quot;&quot;&quot;返回 requires_grad=True 的参数总数（应等于 r * (in + out)）。&quot;&quot;&quot;
+        raise NotImplementedError
+</code></pre>
+<h3>验收标准（全部通过才算完成，6 条）</h3>
+<ol>
+<li><b>形状与初始等价</b>：torch.manual_seed(0) 后 LoRALinear(8, 6, r=2, alpha=4.0)，lora_A 形状 (2, 8)、lora_B 形状 (6, 2) 且全零、lora_A 不全零、scaling = 2.0；输入 x 形状 (2, 3, 8) 时输出形状 (2, 3, 6)，且与 base(x) 逐元素相等（误差 &lt; 1e-6）。</li>
+<li><b>冻结与参数量</b>：base.weight、base.bias 的 requires_grad 均为 False，lora_A、lora_B 均为 True；trainable_parameter_count() = 28（= 2 × (8 + 6)），而全量微调这一层要 54 个参数。</li>
+<li><b>缩放数值正确</b>：LoRALinear(3, 2, r=2, alpha=6.0)（scaling = 3），把 base 权重与 bias 清零，手动设 A = [[1, 0, 2], [0, 1, -1]]、B = [[1, 2], [0, 1]]，输入 [[1, 2, 3]] 的输出应为 [[15, -3]]。</li>
+<li><b>初始梯度形态</b>：torch.manual_seed(0)，LoRALinear(8, 6, r=2, alpha=4.0)，对 layer(torch.randn(4, 8)).sum() 反向传播后，base 两个参数的 grad 均为 None，lora_A.grad 全零，lora_B.grad 范数大于 0。想一想为什么 A 的梯度一开始是零、这又为什么不妨碍训练。</li>
+<li><b>合并等价</b>：torch.manual_seed(1)，LoRALinear(8, 6, r=3, alpha=12.0)，把 lora_B 随机化（normal_(std=0.5)）后，merge() 返回的 nn.Linear 对随机输入 x（形状 (5, 8)）的输出与原层输出最大误差 &lt; 1e-5；merged.weight 等于 merged_weight()、bias 与 base.bias 相同。</li>
+<li><b>只训 LoRA 能拟合低秩增量</b>：torch.manual_seed(0)，layer = LoRALinear(16, 12, r=2, alpha=4.0)；构造目标权重 W_target = base.weight + B_true·A_true（A_true、B_true 为 randn×0.5，形状 (2, 16)、(12, 2)），X = randn(64, 16)，Y = X·W_target^T + base.bias。用 Adam（lr=0.02）只优化 lora_A、lora_B 共 500 步，MSE 应从约 0.95 降到 0.01 以下，且 base.weight 与训练前逐元素完全相同。</li>
+</ol>
+<h3>分级提示（先想满 25 分钟，一次只开一级）</h3>
+<details class="qa"><summary>提示 1 · 转置由形状决定</summary><div class="ans"><p>x 是 (..., in)，A 是 (r, in)，所以先算 x @ A.T 得到 (..., r)，再 @ B.T（B 是 (out, r)）得到 (..., out)。merged_weight 里 B @ A 是 (out, in)，正好和 W 同形。把每个矩阵的形状写在纸上，转置方向就不会错。</p></div></details>
+<details class="qa"><summary>提示 2 · 为什么 B 零、A 随机</summary><div class="ans"><p>B = 0 保证 ΔW = 0，模型从预训练状态出发；A 随机保证 B 的梯度非零（grad_B 正比于 A·x）。反过来 grad_A 正比于 B，初始为零——但第一步更新后 B 不再为零，A 的梯度随即打开。若 A、B 都为零，两边梯度恒为零，永远学不动。</p></div></details>
+<details class="qa"><summary>提示 3 · scaling 与合并</summary><div class="ans"><p>scaling = alpha / r 是 LoRA 的惯例：改 r 时不用重新调学习率量级。forward 和 merged_weight 两处都要乘 scaling，漏一处验收 3、5 就会对不上。merge() 里新建 nn.Linear 后在 no_grad 下 copy_ 权重与 bias，不要直接把 merged_weight 赋值给 weight（那会共享存储、还带计算图）。</p></div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">④ 难度路线</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<ul>
+<li>第 1 期：算法 CF 800 · 奇偶与边界条件 ／ 实现 注意力机制（LLM）</li>
+<li>第 2 期：算法 CF 800 · 字符串模拟 ／ 实现 位置编码 + Transformer Block 组装</li>
+<li>第 3 期：算法 CF 900 · 质因子计数与贪心 ／ 实现 手写反向传播的两层 MLP（不用 autograd）</li>
+<li>第 4 期：算法 CF 1100 · 二分答案 ／ 实现 DQN 的经验回放与目标网络（RL）</li>
+<li>第 5 期（本期）：算法 CF 1200 · 线性 DP 入门（同号段与状态压缩）／ 实现 LoRA 低秩适配（LLM）</li>
+<li>第 6 期：算法 CF 1300 · 前缀和与差分 ／ 实现 CNN 卷积与池化（DL）</li>
+<li>后续：算法线沿 CF 难度阶梯爬向 1400+（DP、图论、数据结构）；实现线轮转 DL / RL / LLM 经典组件：LSTM、PPO、KV Cache……每期在上期基础上只加一级难度。</li>
+</ul>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑤ 往期与参考答案</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p>往期题目见 <a href="issue-4.html">第 4 期 · Codeforces 1873E Building an Aquarium + DQN 经验回放与目标网络</a>、<a href="issue-3.html">第 3 期 · Codeforces 1374B Multiply by 2, divide by 6 + 手写反向传播两层 MLP</a>、<a href="issue-2.html">第 2 期 · Codeforces 71A Way Too Long Words + 位置编码与 Transformer Block</a>、<a href="issue-1.html">第 1 期 · Codeforces 4A Watermelon + 手写注意力</a>。第 4 期参考答案折叠在下面，先做完本期再回头对答案。</p>
+<details class="qa"><summary>第 4 期参考答案 · 算法题 CF 1873E Building an Aquarium</summary><div class="ans">
+<p>思路：water(h) = Σ max(0, h − a_i) 随 h 单调不减，所以「water(h) ≤ x」对 h 单调——小 h 成立、大 h 不成立。二分维护 lo 可行、hi = max(a) + x + 1 不可行，最后 lo 就是答案；判定求和时一旦超过 x 就早停。</p>
+<pre class="code"><code>import sys
+
+def solve() -&gt; None:
+    data = list(map(int, sys.stdin.read().split()))
+    if not data:
+        return
+    t = data[0]
+    it = iter(data[1:])
+    out = []
+    for _ in range(t):
+        n = next(it); x = next(it)
+        a = [next(it) for _ in range(n)]
+
+        def water(h):
+            total = 0
+            for v in a:
+                if h &gt; v:
+                    total += h - v
+                    if total &gt; x:      # 早停：已经超预算
+                        return total
+            return total
+
+        lo, hi = 1, max(a) + x + 1     # lo 可行，hi 不可行
+        while lo + 1 &lt; hi:
+            mid = (lo + hi) // 2
+            if water(mid) &lt;= x:
+                lo = mid
+            else:
+                hi = mid
+        out.append(str(lo))
+    sys.stdout.write(&quot;\n&quot;.join(out))
+
+if __name__ == &quot;__main__&quot;:
+    solve()
+</code></pre>
+<p>自测：官方样例 5 组 → 4 / 4 / 2 / 335 / 1000000001，另加自测表 8 组（单根柱子、水量恰好用满、少 1 单位差一档等），全部通过。</p>
+</div></details>
+<details class="qa"><summary>第 4 期参考答案 · 实现题 DQN 经验回放与目标网络</summary><div class="ans">
+<p>参考实现（已实际跑通六条验收：回放池先进先出与形状/类型、seed=7 首抽 [10, 4, 12, 1]、目标网络初始相同且冻结、TD 目标 done 时 loss 1.0 / 未 done 时 118.81、target_update=3 第 3 次 learn 同步、固定转移 300 次 learn loss 0.79 → 1.4e-14 且 Q([1,0])[0] = 1.0、epsilon-greedy 正确）：</p>
+<pre class="code"><code>import random
+from collections import deque
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class ReplayBuffer:
+    def __init__(self, capacity, seed=0):
+        self.capacity = capacity
+        self.buffer = deque(maxlen=capacity)
+        self.rng = random.Random(seed)
+
+    def push(self, state, action, reward, next_state, done):
+        self.buffer.append((state, action, reward, next_state, done))
+
+    def sample(self, batch_size):
+        batch = self.rng.sample(list(self.buffer), batch_size)
+        states, actions, rewards, next_states, dones = zip(*batch)
+        return {
+            &quot;states&quot;: torch.tensor(states, dtype=torch.float32),
+            &quot;actions&quot;: torch.tensor(actions, dtype=torch.long),
+            &quot;rewards&quot;: torch.tensor(rewards, dtype=torch.float32),
+            &quot;next_states&quot;: torch.tensor(next_states, dtype=torch.float32),
+            &quot;dones&quot;: torch.tensor(dones, dtype=torch.float32),
+        }
+
+    def __len__(self):
+        return len(self.buffer)
+
+
+class QNetwork(nn.Module):
+    def __init__(self, state_dim, action_dim, hidden_dim=128):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(state_dim, hidden_dim), nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim), nn.ReLU(),
+            nn.Linear(hidden_dim, action_dim),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class DQNAgent:
+    def __init__(self, state_dim, action_dim, gamma=0.99, lr=1e-3,
+                 buffer_capacity=10000, batch_size=32, target_update=100,
+                 hidden_dim=128, seed=0):
+        torch.manual_seed(seed)
+        self.action_dim = action_dim
+        self.gamma = gamma
+        self.batch_size = batch_size
+        self.target_update = target_update
+        self.q_net = QNetwork(state_dim, action_dim, hidden_dim)
+        self.target_net = QNetwork(state_dim, action_dim, hidden_dim)
+        self.target_net.load_state_dict(self.q_net.state_dict())
+        for p in self.target_net.parameters():
+            p.requires_grad = False
+        self.optimizer = torch.optim.Adam(self.q_net.parameters(), lr=lr)
+        self.buffer = ReplayBuffer(buffer_capacity, seed=seed)
+        self.rng = random.Random(seed)
+        self.learn_steps = 0
+
+    def act(self, state, epsilon=0.0):
+        if self.rng.random() &lt; epsilon:
+            return self.rng.randrange(self.action_dim)
+        with torch.no_grad():
+            q = self.q_net(torch.tensor(state, dtype=torch.float32).unsqueeze(0))
+        return int(q.argmax(dim=1).item())
+
+    def store(self, state, action, reward, next_state, done):
+        self.buffer.push(state, action, reward, next_state, done)
+
+    def learn(self):
+        if len(self.buffer) &lt; self.batch_size:
+            return None
+        batch = self.buffer.sample(self.batch_size)
+        q_values = self.q_net(batch[&quot;states&quot;]).gather(
+            1, batch[&quot;actions&quot;].unsqueeze(1)).squeeze(1)
+        with torch.no_grad():
+            next_q = self.target_net(batch[&quot;next_states&quot;]).max(dim=1).values
+            targets = batch[&quot;rewards&quot;] + self.gamma * (1.0 - batch[&quot;dones&quot;]) * next_q
+        loss = F.mse_loss(q_values, targets)
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
+        self.learn_steps += 1
+        if self.learn_steps % self.target_update == 0:
+            self.update_target()
+        return float(loss.item())
+
+    def update_target(self):
+        self.target_net.load_state_dict(self.q_net.state_dict())
+</code></pre>
+<p>对照要点：gather 取实际执行动作的 Q 值；TD 目标在 no_grad 里算、(1 − dones) 截断终止转移的未来价值；optimizer 只装 q_net，target_net 只靠 load_state_dict 周期同步。</p>
+</div></details>
+</div></details>
+<details class="sec" open><summary class="sec-head"><span class="sec-title">⑥ 下期预告</span><span class="sec-toggle"></span></summary><div class="sec-body">
+<p><b>第 6 期倒计时</b></p>
+<p>2027-01-09（周六）20:00 发布，同时公布第 5 期参考答案</p>
+<p>距离第 6 期发布还有：<span class="countdown" id="cd6">计算中…</span></p>
+<div class="focus-timer">
+<p>专注计时：<span class="ft-time" id="ft-time">25:00</span></p>
+<p><button type="button" data-min="15">15 分钟</button><button type="button" data-min="25" class="ft-on">25 分钟</button><button type="button" data-min="45">45 分钟</button></p>
+<p><button type="button" id="ft-start">开始</button><button type="button" id="ft-reset">重置</button></p>
+</div>
+</div></details>
+<div class="pager">
+<a href="issue-4.html">← 第 4 期</a>
+<a href="../coding.html">返回代码训练目录 →</a>
+</div>
+<footer>Coding Training · 每周六 20:00 更新 · 算法题须附评测地址，实现题只给接口与验收标准 · <a href="https://github.com/Jocehi">GitHub</a></footer>
+</div>
+<script>
+(function(){
+  /* 下期倒计时：目标为第 6 期 2027-01-09 周六 20:00（固定目标，不随当前日期滚动）。 */
+  var target=new Date('2027-01-09T20:00:00+08:00').getTime();
+  var el=document.getElementById('cd6');
+  function tick(){
+    var d=target-Date.now();
+    if(d<=0){el.textContent='第 6 期已发布';return;}
+    var s=Math.floor(d/1000);
+    var dd=Math.floor(s/86400),hh=Math.floor(s%86400/3600),mm=Math.floor(s%3600/60),ss=s%60;
+    el.textContent=dd+' 天 '+hh+' 小时 '+mm+' 分 '+ss+' 秒';
+  }
+  tick(); setInterval(tick,1000);
+})();
+(function(){
+  /* 专注计时器：15 / 25 / 45 分钟三档，开始 / 重置（与空间一致，无暂停按钮） */
+  var display=document.getElementById('ft-time');
+  var preset=25*60, remain=preset, timer=null;
+  function fmt(s){var m=Math.floor(s/60),ss=s%60;return (m<10?'0':'')+m+':'+(ss<10?'0':'')+ss;}
+  function render(){display.textContent=fmt(remain);}
+  function stop(){if(timer){clearInterval(timer);timer=null;}}
+  document.querySelectorAll('.focus-timer [data-min]').forEach(function(b){
+    b.addEventListener('click',function(){
+      stop();
+      document.querySelectorAll('.focus-timer [data-min]').forEach(function(x){x.classList.remove('ft-on');});
+      b.classList.add('ft-on');
+      preset=parseInt(b.getAttribute('data-min'),10)*60; remain=preset; render();
+    });
+  });
+  document.getElementById('ft-start').addEventListener('click',function(){
+    if(timer) return;
+    if(remain<=0){remain=preset;}
+    timer=setInterval(function(){ if(remain<=0){stop();display.textContent='时间到';return;} remain--; render(); },1000);
+  });
+  document.getElementById('ft-reset').addEventListener('click',function(){stop();remain=preset;render();});
+  render();
+})();
+(function(){
+  /* 代码复制按钮：本页不引 effects.js，复制接线放这里（逻辑同 effects.js） */
+  document.addEventListener('click',function(e){
+    var btn=e.target.closest?e.target.closest('.copybtn'):null;
+    if(!btn) return;
+    var pre=btn.parentElement, code=pre.querySelector('code');
+    var txt=code?code.textContent:pre.textContent;
+    function done(ok){btn.textContent=ok?'已复制 ✓':'复制失败';if(ok&&window.sxToast)window.sxToast('已复制');setTimeout(function(){btn.textContent='复制骨架';},1600);}
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(function(){done(true);},function(){done(false);});}
+    else{var ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{done(document.execCommand('copy'));}catch(err){done(false);}document.body.removeChild(ta);}
+  });
+})();
+</script>
+<script src="../assets/detail-rail.js?v=b3736fd"></script>
+<script src="../assets/search-index.js?v=bc11bb5"></script>
+<script src="../assets/sub-effects.js?v=b69fd50"></script>
+</body>
+</html>
